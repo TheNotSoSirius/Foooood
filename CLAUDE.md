@@ -69,7 +69,7 @@ Milestones (each ends with a merge to `main`):
   open video in YouTube), Saved/Cooked, Sources, Preferences. iPhone and Mac layouts.
 - **M6 – Polish & acceptance:** optional daily "dinner idea" notification, offline cache, tests.
 
-### Seed channel candidates (to verify in M1 with the owner)
+### Seed channels (approved; verify IDs in M1)
 Your Food Lab, Hebbars Kitchen, Ranveer Brar, Kunal Kapur, Sanjeev Kapoor Khazana, Cook With Parul,
 Kabita's Kitchen, Nisha Madhulika, Bharatzkitchen, Masala Kitchen, Spice Eats, Get Curried,
 Archana's Kitchen, Swasthi's Recipes, Ministry of Curry, Manjula's Kitchen.
@@ -93,7 +93,7 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 
 ## Status
 - 2026-12-14: Repo created; README, .gitignore pushed. CLAUDE.md + Phase 1 plan drafted.
-- 2026-12-14: Phase 1 scoped to YouTube + Indian cuisine. Awaiting owner answers below, then M0.
+- 2026-12-14: Phase 1 scoped to YouTube + Indian cuisine; diet, language and channels settled. Next: M0 (owner creating accounts).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -101,9 +101,9 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-14: Phase 1 = YouTube only; Instagram deferred to Phase 1b (owner has no IG Professional account).
 - 2026-12-14: First cuisine = Indian.
 - 2026-12-14: Backend = Cloudflare Workers + D1 + Cron (owner had no preference).
+- 2026-12-14: Diet = vegetarian + eggs. Exclude meat/fish/seafood recipes (and gelatin) at extraction time.
+- 2026-12-14: Hindi-language channels are in; recipes are translated to English.
+- 2026-12-14: Seed channel list approved as written (verify IDs in M1).
 
 ## Open questions
-- Vegetarian only, or include egg / non-veg?
-- Include Hindi-language channels (recipes translated to English), or English-language only?
-- Any favourite Indian cooking channels to add or remove from the seed list?
 - Minimum OS versions (proposal: latest iOS/macOS minus one).
