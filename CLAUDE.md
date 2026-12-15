@@ -7,7 +7,8 @@ whenever a decision is made, a phase changes status, or something important is l
 A personal Apple app (iPhone + Mac) that answers "what should I cook for dinner?"
 
 Planned features, built in phases:
-1. **Recipe suggestions:** scout top Instagram and YouTube cooking accounts and suggest recipes. ← CURRENT
+1. **Recipe suggestions:** scout top YouTube cooking channels (Indian cuisine first) and suggest recipes. ← CURRENT
+   - Phase 1b (later): add Instagram once the owner has an Instagram Professional account.
 2. **Shopping (planned):** given a shopping list, compare live prices at nearby grocery stores and produce a "buy what, where" list.
 3. **Inventory (planned):** track what's at home and remind before items expire ("use the spinach by Thursday").
 (The owner will define later phases; don't start them until asked.)
@@ -25,12 +26,12 @@ Planned features, built in phases:
 - Never commit secrets (API keys, tokens). Keys live in the backend's secret store or a git-ignored local file.
 - Design data models so later phases can reuse them (normalized ingredients feed Shopping and Inventory).
 
-## Proposed tech stack (pending owner approval)
+## Proposed tech stack (approved 2026-12-14, except minimum OS versions)
 - **App:** one SwiftUI multiplatform target (native iOS + native macOS, not Catalyst).
 - **Local data:** SwiftData, synced between iPhone and Mac with CloudKit (private database).
-- **Backend:** a small serverless backend (candidate: Cloudflare Workers + D1, or Supabase) that
-  holds API keys, fetches sources once a day, caches results and runs recipe extraction.
-  The app never calls Instagram, YouTube or the LLM directly.
+- **Backend:** Cloudflare Workers (TypeScript) + D1 (SQLite) + Cron Triggers. Holds API keys as
+  Worker secrets, fetches sources once a day, caches results, runs recipe extraction and serves a
+  small read-only JSON API to the app. The app never calls YouTube or the LLM directly.
 - **Recipe extraction:** LLM (Claude API) turns captions and descriptions into structured recipes.
 - **Tooling:** Xcode on the Mac builds and runs the app. Claude Code on the Mac is the recommended place to implement.
 
@@ -47,29 +48,37 @@ Planned features, built in phases:
     30 unique hashtags per 7 days. Optional; not needed for v1.
   - Personal accounts of creators are not reachable.
 
-## Phase 1 plan: Recipe suggestions
+## Phase 1 plan: Recipe suggestions (YouTube, Indian cuisine)
 Milestones (each ends with a merge to `main`):
-- **M0 – Accounts & setup:** Apple Developer account, Google Cloud project + YouTube API key,
-  Meta developer app + IG Professional account, Claude API key, Xcode multiplatform project skeleton.
-- **M1 – Source registry:** curated list of top cooking creators (YouTube channel IDs + IG usernames),
-  editable in-app; seed list of about 20–30 accounts chosen with the owner.
-- **M2 – Ingestion backend:** daily job pulls new posts and videos per source, stores raw metadata
-  (title, caption/description, thumbnail, URL, views/likes, date), de-duplicates.
-- **M3 – Recipe extraction:** LLM parses each item into a structured Recipe (title, cuisine, ingredients
-  with quantity/unit/normalized name, steps, total time, servings, diet tags, confidence).
-  Items with no usable recipe text are kept as "watch-only" with a link.
-- **M4 – Ranking & suggestions:** score = engagement relative to the creator's size + recency + fit with
-  preferences (diet, cuisines, max cook time, dislikes) − recently suggested/cooked.
-  "Tonight" returns 3 picks with a short reason each.
-- **M5 – App UI:** Tonight, Browse (filter by cuisine/time/diet), Recipe detail (ingredients, steps,
-  open original video), Saved/Cooked, Sources, Preferences. iPhone and Mac layouts.
+- **M0 – Accounts & setup:** Google Cloud project + YouTube Data API key; Cloudflare account;
+  Claude API key; Apple Developer Program (needed for iCloud sync between iPhone and Mac);
+  Xcode multiplatform project skeleton + Worker project skeleton in this repo.
+- **M1 – Source registry:** curated list of about 20 Indian cooking YouTube channels (see seed list),
+  verified with `channels.list` (subscriber counts, uploads playlist ID); editable in-app.
+- **M2 – Ingestion (Worker cron, daily):** for each channel, `playlistItems.list` on the uploads playlist
+  → new video IDs → `videos.list` for title, description, thumbnail, duration, views, likes, date.
+  Skip Shorts without recipe text and non-recipe videos (vlogs, Q&A). Store in D1.
+- **M3 – Recipe extraction:** Claude parses title + description into a structured Recipe (title,
+  regional cuisine e.g. Punjabi/South Indian, veg/non-veg/egg/vegan, ingredients with quantity/unit/
+  normalized English name, steps, total time, servings, confidence). Hindi/Hinglish text is translated
+  to English. Videos with no usable recipe text are kept as "watch-only" with a link.
+- **M4 – Ranking & suggestions:** score = views relative to the channel's typical views + recency +
+  fit with preferences (veg/non-veg, regions, max cook time, disliked ingredients) − recently
+  suggested/cooked. "Tonight" returns 3 picks with a one-line reason each.
+- **M5 – App UI:** Tonight, Browse (filter by region/time/veg), Recipe detail (ingredients, steps,
+  open video in YouTube), Saved/Cooked, Sources, Preferences. iPhone and Mac layouts.
 - **M6 – Polish & acceptance:** optional daily "dinner idea" notification, offline cache, tests.
 
+### Seed channel candidates (to verify in M1 with the owner)
+Your Food Lab, Hebbars Kitchen, Ranveer Brar, Kunal Kapur, Sanjeev Kapoor Khazana, Cook With Parul,
+Kabita's Kitchen, Nisha Madhulika, Bharatzkitchen, Masala Kitchen, Spice Eats, Get Curried,
+Archana's Kitchen, Swasthi's Recipes, Ministry of Curry, Manjula's Kitchen.
+
 ### Phase 1 acceptance criteria
-- Opening the app shows 3 dinner suggestions sourced from the curated YouTube/IG accounts, refreshed daily.
-- Each suggestion shows a title, image, source creator, cook time, ingredients and steps (or is clearly
-  marked watch-only), and links to the original post/video.
-- Preferences (diet, cuisines, max time, disliked ingredients) visibly change the suggestions.
+- Opening the app shows 3 Indian dinner suggestions from the curated YouTube channels, refreshed daily.
+- Each suggestion shows a title, thumbnail, channel, cook time, ingredients and steps (or is clearly
+  marked watch-only), and opens the original video.
+- Preferences (veg/non-veg, regions, max time, disliked ingredients) visibly change the suggestions.
 - Thumbs up/down, "Save" and "Cooked it" are remembered and affect future picks.
 - The same data appears on iPhone and Mac.
 - No API keys in the app binary or in git.
@@ -83,14 +92,18 @@ User state: Preferences, Feedback(recipe, like/dislike/saved/cooked, date).
 Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresOn) (Inventory).
 
 ## Status
-- 2026-12-14: Repo created; README, .gitignore pushed. CLAUDE.md + Phase 1 plan drafted. Awaiting plan approval.
+- 2026-12-14: Repo created; README, .gitignore pushed. CLAUDE.md + Phase 1 plan drafted.
+- 2026-12-14: Phase 1 scoped to YouTube + Indian cuisine. Awaiting owner answers below, then M0.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
 - 2026-12-14: Branching: WorkingBranch → main via --no-ff merges.
+- 2026-12-14: Phase 1 = YouTube only; Instagram deferred to Phase 1b (owner has no IG Professional account).
+- 2026-12-14: First cuisine = Indian.
+- 2026-12-14: Backend = Cloudflare Workers + D1 + Cron (owner had no preference).
 
 ## Open questions
-- Backend choice: Cloudflare vs Supabase vs other?
-- Does the owner have (or want to create) an Instagram Professional account + Facebook Page?
-- Seed list of favourite creators? Dietary preferences / cuisines to prioritise?
+- Vegetarian only, or include egg / non-veg?
+- Include Hindi-language channels (recipes translated to English), or English-language only?
+- Any favourite Indian cooking channels to add or remove from the seed list?
 - Minimum OS versions (proposal: latest iOS/macOS minus one).
