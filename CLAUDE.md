@@ -51,7 +51,7 @@ Planned features, built in phases:
 ## Phase 1 plan: Recipe suggestions (YouTube, Indian cuisine)
 Milestones (each ends with a merge to `main`):
 - **M0 – Accounts & setup:** Google Cloud project + YouTube Data API key; Cloudflare account;
-  Claude API key; Apple Developer Program (needed for iCloud sync between iPhone and Mac);
+  Claude API key; Apple Developer Program (DEFERRED; only needed for iCloud sync, which moves to when the owner enrolls);
   Xcode multiplatform project skeleton + Worker project skeleton in this repo.
 - **M1 – Source registry:** curated list of about 20 Indian cooking YouTube channels (see seed list),
   verified with `channels.list` (subscriber counts, uploads playlist ID); editable in-app.
@@ -96,7 +96,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-14: Phase 1 scoped to YouTube + Indian cuisine; diet, language and channels settled.
 - 2026-12-14: M0 in progress. Owner has created all accounts (YouTube key, Cloudflare, Claude API, Apple Developer)
   and installed Xcode + Claude Code. Backend skeleton committed in `backend/` (type-checks; schema validated).
-  Remaining M0: owner runs backend one-time setup (backend/README.md); create Xcode project in `app/`.
+  Backend deployed to Cloudflare (D1 `foooood` migrated, secrets set). Xcode multiplatform app created in
+  `app/Foooood/` (bundle id com.smitthakkar.foooood, iOS 26 / macOS 26, iPhone + Mac only, Personal Team)
+  and runs on the Mac. Xcode 27 uses the new `project.xcproj` project format (not project.pbxproj).
+  Remaining M0: verify Worker /health, then merge to main.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -108,13 +111,17 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-14: Hindi-language channels are in; recipes are translated to English.
 - 2026-12-14: Seed channel list approved as written (verify IDs in M1).
 - 2026-12-14: Minimum OS = iOS 26 / macOS 26 (current minus one).
+- 2026-12-14: Apple Developer Program deferred. Building with a free Personal Team: no iCloud/CloudKit or push,
+  iPhone installs expire after 7 days. App data stays local (SwiftData, no sync) until the owner enrolls;
+  then re-add iCloud (CloudKit container iCloud.<bundle id>), Push and Background Modes → Remote notifications.
 - 2026-12-14: GitHub repo is public → secrets only via `wrangler secret put` / git-ignored `.dev.vars`.
 - 2026-12-14: Read-only API has no auth for now (public recipe data only); revisit before adding user data to the backend.
 
 ## Repo layout
 - `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (API + cron), `migrations/` (D1 schema),
   `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
-- `app/`: Xcode multiplatform SwiftUI app "Foooood" (to be created in M0).
+- `app/Foooood/`: Xcode multiplatform SwiftUI app "Foooood" (`Foooood.xcodeproj`, sources in `Foooood/`).
+  `Foooood.entitlements` still lists iCloud/push keys for later; not used while on the Personal Team.
 
 ## Open questions
 - None right now.
