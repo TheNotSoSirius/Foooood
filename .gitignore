@@ -30,3 +30,8 @@ build/
 .dev.vars
 .wrangler/
 *.p8
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
