@@ -93,7 +93,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 
 ## Status
 - 2026-12-14: Repo created; README, .gitignore pushed. CLAUDE.md + Phase 1 plan drafted.
-- 2026-12-14: Phase 1 scoped to YouTube + Indian cuisine; diet, language and channels settled. Next: M0 (owner creating accounts).
+- 2026-12-14: Phase 1 scoped to YouTube + Indian cuisine; diet, language and channels settled.
+- 2026-12-14: M0 in progress. Owner has created all accounts (YouTube key, Cloudflare, Claude API, Apple Developer)
+  and installed Xcode + Claude Code. Backend skeleton committed in `backend/` (type-checks; schema validated).
+  Remaining M0: owner runs backend one-time setup (backend/README.md); create Xcode project in `app/`.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -104,6 +107,14 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-14: Diet = vegetarian + eggs. Exclude meat/fish/seafood recipes (and gelatin) at extraction time.
 - 2026-12-14: Hindi-language channels are in; recipes are translated to English.
 - 2026-12-14: Seed channel list approved as written (verify IDs in M1).
+- 2026-12-14: Minimum OS = iOS 26 / macOS 26 (current minus one).
+- 2026-12-14: GitHub repo is public → secrets only via `wrangler secret put` / git-ignored `.dev.vars`.
+- 2026-12-14: Read-only API has no auth for now (public recipe data only); revisit before adding user data to the backend.
+
+## Repo layout
+- `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (API + cron), `migrations/` (D1 schema),
+  `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
+- `app/`: Xcode multiplatform SwiftUI app "Foooood" (to be created in M0).
 
 ## Open questions
-- Minimum OS versions (proposal: latest iOS/macOS minus one).
+- None right now.

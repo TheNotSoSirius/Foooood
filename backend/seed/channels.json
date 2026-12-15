@@ -1,0 +1,21 @@
+{
+  "_note": "Approved seed list. IDs, handles and uploads playlists are resolved and verified in M1.",
+  "channels": [
+    { "name": "Your Food Lab", "language": "mixed" },
+    { "name": "Hebbars Kitchen", "language": "en" },
+    { "name": "Ranveer Brar", "language": "hi" },
+    { "name": "Kunal Kapur", "language": "hi" },
+    { "name": "Sanjeev Kapoor Khazana", "language": "hi" },
+    { "name": "Cook With Parul", "language": "hi" },
+    { "name": "Kabita's Kitchen", "language": "hi" },
+    { "name": "Nisha Madhulika", "language": "hi" },
+    { "name": "Bharatzkitchen", "language": "hi" },
+    { "name": "Masala Kitchen", "language": "hi" },
+    { "name": "Spice Eats", "language": "en" },
+    { "name": "Get Curried", "language": "en" },
+    { "name": "Archana's Kitchen", "language": "en" },
+    { "name": "Swasthi's Recipes", "language": "en" },
+    { "name": "Ministry of Curry", "language": "en" },
+    { "name": "Manjula's Kitchen", "language": "en" }
+  ]
+}

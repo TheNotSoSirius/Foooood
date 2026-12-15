@@ -1,0 +1,25 @@
+{
+  // Cloudflare Worker for Foooood: daily YouTube ingestion + read-only recipe API.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "foooood-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+
+  // Daily ingestion at 11:00 UTC (5:00 am Chicago).
+  "triggers": { "crons": ["0 11 * * *"] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "foooood",
+      // Replace with the id printed by: npx wrangler d1 create foooood
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ]
+
+  // Secrets (never in this file): set with `npx wrangler secret put <NAME>`
+  //   YOUTUBE_API_KEY, ANTHROPIC_API_KEY
+  // For local dev, copy .dev.vars.example to .dev.vars (git-ignored).
+}
