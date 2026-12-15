@@ -99,7 +99,9 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   Backend deployed to Cloudflare (D1 `foooood` migrated, secrets set). Xcode multiplatform app created in
   `app/Foooood/` (bundle id com.smitthakkar.foooood, iOS 26 / macOS 26, iPhone + Mac only, Personal Team)
   and runs on the Mac. Xcode 27 uses the new `project.xcproj` project format (not project.pbxproj).
-  Remaining M0: verify Worker /health, then merge to main.
+- 2026-12-14: M0 DONE. Worker live at https://foooood-api.smitthakkar.workers.dev; /health ok, all tables
+  present, YOUTUBE_API_KEY + ANTHROPIC_API_KEY set (secret names are case-sensitive: always UPPERCASE).
+  Merged to main. Next: M1 (resolve + verify the 16 seed channels).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
