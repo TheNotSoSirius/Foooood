@@ -25,3 +25,13 @@ npm-debug.log*
 dist/
 build/
 *.log
+
+# Cloudflare / secrets
+.dev.vars
+.wrangler/
+*.p8
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
