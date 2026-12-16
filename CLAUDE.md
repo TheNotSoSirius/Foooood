@@ -267,6 +267,10 @@ Progress:
   Error only if NO product data comes back at all (site change), not when nothing matches.
   CAVEAT: aldi.us online prices run ~10–15% above shelf prices (Aldi/Instacart). Phase 3 should calibrate each
   store's online-vs-shelf gap from the owner's receipts, and label collector prices as "online price".
+- 2026-12-16: First Aldi dry run said "skipped": the watch list was empty because the owner's pasted
+  $ADMIN_TOKEN didn't match (the Keychain copy is correct). Added `npm run watch [-- add|remove …]`, which uses
+  the Keychain token, and the collector now logs WHY a store is skipped. Avoid asking the owner to paste the
+  token; use Keychain-backed commands.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

@@ -13,6 +13,10 @@ const posted: any[] = [];
 let authOk = true;
 const server = createServer((req, res) => {
   if (req.headers.authorization !== "Bearer test-token") authOk = false;
+  if (req.method === "GET" && req.url === "/admin/watch") {
+    res.end(JSON.stringify({ terms: ["basmati rice", "toor dal"] }));
+    return;
+  }
   if (req.method === "GET" && req.url === "/admin/collect/jobs") {
     res.end(JSON.stringify({
       run_id: "run-1",
@@ -56,6 +60,14 @@ server.listen(0, async () => {
   r = await run(["--dry-run", "--store", "walmart"]);
   ok(r.code === 0 && posted.length === 0 && /dry run/.test(r.out), "dry run sends nothing");
   ok(/1 store\(s\)/.test(r.out), "--store limits to one store");
+
+  // The watch command talks to the backend with the same token.
+  const port = (server.address() as any).port;
+  const w = await new Promise<string>((resolve) =>
+    execFile("npx", ["tsx", "src/watch.ts"], { env: { ...process.env, FOOOOOD_API: `http://127.0.0.1:${port}`, FOOOOOD_ADMIN_TOKEN: "test-token" } },
+      (_e, out, err) => resolve(out + err))
+  );
+  ok(/Watch list \(2\)/.test(w) && /basmati rice/.test(w), `npm run watch lists the terms (${w.trim().split("\n")[0]})`);
 
   server.close();
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");

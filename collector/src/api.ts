@@ -16,5 +16,10 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
 
 export const getJobs = () => call<Jobs>("GET", "/admin/collect/jobs");
 
+export const getWatch = () => call<{ terms: string[] }>("GET", "/admin/watch");
+
+export const updateWatch = (change: { add?: string[]; remove?: string[] }) =>
+  call<{ terms: string[] }>("POST", "/admin/watch", change);
+
 export const postResults = (result: StoreResult) =>
   call<{ store_id: string; status: string; accepted: number; rejected: string[] }>("POST", "/admin/collect/results", result);

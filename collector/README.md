@@ -33,11 +33,11 @@ npm run install-schedule                 # Mondays + Thursdays, 5:00 am
 - `npm run uninstall-schedule`: stop the schedule
 
 ## Watch list (what gets priced)
-Until the Phase 3 shopping list exists, terms are added by hand:
+Until the Phase 3 shopping list exists, items are added by hand (uses the Keychain token; nothing to paste):
 ```sh
-read -s ADMIN_TOKEN   # paste the token, Enter
-curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://foooood-api.smitthakkar.workers.dev/admin/watch \
-  -d '{"add":["basmati rice","toor dal","onion","paneer","ghee"]}'
+npm run watch                                  # show the list
+npm run watch -- add "basmati rice" onion ghee # add
+npm run watch -- remove onion                  # remove
 ```
 
 ## Stores

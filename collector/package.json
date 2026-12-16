@@ -8,6 +8,7 @@
     "start": "tsx src/index.ts",
     "dry-run": "tsx src/index.ts --dry-run",
     "capture": "tsx src/capture.ts",
+    "watch": "tsx src/watch.ts",
     "test": "tsx test/guard.test.ts && tsx test/run.test.ts && tsx test/aldi.test.ts",
     "typecheck": "tsc --noEmit",
     "install-schedule": "zsh scripts/install-launchd.sh",

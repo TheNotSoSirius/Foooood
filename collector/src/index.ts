@@ -32,7 +32,7 @@ async function main() {
   const stores = jobs.stores.filter((s) => !ONLY_STORE || s.id === ONLY_STORE);
   const terms = ONLY_TERM ? [ONLY_TERM.toLowerCase()] : jobs.terms;
   log(`run ${jobs.run_id}: ${stores.length} store(s), ${terms.length} term(s)`);
-  if (!terms.length) log("the watch list is empty: add terms with POST /admin/watch (see README)");
+  if (!terms.length) log('the watch list is empty: add items with  npm run watch -- add "basmati rice" onion');
 
   const results: StoreResult[] = [];
 
@@ -45,6 +45,7 @@ async function main() {
     }
     if (!terms.length) {
       results.push({ run_id: jobs.run_id, store_id: store.id, status: "skipped", error: "no terms to price", items: [] });
+      log(`${store.name}: skipped (the watch list is empty: npm run watch -- add "basmati rice" onion)`);
       continue;
     }
 
