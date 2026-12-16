@@ -1,5 +1,5 @@
 // Record which branch of a chain is "your store" (uses the Keychain token):
-//   npm run set-store -- aldi 20764 "Aldi Bloomingdale (pickup)"
+//   npm run set-store -- aldi 20764:360185 "Aldi Bloomingdale (pickup)"   (location:shop; shop is optional)
 // Adapters refuse to send prices priced at any other location.
 
 import { updateStore } from "./api";

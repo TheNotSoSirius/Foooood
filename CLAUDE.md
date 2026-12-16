@@ -284,6 +284,11 @@ Progress:
   <profile>/foooood-cookies.json and the collector loads them before each run; `npm run set-store -- aldi 20764`
   records the owner's store, and the Aldi adapter REFUSES to send prices from any other location (error, nothing
   sent). The 32 wrong-location observations must be deleted from D1 (owner runs a wrangler d1 command).
+- 2026-12-16: After fixing the location (Bloomingdale = 20764, set via set-store, old rows deleted), prices were
+  STILL ~11% above the capture ($3.95 vs $3.55). In the capture the same location appeared under two shop ids,
+  4929 then 360185; the cheaper prices came with 360185. Hypothesis: shop id = service (Delivery vs Pickup).
+  Adapter now logs "location X, shop Y" and store_ref may be "<location>:<shop>" (e.g. 20764:360185) so a run
+  under the other shop is refused. Owner to confirm which shop is Pickup on the site.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

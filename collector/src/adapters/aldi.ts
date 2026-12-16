@@ -98,13 +98,32 @@ export function nameMatches(name: string, term: string): boolean {
 }
 
 /**
- * Prices must come from the owner's store. Returns an error message when the site priced another location
- * (e.g. Aldi's default downtown Chicago store), or null when it's fine / nothing to compare.
+ * Prices must come from the owner's store AND service. Aldi's site prices the same location under different
+ * "shop" ids (e.g. Delivery vs Pickup, which are priced differently). store_ref is "<location>" or
+ * "<location>:<shopId>" (e.g. "20764:360185"). Returns an error message, or null when it's fine / nothing to compare.
  */
-export function wrongStore(locations: Set<string>, expected: string | null): string | null {
-  if (!expected || locations.size === 0 || locations.has(expected)) return null;
-  return `priced at Aldi location ${[...locations].join(", ")}, but your store is ${expected}. ` +
-    "Run `npm run capture -- aldi`, pick your store (Pickup) again, then close the window.";
+export function wrongStore(locations: Set<string>, expected: string | null, shops: Set<string> = new Set()): string | null {
+  if (!expected) return null;
+  const [loc, shop] = expected.split(":");
+  const fix = "Run `npm run capture -- aldi`, pick your store and Pickup again, search once, then close the window.";
+  if (locations.size && !locations.has(loc)) {
+    return `priced at Aldi location ${[...locations].join(", ")}, but your store is ${loc}. ${fix}`;
+  }
+  if (shop && shops.size && !shops.has(shop)) {
+    return `priced under Aldi shop ${[...shops].join(", ")}, but yours is ${shop} (Pickup vs Delivery prices differ). ${fix}`;
+  }
+  return null;
+}
+
+/** The shopId a GraphQL request was made for (from its ?variables= JSON), if any. */
+export function shopIdOf(url: string): string | null {
+  try {
+    const v = new URL(url).searchParams.get("variables");
+    const id = v ? (JSON.parse(v) as { shopId?: unknown }).shopId : null;
+    return typeof id === "string" || typeof id === "number" ? String(id) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Matching, de-duplicated results for one term from all Items responses seen on its search page. */
@@ -127,11 +146,15 @@ export function resultsFor(bodies: unknown[], term: string): ResultItem[] {
 
 const isGraphql = (res: Response) => res.url().includes("/graphql");
 
-async function searchOnce(page: Page, ctx: AdapterContext, term: string): Promise<unknown[]> {
+async function searchOnce(page: Page, ctx: AdapterContext, term: string, shops: Set<string>): Promise<unknown[]> {
   const bodies: unknown[] = [];
   const pending: Promise<void>[] = [];
   const onResponse = (res: Response) => {
     if (!isGraphql(res) || res.status() !== 200) return;
+    if (/operationName=(SearchResultsPlacements|Items)/.test(res.url())) {
+      const shop = shopIdOf(res.url());
+      if (shop) shops.add(shop);
+    }
     pending.push(
       res.json().then(
         (b) => void bodies.push(b),
@@ -168,23 +191,24 @@ export const aldiAdapter: StoreAdapter = {
     await ctx.checkBlocked(first?.status());
     const all: ResultItem[] = [];
     const locations = new Set<string>();
+    const shops = new Set<string>();
     let productsSeen = 0;
     for (const term of ctx.terms) {
       await ctx.pause();
-      const bodies = await searchOnce(page, ctx, term);
+      const bodies = await searchOnce(page, ctx, term, shops);
       for (const b of bodies) for (const it of parseItemsResponse(b)) {
         productsSeen++;
         const loc = locationOf(it.id);
         if (loc) locations.add(loc);
       }
       // Stop before sending anything if the site isn't pricing the owner's store.
-      const problem = wrongStore(locations, ctx.store.store_ref);
+      const problem = wrongStore(locations, ctx.store.store_ref, shops);
       if (problem) throw new Error(problem);
       const found = resultsFor(bodies, term);
       ctx.log(`"${term}": ${found.length} matching product(s)`);
       all.push(...found);
     }
-    if (locations.size) ctx.log(`priced at Aldi location ${[...locations].join(", ")}`);
+    if (locations.size) ctx.log(`priced at Aldi location ${[...locations].join(", ")}, shop ${[...shops].join(", ") || "?"}`);
     if (ctx.terms.length && productsSeen === 0) {
       // Searches returned no product data at all: the site changed, not "Aldi doesn't sell these".
       throw new Error("no product data came back from any search (site may have changed)");

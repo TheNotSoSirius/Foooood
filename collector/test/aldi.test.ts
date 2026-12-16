@@ -2,7 +2,7 @@
 // (from `npm run capture -- aldi`, git-ignored) are checked too when present.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { locationOf, nameMatches, resultsFor, toResult, wrongStore } from "../src/adapters/aldi";
+import { locationOf, nameMatches, resultsFor, shopIdOf, toResult, wrongStore } from "../src/adapters/aldi";
 
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -38,6 +38,13 @@ ok(/570515.*20764/.test(wrongStore(new Set(["570515"]), "20764") ?? ""), "wrong 
 ok(wrongStore(new Set(["20764"]), "20764") === null, "right store passes");
 ok(wrongStore(new Set(["570515"]), null) === null, "no store set yet → no check");
 ok(wrongStore(new Set(), "20764") === null, "no product data → nothing to compare");
+// Same location, different shop (Delivery vs Pickup priced ~11% apart).
+ok(/shop 4929.*360185/.test(wrongStore(new Set(["20764"]), "20764:360185", new Set(["4929"])) ?? ""), "wrong shop (delivery) detected");
+ok(wrongStore(new Set(["20764"]), "20764:360185", new Set(["360185"])) === null, "right location + shop passes");
+ok(wrongStore(new Set(["20764"]), "20764", new Set(["4929"])) === null, "location-only store_ref doesn't check shop");
+const searchUrl = "https://www.aldi.us/graphql?operationName=SearchResultsPlacements&variables=" +
+  encodeURIComponent(JSON.stringify({ query: "basmati rice", shopId: "360185", postalCode: "60108" }));
+ok(shopIdOf(searchUrl) === "360185" && shopIdOf("https://www.aldi.us/graphql?x=1") === null, "shop id read from request variables");
 
 ok(nameMatches("Simply Nature Organic Basmati Rice", "basmati rice"), "match: both words");
 ok(!nameMatches("Earthly Grains Jasmine Rice", "basmati rice"), "no match: jasmine isn't basmati");
