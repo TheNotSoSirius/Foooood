@@ -166,6 +166,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   limit); cron */30 reads the backlog (≤25). GET /v1/recipes/<videoId> reads on demand. Migration 0004.
   App: cards show English dish name, time, region, egg/watch-only badges; tap → RecipeView (ingredients with
   tick-off, numbered steps, Watch on YouTube, Share).
+- 2026-12-16: M3 live bug: every Claude read failed because the request sent `temperature: 0`, which Claude
+  Haiku 5.5 rejects (400). Fixed: no temperature/top_p/top_k ever. Any 400/401/403/404 from Claude now means
+  "recipes paused" (videos shown, attempts not burned), not a per-video failure. Haiku 5.5 does accept the forced
+  tool_choice; newer Sonnet/Opus 5.5 do NOT (would need tool_choice auto + strict tool) if CLAUDE_MODEL changes.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

@@ -139,7 +139,7 @@ export async function extractRecipe(
     body: JSON.stringify({
       model,
       max_tokens: 2500,
-      temperature: 0,
+      // No temperature/top_p/top_k: newer Claude models reject non-default sampling settings with a 400.
       system: SYSTEM,
       tools: [TOOL],
       tool_choice: { type: "tool", name: TOOL.name },
@@ -158,9 +158,9 @@ export async function extractRecipe(
       const body = (await res.json()) as { error?: { message?: string } };
       message = body.error?.message ?? message;
     } catch {}
-    // No credits / bad key / no access to the model: every other call this request would fail the same way.
-    const stopAll = res.status === 401 || res.status === 403 || res.status === 404 ||
-      (res.status === 400 && /credit|balance|billing/i.test(message));
+    // No credits, bad key, unknown model, or a request the model rejects (400): every other call this request
+    // would fail the same way, so stop and show videos without recipes instead of hiding everything.
+    const stopAll = res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404;
     throw new ClaudeError(res.status, `Claude ${res.status}: ${message}`, stopAll);
   }
 

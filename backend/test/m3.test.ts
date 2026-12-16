@@ -54,7 +54,7 @@ addVideo("flaky", "Paneer Butter Masala");
 raw.prepare("UPDATE videos SET description = ? WHERE id = 'biryani'").run("Ingredients:\n500 g special pieces\n2 cups rice");
 
 // ---- Fake Claude
-type Mode = "ok" | "no_credits" | "flaky_once";
+type Mode = "ok" | "no_credits" | "flaky_once" | "bad_request";
 let mode: Mode = "ok";
 let flakyFailures = 0;
 const claudeCalls: { title: string; body: any; headers: Headers }[] = [];
@@ -95,6 +95,12 @@ globalThis.fetch = (async (input: string, init?: RequestInit) => {
   const body = JSON.parse(String(init!.body));
   const title = /^Title: (.*)$/m.exec(body.messages[0].content)![1];
   claudeCalls.push({ title, body, headers: new Headers(init!.headers) });
+  if (body.temperature !== undefined || body.top_p !== undefined || body.top_k !== undefined) {
+    return new Response(JSON.stringify({ error: { type: "invalid_request_error", message: "temperature is not supported for this model." } }), { status: 400 });
+  }
+  if (mode === "bad_request") {
+    return new Response(JSON.stringify({ error: { type: "invalid_request_error", message: "something about the request" } }), { status: 400 });
+  }
   if (mode === "no_credits") {
     return new Response(JSON.stringify({ error: { message: "Your credit balance is too low to access the Anthropic API." } }), { status: 400 });
   }
@@ -171,6 +177,15 @@ const main = async () => {
   ok(claudeCalls.length - callsBefore <= 6, `stops calling Claude after the credit error (${claudeCalls.length - callsBefore} calls)`);
   ok(r.body.warnings.some((w: string) => /paused/.test(w)), "warning tells the app recipes are paused");
   ok(status("new1").s === "pending" && status("new1").a === 0, "no attempt counted against the video");
+  mode = "ok";
+
+  // ---- Any 400 from Claude (request the model rejects): videos still shown, no attempts burned.
+  mode = "bad_request";
+  addVideo("new3", "Bhindi Masala");
+  r = await get("/v1/tonight?limit=10");
+  ok(r.body.results.find((v: any) => v.id === "new3")?.recipe_status === "unavailable" && status("new3").a === 0,
+     "400 from Claude → recipes paused, videos still shown, attempts untouched");
+  ok(r.body.warnings.some((w: string) => /paused/.test(w)), "400 → paused warning");
   mode = "ok";
 
   // ---- Daily cap
