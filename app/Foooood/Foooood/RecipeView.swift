@@ -90,21 +90,16 @@ struct RecipeView: View {
             Button {
                 openURL(video.url)
             } label: {
-                AsyncImage(url: video.thumbnailUrl) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Rectangle().fill(.quaternary)
+                ThumbnailView(url: video.thumbnailUrl, cornerRadius: 12)
+                    .overlay {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(.largeTitle))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, .black.opacity(0.55))
                     }
-                }
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .clipShape(.rect(cornerRadius: 12))
-                .overlay {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(.largeTitle))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .black.opacity(0.55))
-                }
+                    // Big enough to enjoy, but a full-screen window doesn't turn it into a billboard.
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Play the video on YouTube")

@@ -19,6 +19,10 @@ struct ContentView: View {
             }
         }
         .environment(favorites)
+        #if os(macOS)
+        // Smallest Mac window that still lays out cleanly; any size above this works, including full screen.
+        .frame(minWidth: 420, minHeight: 480)
+        #endif
     }
 }
 

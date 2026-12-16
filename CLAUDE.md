@@ -174,6 +174,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   list ingredients but not steps (app now says steps are in the video); Claude's "vegan" tag is unreliable, so the
   app shows only "Vegetarian" / "Contains egg". First day used ~90+ Claude reads (one-time backlog of ~160 recent
   uploads); expect ~10–30/day after. Merged to main. Next: M4 (ranking + top 3 picks).
+- 2026-12-16: Resizing fix (Mac full screen looked distorted): all thumbnails use ThumbnailView (fixed 16:9 box,
+  image cropped inside, never sizes the layout; trims YouTube's 4:3 letterbox bars). Recipe header capped at
+  640 pt wide. Mac window: min 420×480, default 900×760, .windowResizability(.contentMinSize).
+  Rule: never put a scaledToFill image directly under .aspectRatio; fill an overlay of a fixed-ratio shape.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

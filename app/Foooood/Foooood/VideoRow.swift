@@ -29,24 +29,10 @@ struct VideoRow: View {
     }
 
     private var thumbnail: some View {
-        AsyncImage(url: video.thumbnailUrl) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else {
-                Rectangle()
-                    .fill(.quaternary)
-                    .overlay {
-                        Image(systemName: "play.rectangle")
-                            .font(.title2)
-                            .foregroundStyle(.secondary)
-                    }
-            }
-        }
-        .frame(width: typeSize.isAccessibilitySize ? nil : thumbWidth)
-        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
-        .aspectRatio(16 / 9, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: 8))
-        .overlay(alignment: .bottomTrailing) {
+        ThumbnailView(url: video.thumbnailUrl, cornerRadius: 8)
+            .frame(width: typeSize.isAccessibilitySize ? nil : thumbWidth)
+            .frame(maxWidth: typeSize.isAccessibilitySize ? 480 : nil, alignment: .leading)
+            .overlay(alignment: .bottomTrailing) {
             if let seconds = video.durationSeconds {
                 Text(FeedVideo.durationText(seconds))
                     .font(.caption2.weight(.semibold).monospacedDigit())
@@ -112,6 +98,31 @@ struct VideoRow: View {
         }
         parts.append(video.publishedAt.formatted(.relative(presentation: .named)))
         return parts.joined(separator: " · ")
+    }
+}
+
+/// A video thumbnail that always keeps a 16:9 box at any size. The image is cropped to fill the box
+/// (which also trims the black bars YouTube adds to 4:3 thumbnails), so it can never stretch the layout.
+struct ThumbnailView: View {
+    let url: URL?
+    var cornerRadius: CGFloat = 8
+
+    var body: some View {
+        Rectangle()
+            .fill(.quaternary)
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "play.rectangle")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .clipShape(.rect(cornerRadius: cornerRadius))
     }
 }
 

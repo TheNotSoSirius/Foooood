@@ -28,5 +28,9 @@ struct FooooodApp: App {
             ContentView()
         }
         .modelContainer(sharedModelContainer)
+        #if os(macOS)
+        .defaultSize(width: 900, height: 760)
+        .windowResizability(.contentMinSize)
+        #endif
     }
 }
