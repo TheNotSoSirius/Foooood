@@ -9,8 +9,10 @@ A personal Apple app (iPhone + Mac) that answers "what should I cook for dinner?
 Planned features, built in phases:
 1. **Recipe suggestions:** scout top YouTube cooking channels (Indian cuisine first) and suggest recipes. ← CURRENT
    - Phase 1b (later): add Instagram once the owner has an Instagram Professional account.
-2. **Shopping (planned):** given a shopping list, compare live prices at nearby grocery stores and produce a "buy what, where" list.
-3. **Inventory (planned):** track what's at home and remind before items expire ("use the spinach by Thursday").
+2. **Price Collector (planned, next):** our own scraper, running on the owner's Mac, that collects current
+   prices for list items from nearby grocery store websites. Feeds Phase 3.
+3. **Shopping (planned):** given a shopping list, compare live prices at nearby grocery stores and produce a "buy what, where" list.
+4. **Inventory (planned):** track what's at home and remind before items expire ("use the spinach by Thursday").
 (The owner will define later phases; don't start them until asked.)
 
 ## Owner & repo
@@ -22,7 +24,11 @@ Planned features, built in phases:
 ## Working rules for Claude
 - Plan before implementing. Don't write app code until the owner approves the plan for that phase.
 - Keep this file current: update Status, Decisions log and Open questions as things change.
-- Use official APIs only. No scraping of Instagram or YouTube (it breaks their terms and is brittle).
+- Recipes (Phase 1): official APIs only. No scraping of Instagram or YouTube.
+- Store prices (Phase 2+): official APIs where they exist (Kroger); the owner chose to build our OWN scraper for
+  other stores (2026-12-16), knowing retailers' terms don't allow it. Rules: runs only from the owner's Mac, low
+  volume (only list items, a few runs/week, delays between requests), and NEVER tries to get around bot
+  protection: on a CAPTCHA or block it stops for that store and falls back to receipt prices.
 - Never commit secrets (API keys, tokens). Keys live in the backend's secret store or a git-ignored local file.
 - Design data models so later phases can reuse them (normalized ingredients feed Shopping and Inventory).
 
@@ -204,7 +210,32 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   Next: M6 (polish + Phase 1 sign-off: daily dinner notification, offline, acceptance check).
 - 2026-12-16: M6 TABLED by owner (daily notification, offline cache, Phase 1 acceptance check). Moving to Phase 2.
 
-## Phase 2: Shopping (planning, not started)
+## Phase 2: Price Collector (planned, not started)
+Why on the Mac: retailers block data-centre traffic (Cloudflare), but a home connection looks like a shopper.
+Architecture:
+- `collector/` in this repo: Node + Playwright (headless Chromium) run by a macOS launchd job on the owner's
+  Mac (e.g. 5 am daily, and on demand). Admin token kept in the macOS Keychain, never in git.
+- Flow: GET the item list from the Worker → for each store adapter: set the store/ZIP, search each item, read
+  product name, size, price, sale price, unit price → POST results to the Worker → D1 `prices` history
+  (store, product, price, unit price, observed_at, source = collector | kroger_api | receipt).
+- One adapter per store, each with saved-HTML fixture tests (`npm test`) plus a live smoke check that reports
+  which adapters broke. Kroger-family stores use the official API instead of scraping.
+- Politeness: only list items, one browser, 2–5 s between requests, a few runs/week. CAPTCHA / block / login
+  wall → stop that store for the run, log it, mark prices stale. No evasion.
+- Health: Worker keeps last successful run per store; app shows freshness ("Walmart · 2 days ago").
+Milestones:
+- P0 Setup: Node + Playwright on the Mac, launchd job, Keychain token, `collector/` skeleton.
+- P1 Backend: D1 `prices` + `stores` tables, /admin/collect endpoints (jobs in, prices out), health.
+- P2 First store adapter end-to-end (owner's most-used non-Kroger store) with fixture tests.
+- P3 Remaining stores (one adapter each) + Kroger official API.
+- P4 Scheduling, retries, breakage report, freshness in the app.
+- P5 Acceptance: a 20-item list priced at ≥ 2 stores overnight, ≥ 80% items matched, a broken store flagged
+  within a day, runs unattended, never bypasses bot protection.
+Needs from owner: ZIP/area, stores they shop at (incl. Indian grocer), Mac awake at the run time.
+Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
+Claude Code on the Mac.
+
+## Phase 3: Shopping (planning, not started; was "Phase 2" before the collector was added)
 Goal (owner's words): "I give items I want to buy; the app looks at current, live prices from all the nearby
 grocery stores, gives the cheapest options and a list of what to buy from where."
 Research (Dec 2026) on official price sources:
@@ -216,8 +247,11 @@ Research (Dec 2026) on official price sources:
 - Walmart: official APIs are for Marketplace sellers; no public consumer price API found.
 - Target: developer program is partner/vendor-only; no public API.
 - Indian grocers (Patel Brothers etc.): no APIs. Scraping stays off-limits (official sources only).
-Open questions for the owner: ZIP/area, which stores they actually use, Indian grocer, Instacart Partner
-application, how items are entered (typed list vs. from a recipe's ingredients).
+- 2026-12-16 decision: owner prefers our own scraper over paid scraping services → Phase 2 below.
+Phase 3 sketch: shopping list (typed, or "add ingredients" from a recipe) → match by unit price across stores
+(Kroger API live; others from the collector or receipts) → cheapest plan with an "extra stop only if it saves
+> $X" threshold → list grouped by store (with aisles where known). Receipt scanning (photo → Claude) fills
+stores the collector can't reach. Instacart Partner API optional.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
