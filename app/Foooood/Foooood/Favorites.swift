@@ -14,6 +14,9 @@ import Observation
 final class FavoritesStore {
     private static let key = "favoriteChannelIDs"
 
+    /// Search always shows this channel's best match first (Your Food Lab).
+    static let topChannelID = "UCe2JAC5FUfbxLCfAvBWmNJA"
+
     /// Starting favorites, used only the first time the app runs.
     static let defaultIDs: [String] = [
         "UCe2JAC5FUfbxLCfAvBWmNJA", // Your Food Lab

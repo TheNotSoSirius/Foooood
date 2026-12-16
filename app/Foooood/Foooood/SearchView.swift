@@ -10,6 +10,7 @@ import SwiftUI
 
 struct SearchView: View {
     let api: APIClient
+    @Environment(FavoritesStore.self) private var favorites
     @State private var query: String
     @State private var phase: LoadPhase<SearchResponse>
 
@@ -55,19 +56,41 @@ struct SearchView: View {
         case .loaded(let response) where response.results.isEmpty:
             ContentUnavailableView.search(text: response.query)
         case .loaded(let response):
+            let sections = Self.sections(for: response.results)
             List {
-                Section {
-                    ForEach(response.results) { video in
-                        VideoRow(video: video).favoriteChannelActions(for: video)
+                ForEach(sections, id: \.title) { section in
+                    Section {
+                        ForEach(section.videos) { video in
+                            VideoRow(video: video).favoriteChannelActions(for: video)
+                        }
+                    } header: {
+                        Label(section.title, systemImage: section.symbol)
+                    } footer: {
+                        if section.title == sections.last?.title, let warnings = response.warnings, !warnings.isEmpty {
+                            Text(warnings.joined(separator: " "))
+                        }
                     }
-                } footer: {
-                    let mine = response.results.filter(\.channel.approved).count
-                    Text(mine == 0
-                         ? "None of these are from your channels."
-                         : "\(mine) of \(response.results.count) from your channels, shown first.")
                 }
             }
         }
+    }
+
+    private struct ResultSection {
+        let title: String
+        let symbol: String
+        let videos: [FeedVideo]
+    }
+
+    /// Top pick, then favorites, then your other channels, then the rest of YouTube.
+    private static func sections(for results: [FeedVideo]) -> [ResultSection] {
+        let top = results.filter { $0.group == "top_pick" }
+        let groups: [(String, String, [FeedVideo])] = [
+            ("Top Pick · \(top.first?.channel.title ?? "Your Food Lab")", "crown.fill", top),
+            ("From Your Favorites", "star.fill", results.filter { $0.group == "favorite" }),
+            ("From Your Channels", "checkmark.seal.fill", results.filter { $0.group == "channel" }),
+            ("More on YouTube", "play.rectangle", results.filter { $0.group == "other" || $0.group == nil }),
+        ]
+        return groups.filter { !$0.2.isEmpty }.map { ResultSection(title: $0.0, symbol: $0.1, videos: $0.2) }
     }
 
     private func run() async {
@@ -75,7 +98,11 @@ struct SearchView: View {
         guard text.count >= 2 else { return }
         phase = .loading
         do {
-            phase = .loaded(try await api.search(text))
+            phase = .loaded(try await api.search(
+                text,
+                topChannel: FavoritesStore.topChannelID,
+                favorites: favorites.sortedIDs
+            ))
         } catch let error where error.isCancellation {
             phase = .idle
         } catch {
@@ -88,7 +115,11 @@ struct SearchView: View {
     SearchView(
         api: APIClient(),
         query: "paneer",
-        initialPhase: .loaded(SearchResponse(query: "paneer", cached: true, results: FeedVideo.samples))
+        initialPhase: .loaded(SearchResponse(query: "paneer", cached: true, results: [
+            { var v = FeedVideo.samples[1]; v.group = "top_pick"; return v }(),
+            { var v = FeedVideo.samples[0]; v.group = "favorite"; return v }(),
+            { var v = FeedVideo.samples[2]; v.group = "other"; return v }(),
+        ]))
     )
     .environment(FavoritesStore())
 }

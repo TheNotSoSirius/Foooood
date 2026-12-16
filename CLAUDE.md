@@ -146,7 +146,15 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   videos must ALWAYS be at the top of Tonight. App keeps the list (Favorites.swift, UserDefaults, per device until
   iCloud) and sends it as /v1/tonight?favorites=UC…; server orders favorites first, app also groups them into a
   "Favorites" section so changes show instantly. Toggle: swipe right / long-press / right-click a video, or the
-  ★ toolbar button (FavoritesSheet). Search keeps relevance order but shows ★ on favorite channels.
+  ★ toolbar button (FavoritesSheet).
+- 2026-12-16: SEARCH ORDER RULE (owner): Search must ALWAYS show Your Food Lab's best match first, then
+  favorite channels, then other approved channels, then the rest. A general YouTube search missed YFL's
+  "dum aloo" videos, so the top channel (YFL, FavoritesStore.topChannelID) and up to 3 favorites are each
+  searched *inside the channel* (search.list channelId) in addition to the general search. Channel results
+  must really match the query (src/match.ts: all query words or spelling variants in title/description) so a
+  random video never becomes the top pick. Cost: up to 4 of the 100 daily searches per NEW query (~22/day);
+  repeats are cached 24h; when searches run low, YFL + general run first and favorites are skipped with a warning.
+  API: /v1/search?q=&top=UC…&favorites=UC…; each result has group top_pick | favorite | channel | other.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

@@ -40,12 +40,18 @@ struct APIClient: Sendable {
         return response.channels.filter { $0.approved == 1 && $0.enabled == 1 }
     }
 
-    /// YouTube search for a dish or ingredient. Each new query uses one of the day's searches.
-    func search(_ text: String, limit: Int = 20) async throws -> SearchResponse {
-        try await get("v1/search", [
+    /// YouTube search for a dish or ingredient. The top channel and favorites are also searched
+    /// individually so their matches are always included. Repeats within 24 hours are free.
+    func search(_ text: String, topChannel: String? = nil, favorites: [String] = [], limit: Int = 20) async throws -> SearchResponse {
+        var query = [
             URLQueryItem(name: "q", value: text),
             URLQueryItem(name: "limit", value: String(limit)),
-        ])
+        ]
+        if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
+        if !favorites.isEmpty {
+            query.append(URLQueryItem(name: "favorites", value: favorites.joined(separator: ",")))
+        }
+        return try await get("v1/search", query)
     }
 
     private struct ErrorBody: Decodable {

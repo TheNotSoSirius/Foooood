@@ -24,6 +24,8 @@ struct FeedVideo: Codable, Identifiable, Hashable, Sendable {
     let views: Int?
     let likes: Int?
     let publishedAt: Date
+    /// Search only: "top_pick", "favorite", "channel" or "other".
+    var group: String? = nil
 }
 
 struct TonightResponse: Decodable, Sendable {
@@ -35,6 +37,7 @@ struct SearchResponse: Decodable, Sendable {
     let query: String
     let cached: Bool
     let results: [FeedVideo]
+    var warnings: [String]? = nil
 }
 
 struct ChannelInfo: Decodable, Identifiable, Hashable, Sendable {

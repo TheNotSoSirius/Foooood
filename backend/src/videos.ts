@@ -43,7 +43,11 @@ export interface ApiVideo {
   likes: number | null;
   published_at: string;
   recipe: null; // filled in M3
+  /** Search only: which section the app shows it in. */
+  group?: SearchGroup;
 }
+
+export type SearchGroup = "top_pick" | "favorite" | "channel" | "other";
 
 export function toApi(v: VideoRow): ApiVideo {
   return {

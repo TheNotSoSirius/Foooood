@@ -4,7 +4,8 @@
 
 import { playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
 import { addQuota, quotaToday } from "./quota";
-import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, toApi, VideoRow } from "./videos";
+import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
+import { matchesQuery } from "./match";
 
 const UPLOADS_PER_CHANNEL = 10;
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
@@ -117,52 +118,151 @@ export function normalizeQuery(raw: string | null): string {
   return q;
 }
 
-export async function search(db: D1Database, key: string, rawQuery: string | null, limitRaw: string | null) {
+export const MAX_CHANNEL_SEARCHES = 4;   // top channel + favorites searched individually per query
+const PER_CHANNEL_RESULTS = 3;            // how many matches to show from each favorite channel
+
+interface Lookup {
+  channel: string | null;                 // null = general YouTube search
+  ids: string[] | null;
+  cached: boolean;
+}
+
+/**
+ * Search, in this order:
+ *   1. top pick: the best matching video from the top channel (Your Food Lab), if it has one
+ *   2. favorites: up to 3 matches from each favorite channel (top channel's other matches first)
+ *   3. channel: the owner's other approved channels, from the general search
+ *   4. other: everything else from the general search
+ * The top channel and favorites are searched *inside* each channel, because a general YouTube search
+ * often leaves them out. Each new lookup costs 1 of the 100 daily searches; each is cached for 24 hours.
+ */
+export async function search(
+  db: D1Database,
+  key: string,
+  rawQuery: string | null,
+  limitRaw: string | null,
+  favoritesRaw: string | null = null,
+  topChannelRaw: string | null = null
+) {
   const q = normalizeQuery(rawQuery);
   const limit = clampLimit(limitRaw, 10);
   const now = new Date().toISOString();
+  const top = parseFavorites(topChannelRaw)[0] ?? null;
+  const channelOrder = [...new Set([...(top ? [top] : []), ...parseFavorites(favoritesRaw)])].slice(0, MAX_CHANNEL_SEARCHES);
+  const favoriteSet = new Set(channelOrder);
 
-  let ids: string[] | null = null;
-  const hit = await db
-    .prepare("SELECT video_ids FROM search_cache WHERE query = ?1 AND expires_at > ?2")
-    .bind(q, now)
-    .first<{ video_ids: string }>();
-  if (hit) ids = JSON.parse(hit.video_ids) as string[];
+  // Top channel first so it is the last thing dropped when the day's searches run low.
+  const lookups: Lookup[] = [
+    ...channelOrder.slice(0, 1).map((c) => ({ channel: c, ids: null, cached: false })),
+    { channel: null, ids: null, cached: false },
+    ...channelOrder.slice(1).map((c) => ({ channel: c, ids: null, cached: false })),
+  ];
+  const cacheKey = (l: Lookup) => (l.channel ? `ch:${l.channel}|${q}` : q);
 
-  const cached = ids !== null;
-  if (!ids) {
-    const used = (await quotaToday(db)).search;
-    if (used >= SEARCH_SOFT_LIMIT) {
+  for (const l of lookups) {
+    const hit = await db
+      .prepare("SELECT video_ids FROM search_cache WHERE query = ?1 AND expires_at > ?2")
+      .bind(cacheKey(l), now)
+      .first<{ video_ids: string }>();
+    if (hit) {
+      l.ids = JSON.parse(hit.video_ids) as string[];
+      l.cached = true;
+    }
+  }
+
+  const warnings: string[] = [];
+  const pending = lookups.filter((l) => !l.ids);
+  if (pending.length) {
+    const budget = SEARCH_SOFT_LIMIT - (await quotaToday(db)).search;
+    if (budget <= 0 && pending.length === lookups.length) {
       throw new FeedError(
         429,
         "search_quota_reached",
         "Foooood has used today's YouTube searches. Tonight's picks still work; searching resets at midnight Pacific time."
       );
     }
-    try {
-      ids = await searchVideoIds(`${q} recipe`, key);
-    } catch (e) {
-      if (e instanceof YouTubeError && e.status === 403) {
+    const toRun = pending.slice(0, Math.max(0, budget));
+    if (toRun.length < pending.length) warnings.push("Some channels weren't searched: today's YouTube searches are almost used up.");
+    let youtubeQuota = false;
+    for (const l of toRun) {
+      try {
+        l.ids = l.channel
+          ? await searchVideoIds(q, key, 5, l.channel)
+          : await searchVideoIds(`${q} recipe`, key);
+      } catch (e) {
+        if (e instanceof YouTubeError && e.status === 403) youtubeQuota = true;
+        else warnings.push(`search failed${l.channel ? " for one channel" : ""}: ${(e as Error).message}`);
+        continue;
+      } finally {
+        await addQuota(db, "search");
+      }
+      await db
+        .prepare(
+          `INSERT INTO search_cache (query, video_ids, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT(query) DO UPDATE SET video_ids = excluded.video_ids,
+             created_at = excluded.created_at, expires_at = excluded.expires_at`
+        )
+        .bind(cacheKey(l), JSON.stringify(l.ids), now, isoIn(SEARCH_CACHE_HOURS * HOUR))
+        .run();
+    }
+    if (lookups.every((l) => !l.ids)) {
+      if (youtubeQuota) {
         throw new FeedError(429, "youtube_quota", "YouTube's daily limit was reached. Try again after midnight Pacific time.");
       }
-      throw new FeedError(502, "youtube_error", (e as Error).message);
-    } finally {
-      await addQuota(db, "search");
+      throw new FeedError(502, "youtube_error", warnings.join("; ") || "YouTube search failed.");
     }
-    await ensureVideos(db, key, ids);
-    await db
-      .prepare(
-        `INSERT INTO search_cache (query, video_ids, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(query) DO UPDATE SET video_ids = excluded.video_ids,
-           created_at = excluded.created_at, expires_at = excluded.expires_at`
-      )
-      .bind(q, JSON.stringify(ids), now, isoIn(SEARCH_CACHE_HOURS * HOUR))
-      .run();
+    if (youtubeQuota) warnings.push("YouTube's daily limit was reached; some results may be missing.");
   }
 
-  // Approved channels first; otherwise keep YouTube's relevance order.
-  const rows = await loadVideos(db, ids);
-  const ranked = [...rows.filter((r) => r.approved_channel), ...rows.filter((r) => !r.approved_channel)];
-  const results: ApiVideo[] = ranked.slice(0, limit).map(toApi);
-  return { query: q, cached, results, quota_today: await quotaToday(db) };
+  const allIds = lookups.flatMap((l) => l.ids ?? []);
+  await ensureVideos(db, key, allIds);
+
+  const seen = new Set<string>();
+  const out: ApiVideo[] = [];
+  const add = (v: VideoRow, group: SearchGroup) => {
+    if (seen.has(v.id)) return;
+    seen.add(v.id);
+    out.push({ ...toApi(v), group });
+  };
+
+  // 1 + 2: top channel and favorites, searched inside each channel; only real matches count.
+  const perChannel = new Map<string, VideoRow[]>();
+  for (const l of lookups.filter((x) => x.channel && x.ids)) {
+    const rows = (await loadVideos(db, l.ids!)).filter(
+      (v) => v.channel_id === l.channel && matchesQuery(q, v.title, v.description)
+    );
+    perChannel.set(l.channel!, rows);
+  }
+  if (top) {
+    const first = perChannel.get(top)?.[0];
+    if (first) add(first, "top_pick");
+  }
+  for (const c of channelOrder) {
+    for (const v of (perChannel.get(c) ?? []).filter((x) => !seen.has(x.id)).slice(0, PER_CHANNEL_RESULTS)) {
+      add(v, "favorite");
+    }
+  }
+
+  // 3 + 4: general search. A favorite channel's video found here also goes with the favorites.
+  const general = lookups.find((l) => !l.channel)?.ids ?? [];
+  const generalRows = await loadVideos(db, general);
+  for (const v of generalRows) if (favoriteSet.has(v.channel_id)) add(v, "favorite");
+  let extra = 0;
+  for (const v of [...generalRows.filter((r) => r.approved_channel), ...generalRows.filter((r) => !r.approved_channel)]) {
+    if (seen.has(v.id) || extra >= limit) continue;
+    add(v, v.approved_channel ? "channel" : "other");
+    extra++;
+  }
+
+  // Keep the section order stable even if a favorite turned up late.
+  const rank: Record<SearchGroup, number> = { top_pick: 0, favorite: 1, channel: 2, other: 3 };
+  out.sort((a, b) => rank[a.group!] - rank[b.group!]);
+
+  return {
+    query: q,
+    cached: lookups.every((l) => l.cached),
+    results: out,
+    warnings,
+    quota_today: await quotaToday(db),
+  };
 }
