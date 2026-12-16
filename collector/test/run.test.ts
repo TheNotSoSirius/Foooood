@@ -1,5 +1,5 @@
 // End to end without a browser: a stand-in backend, the real collector process.
-// With no adapters built yet, every store must be reported as "skipped" and nothing else should happen.
+// Stores without an adapter (Jewel-Osco, Walmart for now) must be reported as "skipped"; no browser opens.
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
 
@@ -16,7 +16,7 @@ const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/admin/collect/jobs") {
     res.end(JSON.stringify({
       run_id: "run-1",
-      stores: [{ id: "aldi", name: "Aldi", store_ref: null, location_label: null, zip: "60188" }, { id: "walmart", name: "Walmart", store_ref: null, location_label: null, zip: "60188" }],
+      stores: [{ id: "jewel", name: "Jewel-Osco", store_ref: null, location_label: null, zip: "60188" }, { id: "walmart", name: "Walmart", store_ref: null, location_label: null, zip: "60188" }],
       terms: ["basmati rice", "toor dal"],
     }));
     return;
@@ -53,7 +53,7 @@ server.listen(0, async () => {
   ok(/adapter not built yet/.test(r.out), "log explains why");
 
   posted.length = 0;
-  r = await run(["--dry-run", "--store", "aldi"]);
+  r = await run(["--dry-run", "--store", "walmart"]);
   ok(r.code === 0 && posted.length === 0 && /dry run/.test(r.out), "dry run sends nothing");
   ok(/1 store\(s\)/.test(r.out), "--store limits to one store");
 

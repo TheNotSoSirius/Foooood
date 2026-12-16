@@ -2,9 +2,10 @@
 // A store without an adapter is reported as "skipped" so its prices are simply marked stale.
 
 import type { StoreAdapter } from "../types";
+import { aldiAdapter } from "./aldi";
 
 export const adapters: Record<string, StoreAdapter> = {
-  // aldi: aldiAdapter,       ← P2
+  aldi: aldiAdapter, //       P2 (done)
   // patel: patelAdapter,     ← P3
   // jewel: jewelAdapter,     ← P3
   // walmart: walmartAdapter, ← P3

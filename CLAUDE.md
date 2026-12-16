@@ -258,6 +258,15 @@ Progress:
   remember the local branch, and `npm run capture -- <store>`: headed browser, owner picks store + searches,
   tool saves rendered pages, screenshots and price JSON to collector/fixtures/<store>/ (git-ignored).
   Next: owner runs capture for Aldi → Claude builds src/adapters/aldi.ts + fixture tests (P2).
+- 2026-12-16: P2 Aldi adapter written + tested (collector `npm test`: guard, run, aldi = 3 suites). aldi.us is an
+  Instacart-powered storefront: the adapter types the term into #search-bar-input, presses Enter, scrolls twice
+  (2–5 s pauses) and reads the page's own "graphql?operationName=Items" JSON (name, size, brandName,
+  price.viewSection.priceValueString / fullPriceString for sales, availability, canonical URL). Only names that
+  match every term word (with Indian synonyms: toor/tuvar/arhar, dal/daal/lentil…) are kept. "per lb" → "1 lb".
+  Owner's Aldi = location 20764 (shop 360185, postal 60108). Aldi doesn't sell toor dal (correctly 0 results).
+  Error only if NO product data comes back at all (site change), not when nothing matches.
+  CAVEAT: aldi.us online prices run ~10–15% above shelf prices (Aldi/Instacart). Phase 3 should calibrate each
+  store's online-vs-shelf gap from the owner's receipts, and label collector prices as "online price".
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

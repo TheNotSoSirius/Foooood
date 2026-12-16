@@ -43,7 +43,7 @@ curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://foooood-api.smit
 ## Stores
 | Store | Source | Adapter |
 |---|---|---|
-| Aldi | collector | P2 (first) |
+| Aldi | collector | done (P2): searches like a person, reads the Items data the page loads |
 | Patel Brothers | collector | P3 |
 | Jewel-Osco | collector | P3 |
 | Walmart | collector | P3 (strongest bot protection; may end up receipts-only) |
