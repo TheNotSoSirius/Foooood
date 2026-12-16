@@ -21,6 +21,7 @@ security add-generic-password -s foooood-admin -a foooood -w
 
 npm test                                 # stop rules + a full run against a stand-in backend
 npm run capture -- aldi                  # pick your local Aldi + search 2 items (saves pages for building the adapter)
+npm run set-store -- aldi 20764 "Aldi Bloomingdale"   # your store's location id: other locations are refused
 npm run dry-run                          # real backend, sends nothing
 npm run install-schedule                 # Mondays + Thursdays, 5:00 am
 ```

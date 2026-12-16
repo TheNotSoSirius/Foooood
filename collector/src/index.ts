@@ -8,7 +8,8 @@ import { chromium } from "playwright";
 import { adapters } from "./adapters/index";
 import { getJobs, postResults } from "./api";
 import { BlockedError, checkPage, politePause } from "./guard";
-import { BROWSER_OPTIONS, profileDir } from "./stores";
+import { existsSync, readFileSync } from "node:fs";
+import { BROWSER_OPTIONS, cookieFile, profileDir } from "./stores";
 import type { StoreResult } from "./types";
 
 const args = process.argv.slice(2);
@@ -51,6 +52,14 @@ async function main() {
 
     // Each store has its own saved profile, which remembers the store branch picked during `npm run capture`.
     const context = await chromium.launchPersistentContext(profileDir(store.id), { ...BROWSER_OPTIONS, headless: !HEADED });
+    // Session cookies (e.g. Aldi's chosen store) don't survive a browser restart; load the copy capture saved.
+    if (existsSync(cookieFile(store.id))) {
+      try {
+        await context.addCookies(JSON.parse(readFileSync(cookieFile(store.id), "utf8")));
+      } catch (e) {
+        log(`${store.name}: couldn't load saved cookies (${(e as Error).message})`);
+      }
+    }
     const page = context.pages()[0] ?? (await context.newPage());
     const started = Date.now();
     try {

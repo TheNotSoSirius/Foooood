@@ -2,7 +2,7 @@
 // (from `npm run capture -- aldi`, git-ignored) are checked too when present.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { locationOf, nameMatches, resultsFor, toResult } from "../src/adapters/aldi";
+import { locationOf, nameMatches, resultsFor, toResult, wrongStore } from "../src/adapters/aldi";
 
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -33,6 +33,11 @@ ok(perLb.size_text === "1 lb", "'per lb' → 1 lb");
 ok(toResult(item({ price: { viewSection: { priceValueString: null, priceString: null } } }), "x") === null, "no price → skipped");
 ok(toResult(item({ availability: { available: false } }), "x")!.in_stock === false, "out of stock recorded");
 ok(locationOf("items_20764-21089428") === "20764", "store location from item id");
+// The live bug: the run priced Aldi's default downtown store (570515) instead of the owner's (20764).
+ok(/570515.*20764/.test(wrongStore(new Set(["570515"]), "20764") ?? ""), "wrong store detected (570515 vs 20764)");
+ok(wrongStore(new Set(["20764"]), "20764") === null, "right store passes");
+ok(wrongStore(new Set(["570515"]), null) === null, "no store set yet → no check");
+ok(wrongStore(new Set(), "20764") === null, "no product data → nothing to compare");
 
 ok(nameMatches("Simply Nature Organic Basmati Rice", "basmati rice"), "match: both words");
 ok(!nameMatches("Earthly Grains Jasmine Rice", "basmati rice"), "no match: jasmine isn't basmati");

@@ -97,6 +97,16 @@ export function nameMatches(name: string, term: string): boolean {
   return words.length > 0 && words.every((w) => (WORD_VARIANTS[w] ?? [w]).some((v) => text.includes(` ${v} `) || text.includes(` ${v}s `)));
 }
 
+/**
+ * Prices must come from the owner's store. Returns an error message when the site priced another location
+ * (e.g. Aldi's default downtown Chicago store), or null when it's fine / nothing to compare.
+ */
+export function wrongStore(locations: Set<string>, expected: string | null): string | null {
+  if (!expected || locations.size === 0 || locations.has(expected)) return null;
+  return `priced at Aldi location ${[...locations].join(", ")}, but your store is ${expected}. ` +
+    "Run `npm run capture -- aldi`, pick your store (Pickup) again, then close the window.";
+}
+
 /** Matching, de-duplicated results for one term from all Items responses seen on its search page. */
 export function resultsFor(bodies: unknown[], term: string): ResultItem[] {
   const seen = new Set<string>();
@@ -167,6 +177,9 @@ export const aldiAdapter: StoreAdapter = {
         const loc = locationOf(it.id);
         if (loc) locations.add(loc);
       }
+      // Stop before sending anything if the site isn't pricing the owner's store.
+      const problem = wrongStore(locations, ctx.store.store_ref);
+      if (problem) throw new Error(problem);
       const found = resultsFor(bodies, term);
       ctx.log(`"${term}": ${found.length} matching product(s)`);
       all.push(...found);

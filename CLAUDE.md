@@ -277,6 +277,12 @@ Progress:
   and collect ItemsItem objects at any depth; await all pending response bodies before matching. Test added
   that uses ONLY the saved search response (the live situation). Lesson: test against what a single live search
   returns, not everything a capture happened to record.
+- 2026-12-16: First real Aldi run sent 32 prices, but priced location 570515 (Aldi's downtown-Chicago default),
+  not the owner's 20764 → prices ~11% high. Cause: Aldi keeps the chosen store in a SESSION cookie, which the
+  persistent profile drops on close. Fixes: capture saves all cookies (incl. session) every 3 s to
+  <profile>/foooood-cookies.json and the collector loads them before each run; `npm run set-store -- aldi 20764`
+  records the owner's store, and the Aldi adapter REFUSES to send prices from any other location (error, nothing
+  sent). The 32 wrong-location observations must be deleted from D1 (owner runs a wrangler d1 command).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

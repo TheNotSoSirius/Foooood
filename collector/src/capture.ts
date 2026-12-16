@@ -11,7 +11,7 @@
 import { chromium } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BROWSER_OPTIONS, profileDir, STORE_SITES } from "./stores";
+import { BROWSER_OPTIONS, cookieFile, profileDir, STORE_SITES } from "./stores";
 
 const storeId = process.argv[2];
 if (!storeId || !STORE_SITES[storeId]) {
@@ -59,8 +59,21 @@ page.on("load", () => {
   });
 });
 
+// Keep a copy of all cookies (session ones too) every few seconds: the last copy before the window closes is what
+// later collector runs load, so they price the store picked here.
+const saveCookies = async () => {
+  try {
+    writeFileSync(cookieFile(storeId), JSON.stringify(await context.cookies(), null, 1));
+  } catch {
+    /* closing */
+  }
+};
+const timer = setInterval(saveCookies, 3000);
+page.on("load", () => void saveCookies());
+
 console.log(`Opening ${STORE_SITES[storeId]} … pick your local store, search 2 items, then close the window.`);
 await page.goto(STORE_SITES[storeId]);
 await new Promise<void>((resolve) => context.on("close", () => resolve()));
+clearInterval(timer);
 await saving.catch(() => {});
 console.log(`Done. Files are in collector/fixtures/${storeId}/`);
