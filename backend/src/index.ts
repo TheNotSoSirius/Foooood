@@ -1,6 +1,7 @@
 // Foooood API.
 // Public (read-only): /health, /v1/channels, /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds> (picks + list), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
-// Public: GET /v1/recipes/<videoId> (reads it with Claude if needed)
+// Preferences on Tonight + Search: &max_minutes=45&dislike=mushroom,karela&regions=punjabi (see src/prefs.ts)
+// Public: GET /v1/recipes/<videoId> (reads it with Claude if needed; re-fetches from YouTube if it expired)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
 
@@ -9,6 +10,7 @@ import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
 import { purge } from "./purge";
 import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
+import { parsePrefs } from "./prefs";
 
 export interface Env {
   DB: D1Database;
@@ -109,7 +111,8 @@ export default {
               url.searchParams.get("favorites"),
               url.searchParams.get("top"),
               claudeConfig(env),
-              url.searchParams.get("avoid")
+              url.searchParams.get("avoid"),
+              parsePrefs(url.searchParams)
             )
           );
         case "/v1/search":
@@ -122,12 +125,18 @@ export default {
               url.searchParams.get("limit"),
               url.searchParams.get("favorites"),
               url.searchParams.get("top"),
-              claudeConfig(env)
+              claudeConfig(env),
+              parsePrefs(url.searchParams)
             )
           );
       }
       if (url.pathname.startsWith("/v1/recipes/")) {
-        const video = await getRecipe(env.DB, claudeConfig(env), decodeURIComponent(url.pathname.slice("/v1/recipes/".length)));
+        const video = await getRecipe(
+          env.DB,
+          claudeConfig(env),
+          decodeURIComponent(url.pathname.slice("/v1/recipes/".length)),
+          env.YOUTUBE_API_KEY
+        );
         return video ? json({ video }) : json({ error: "not_found", message: "This recipe isn't available." }, 404);
       }
     } catch (e) {

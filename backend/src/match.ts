@@ -22,6 +22,21 @@ const VARIANTS: string[][] = [
   ["kadhi", "kadi", "कढ़ी"],
   ["tikki", "patties", "टिक्की"],
   ["egg", "eggs", "anda", "ande", "अंडा", "अंडे"],
+  ["mushroom", "mushrooms", "khumb", "khumbi", "मशरूम"],
+  ["karela", "bitter gourd", "bitter melon", "करेला"],
+  ["onion", "onions", "pyaz", "pyaaz", "kanda", "प्याज", "प्याज़"],
+  ["garlic", "lahsun", "lehsun", "लहसुन"],
+  ["coriander", "cilantro", "dhania", "dhaniya", "धनिया"],
+  ["capsicum", "bell pepper", "shimla mirch", "शिमला मिर्च"],
+  ["peanut", "peanuts", "groundnut", "moongphali", "mungfali", "मूंगफली"],
+  ["coconut", "nariyal", "नारियल"],
+  ["cashew", "cashews", "kaju", "काजू"],
+  ["lauki", "bottle gourd", "dudhi", "ghiya", "लौकी"],
+  ["tinda", "round gourd", "टिंडा"],
+  ["arbi", "colocasia", "taro", "अरबी"],
+  ["tofu"],
+  ["cream", "malai", "मलाई"],
+  ["cheese"],
 ];
 
 const variantsOf = (word: string): string[] => VARIANTS.find((g) => g.includes(word)) ?? [word];
@@ -35,6 +50,30 @@ function haystack(title: string, description: string | null | undefined): string
     .filter((l) => !/https?:\/\/|www\./i.test(l))
     .join(" ");
   return ` ${title} ${desc} `.toLowerCase();
+}
+
+/** Whole-word (Latin) or substring (Devanagari) check for one spelling. */
+function hasSpelling(text: string, v: string): boolean {
+  if (/[\u0900-\u097F]/.test(v)) return text.includes(v);
+  return new RegExp(`(^|[^a-z])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z]|$)`).test(text);
+}
+
+/** Simple singular for user-typed words ("mushrooms" → "mushroom", "tomatoes" → "tomato"). */
+const singular = (w: string) => w.replace(/(oes|ies|s)$/, (m) => (m === "ies" ? "y" : m === "oes" ? "o" : ""));
+
+/**
+ * Does any of these texts mention the term, in any of its known spellings? Used for "never show me" ingredients.
+ * The term can be one word or a phrase ("bitter gourd").
+ */
+export function mentions(term: string, ...texts: (string | null | undefined)[]): boolean {
+  const t = term.trim().toLowerCase();
+  if (!t) return false;
+  const spellings = new Set([...variantsOf(t), ...variantsOf(singular(t)), t, singular(t)]);
+  const text = ` ${texts.filter(Boolean).join(" \n ").toLowerCase()} `
+    // "without onion or garlic", "No Onion", "bina pyaz": the dish leaves it out, so it doesn't count.
+    .replace(/\b(?:without|no|bina|minus)[\s-]+[a-z]+(?:\s*(?:,|or|and|&)\s*[a-z]+)*/g, " ")
+    .replace(/बिना\s+\S+(?:\s+(?:या|और)\s+\S+)*/g, " ");
+  return [...spellings].some((v) => v.length >= 2 && hasSpelling(text, v));
 }
 
 /** True when every meaningful word of the query (or one of its spellings) appears in the video's title or description. */

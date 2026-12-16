@@ -27,8 +27,14 @@ struct APIClient: Sendable {
     /// Recent videos from the approved channels.
     /// The top channel's videos come first, then the other favorites', then the rest.
     /// `avoid`: videos shown as Top 3 picks on earlier days, so they aren't picked again this week.
-    func tonight(limit: Int = 30, topChannel: String? = nil, favorites: [String] = [], avoid: [String] = []) async throws -> TonightResponse {
-        var query = [URLQueryItem(name: "limit", value: String(limit))]
+    func tonight(
+        limit: Int = 30,
+        topChannel: String? = nil,
+        favorites: [String] = [],
+        avoid: [String] = [],
+        preferences: [URLQueryItem] = []
+    ) async throws -> TonightResponse {
+        var query = [URLQueryItem(name: "limit", value: String(limit))] + preferences
         if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
         if !avoid.isEmpty { query.append(URLQueryItem(name: "avoid", value: avoid.joined(separator: ","))) }
         if !favorites.isEmpty {
@@ -51,11 +57,17 @@ struct APIClient: Sendable {
 
     /// YouTube search for a dish or ingredient. The top channel and favorites are also searched
     /// individually so their matches are always included. Repeats within 24 hours are free.
-    func search(_ text: String, topChannel: String? = nil, favorites: [String] = [], limit: Int = 20) async throws -> SearchResponse {
+    func search(
+        _ text: String,
+        topChannel: String? = nil,
+        favorites: [String] = [],
+        preferences: [URLQueryItem] = [],
+        limit: Int = 20
+    ) async throws -> SearchResponse {
         var query = [
             URLQueryItem(name: "q", value: text),
             URLQueryItem(name: "limit", value: String(limit)),
-        ]
+        ] + preferences
         if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
         if !favorites.isEmpty {
             query.append(URLQueryItem(name: "favorites", value: favorites.joined(separator: ",")))

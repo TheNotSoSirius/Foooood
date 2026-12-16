@@ -6,11 +6,15 @@
 //  Picks shown on earlier days are sent as `avoid` so they aren't repeated for a week (PickHistory).
 //
 
+import SwiftData
 import SwiftUI
 
 struct TonightView: View {
     let api: APIClient
     @Environment(FavoritesStore.self) private var favorites
+    @Environment(PreferencesStore.self) private var prefs
+    @Environment(\.modelContext) private var context
+    @State private var showingPreferences = false
     @State private var phase: LoadPhase<[FeedVideo]>
     @State private var showingFavorites = false
     @State private var warnings: [String] = []
@@ -39,6 +43,9 @@ struct TonightView: View {
                         Button("Favorites", systemImage: "star") { showingFavorites = true }
                     }
                     ToolbarItem(placement: .primaryAction) {
+                        Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
                         Button("Refresh", systemImage: "arrow.clockwise") {
                             Task { await load() }
                         }
@@ -48,22 +55,26 @@ struct TonightView: View {
                 .sheet(isPresented: $showingFavorites) {
                     FavoritesSheet(api: api)
                 }
+                .sheet(isPresented: $showingPreferences) {
+                    PreferencesView()
+                }
                 .navigationDestination(for: FeedVideo.self) { video in
                     RecipeView(video: video, api: api)
                 }
         }
         // Runs on first appearance and again whenever the favorites change,
         // so a newly starred channel's videos are fetched to the top.
-        .task(id: favorites.sortedIDs) {
-            if case .loaded = phase, !favoritesChangedSinceLoad { return }
+        // Runs on first appearance and again whenever favorites or preferences change.
+        .task(id: reloadKey) {
+            if case .loaded = phase, !changedSinceLoad { return }
             await load()
         }
     }
 
-    @State private var loadedFavorites: [String]?
-    private var favoritesChangedSinceLoad: Bool {
-        loadedFavorites != nil && loadedFavorites != favorites.sortedIDs
-    }
+    /// Favorites + preferences: when this changes, Tonight reloads.
+    private var reloadKey: String { favorites.sortedIDs.joined(separator: ",") + "|" + prefs.signature }
+    @State private var loadedKey: String?
+    private var changedSinceLoad: Bool { loadedKey != nil && loadedKey != reloadKey }
 
     @ViewBuilder
     private var content: some View {
@@ -143,18 +154,22 @@ struct TonightView: View {
     private func load() async {
         let previous = phase
         let favoriteIDs = favorites.sortedIDs
+        let key = reloadKey
         if case .loaded = previous {} else { phase = .loading }
         do {
+            // Earlier days' picks and anything cooked in the last two weeks stay out of the Top 3.
+            let avoid = Array(Set(history.avoidList() + context.recentlyCookedIDs()))
             let response = try await api.tonight(
                 topChannel: FavoritesStore.topChannelID,
                 favorites: favoriteIDs,
-                avoid: history.avoidList()
+                avoid: avoid,
+                preferences: prefs.queryItems
             )
             warnings = response.warnings
             picks = response.picks ?? []
             history.record(picks.map(\.id))
             phase = .loaded(response.results)
-            loadedFavorites = favoriteIDs
+            loadedKey = key
         } catch let error where error.isCancellation {
             phase = previous
         } catch {
@@ -195,6 +210,8 @@ struct PickRow: View {
 #Preview("Loaded") {
     TonightView(api: APIClient(), initialPhase: .loaded(FeedVideo.samples))
         .environment(FavoritesStore())
+        .environment(PreferencesStore())
+        .modelContainer(for: KeptRecipe.self, inMemory: true)
 }
 
 #Preview("Pick row") {
@@ -206,9 +223,13 @@ struct PickRow: View {
 #Preview("Empty") {
     TonightView(api: APIClient(), initialPhase: .loaded([]))
         .environment(FavoritesStore())
+        .environment(PreferencesStore())
+        .modelContainer(for: KeptRecipe.self, inMemory: true)
 }
 
 #Preview("Error") {
     TonightView(api: APIClient(), initialPhase: .failed("The Internet connection appears to be offline."))
         .environment(FavoritesStore())
+        .environment(PreferencesStore())
+        .modelContainer(for: KeptRecipe.self, inMemory: true)
 }

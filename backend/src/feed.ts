@@ -8,6 +8,7 @@ import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos,
 import { matchesQuery } from "./match";
 import { Candidate, ClaudeConfig, withRecipes } from "./recipes";
 import { parseAvoid, topPicks } from "./rank";
+import { isDisliked, NO_PREFS, Prefs } from "./prefs";
 
 const UPLOADS_PER_CHANNEL = 10;
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
@@ -48,7 +49,8 @@ export async function tonight(
   favoritesRaw: string | null = null,
   topChannelRaw: string | null = null,
   claude: ClaudeConfig = { key: "" },
-  avoidRaw: string | null = null
+  avoidRaw: string | null = null,
+  prefs: Prefs = NO_PREFS
 ) {
   const limit = clampLimit(limitRaw, 20);
   const favorites = parseFavorites(favoritesRaw);
@@ -114,9 +116,9 @@ export async function tonight(
   const { results: listed, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit);
 
   // M4: Tonight's Top 3, chosen from all verified recipes; they aren't repeated in the list below.
-  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw) })).map((p) => p.video);
+  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw), prefs })).map((p) => p.video);
   const pickIds = new Set(picks.map((p) => p.id));
-  const results = listed.filter((v) => !pickIds.has(v.id));
+  const results = listed.filter((v) => !pickIds.has(v.id) && !isDisliked(v, prefs.dislikes));
 
   return {
     channels_checked: stale.length,
@@ -165,7 +167,8 @@ export async function search(
   limitRaw: string | null,
   favoritesRaw: string | null = null,
   topChannelRaw: string | null = null,
-  claude: ClaudeConfig = { key: "" }
+  claude: ClaudeConfig = { key: "" },
+  prefs: Prefs = NO_PREFS
 ) {
   const q = normalizeQuery(rawQuery);
   const limit = clampLimit(limitRaw, 10);
@@ -282,7 +285,8 @@ export async function search(
   out.sort((a, b) => rank[a.group!] - rank[b.group!]);
 
   // Claude reads the ones not read yet; only verified vegetarian/egg recipes are shown.
-  const { results, claude: claudeOutcome } = await withRecipes(db, claude, out, out.length);
+  const { results: read, claude: claudeOutcome } = await withRecipes(db, claude, out, out.length);
+  const results = read.filter((v) => !isDisliked(v, prefs.dislikes));
   if (claudeOutcome.unavailable) warnings.push("Recipes are paused (Claude unavailable: check API credits). Showing videos only.");
 
   return {

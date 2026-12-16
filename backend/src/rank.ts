@@ -12,6 +12,7 @@
 // Videos picked on previous days (sent by the app) are skipped for a week.
 
 import { loadRecipes, ApiRecipe } from "./recipes";
+import { isDisliked, likesRegion, NO_PREFS, Prefs } from "./prefs";
 import { DAY, HOUR, isoAgo, isVegRow, PLAYABLE_SQL, toApi, VideoRow } from "./videos";
 
 const WINDOW_DAYS = 60;
@@ -22,6 +23,7 @@ interface PoolRow extends VideoRow {
   course: string | null;
   total_minutes: number | null;
   watch_only: number;
+  region: string | null;
 }
 
 const DESSERT = /\b(halwa|ladoo|laddoo|laddu|barfi|burfi|kheer|payasam|gulab jamun|rasgulla|rasmalai|jalebi|cake|cookies?|brownies?|dessert|desserts|mousse|tiramisu|ice cream|kulfi|pudding|sheera|shrikhand|modak|peda|mithai|chikki|pancakes?)\b/i;
@@ -53,7 +55,7 @@ export interface Pick {
 
 export async function topPicks(
   db: D1Database,
-  opts: { top: string | null; favorites: string[]; avoid: string[]; now?: number }
+  opts: { top: string | null; favorites: string[]; avoid: string[]; now?: number; prefs?: Prefs }
 ): Promise<Pick[]> {
   const now = opts.now ?? Date.now();
   const nowIso = new Date(now).toISOString();
@@ -85,7 +87,7 @@ export async function topPicks(
   const pool = (
     await db
       .prepare(
-        `SELECT v.*, 1 AS approved_channel, r.title AS r_title, r.course, r.total_minutes, r.watch_only
+        `SELECT v.*, 1 AS approved_channel, r.title AS r_title, r.course, r.total_minutes, r.watch_only, r.region
            FROM videos v JOIN channels c ON c.id = v.channel_id JOIN recipes r ON r.video_id = v.id
           WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.extraction_status = 'done'
             AND v.published_at > ?2`
@@ -96,11 +98,16 @@ export async function topPicks(
 
   const favorites = new Set(opts.favorites);
   const avoid = new Set(opts.avoid);
+  const prefs = opts.prefs ?? NO_PREFS;
+  // Disliked ingredients need the full ingredient lists.
+  const poolRecipes = prefs.dislikes.length ? await loadRecipes(db, pool.map((v) => v.id)) : new Map<string, ApiRecipe>();
 
   const scored = pool
     .map((v) => {
       const course = v.course && v.course !== "unknown" ? v.course : guessCourse(`${v.r_title} ${v.title}`);
       if (course !== null && course !== "main") return null; // dinners only
+      if (prefs.maxMinutes && v.total_minutes && v.total_minutes > prefs.maxMinutes) return null; // too long for tonight
+      if (isDisliked({ title: v.title, recipe: poolRecipes.get(v.id) ?? { title: v.r_title, ingredients: [] } }, prefs.dislikes)) return null;
       const usual = usualPace.get(v.channel_id);
       const perf = usual === undefined || v.view_count == null ? 0 : pace(v, now) - usual;
       const days = hoursSince(v.published_at, now) / 24;
@@ -110,6 +117,7 @@ export async function topPicks(
       const m = v.total_minutes;
       score += m == null ? 0 : m <= 45 ? 0.25 : m <= 75 ? 0.1 : m > 90 ? -0.3 : 0;
       if (course === null) score -= 0.3; // untagged and no clue from the title: probably fine, slightly less sure
+      if (likesRegion(v.region, prefs.regions)) score += 0.4;
       if (opts.top && v.channel_id === opts.top) score += 3;
       else if (favorites.has(v.channel_id)) score += 1.2;
       return { v, score, perf, days };
@@ -158,7 +166,12 @@ export async function topPicks(
         ...toApi(c.v),
         recipe,
         recipe_status: recipe ? (recipe.watch_only ? "watch_only" : "ready") : "pending",
-        pick_reason: reasonFor(c, { top: opts.top, favorites, channelName: channelName.get(c.v.channel_id) ?? c.v.channel_title ?? "this channel" }),
+        pick_reason: reasonFor(c, {
+          top: opts.top,
+          favorites,
+          channelName: channelName.get(c.v.channel_id) ?? c.v.channel_title ?? "this channel",
+          likedRegion: likesRegion(c.v.region, prefs.regions) ? c.v.region : null,
+        }),
       },
     };
   });
@@ -166,7 +179,7 @@ export async function topPicks(
 
 function reasonFor(
   c: { v: PoolRow; perf: number; days: number },
-  ctx: { top: string | null; favorites: Set<string>; channelName: string }
+  ctx: { top: string | null; favorites: Set<string>; channelName: string; likedRegion: string | null }
 ): string {
   const parts: string[] = [];
   let named = false;
@@ -186,6 +199,7 @@ function reasonFor(
   else if (c.days < 2) parts.push("New yesterday");
   else if (c.days <= 7) parts.push("New this week");
 
+  if (ctx.likedRegion) parts.push(ctx.likedRegion);
   if (c.v.total_minutes) parts.push(`${c.v.total_minutes} min`);
   if (c.v.watch_only) parts.push("recipe in the video");
   if (parts.length === 0) parts.push(`Popular on ${ctx.channelName}`);
