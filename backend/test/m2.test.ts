@@ -1,0 +1,220 @@
+// M2 tests: real Worker code against in-memory SQLite (D1-shaped) and a fake YouTube API.
+import Database from "better-sqlite3";
+import { readFileSync } from "node:fs";
+import worker from "../src/index";
+import { ensureVideos } from "../src/videos";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+let failures = 0;
+const ok = (cond: unknown, msg: string) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${msg}`);
+  if (!cond) failures++;
+};
+
+// ---- D1 stand-in -------------------------------------------------------------
+const raw = new Database(":memory:");
+raw.pragma("foreign_keys = ON");
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql"]) {
+  raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
+}
+const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
+const stmt = (sql: string, params: unknown[] = []): any => ({
+  bind: (...p: unknown[]) => stmt(sql, p),
+  run: async () => ({ meta: { changes: raw.prepare(sql).run(...args(sql, params)).changes } }),
+  all: async () => ({ results: raw.prepare(sql).all(...args(sql, params)) }),
+  first: async () => raw.prepare(sql).get(...args(sql, params)) ?? null,
+  _run: () => {
+    const s = raw.prepare(sql);
+    return s.reader ? { results: s.all(...args(sql, params)), meta: {} } : { meta: { changes: s.run(...args(sql, params)).changes } };
+  },
+});
+const DB = {
+  prepare: (sql: string) => stmt(sql),
+  batch: async (stmts: any[]) => raw.transaction(() => stmts.map((s) => s._run()))(),
+} as unknown as D1Database;
+
+// ---- Fake YouTube ------------------------------------------------------------
+const daysAgo = (d: number) => new Date(Date.now() - d * 86400000).toISOString();
+const vid = (id: string, ch: string, title: string, dur: string, days: number, views = 1000) => ({
+  id,
+  snippet: {
+    title, description: `Ingredients for ${title}`, channelId: ch, channelTitle: ch.toUpperCase(),
+    publishedAt: daysAgo(days), thumbnails: { high: { url: `https://i.ytimg.com/${id}.jpg` } },
+  },
+  contentDetails: { duration: dur },
+  statistics: { viewCount: String(views), likeCount: "10" },
+});
+const VIDEOS: Record<string, any> = {
+  a1: vid("a1", "UCa", "Paneer butter masala", "PT12M30S", 2),
+  a2: vid("a2", "UCa", "Quick chutney", "PT45S", 1),             // Short by length
+  a3: vid("a3", "UCa", "Masala chai #shorts", "PT2M", 1),       // Short by hashtag
+  a4: vid("a4", "UCa", "Old dal recipe", "PT10M", 90),          // older than 60 days
+  b1: vid("b1", "UCb", "Palak paneer", "PT8M", 3, 50000),
+  b2: vid("b2", "UCb", "Live cooking", "P0D", 0),               // live placeholder
+  x1: vid("x1", "UCx", "Paneer tikka (other channel)", "PT1H2M3S", 5),
+  x2: vid("x2", "UCx", "Paneer short", "PT30S", 5),
+};
+for (let i = 0; i < 120; i++) VIDEOS[`bulk${i}`] = vid(`bulk${i}`, "UCz", `Bulk ${i}`, "PT5M", 1);
+const PLAYLISTS: Record<string, string[] | "error"> = {
+  UUa: ["a1", "a2", "a3", "a4"],
+  UUb: ["b1", "b2"],
+  UUc: "error",
+};
+let searchMode: "ok" | "403" = "ok";
+const calls: string[] = [];
+let keyOk = true;
+globalThis.fetch = (async (input: string) => {
+  const u = new URL(input);
+  if (u.searchParams.get("key") !== "TEST_KEY") keyOk = false;
+  const path = u.pathname.split("/").pop()!;
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  if (path === "playlistItems") {
+    const pl = u.searchParams.get("playlistId")!;
+    calls.push(`playlistItems:${pl}`);
+    const v = PLAYLISTS[pl];
+    if (v === "error") return reply({ error: { message: "backendError" } }, 500);
+    return reply({ items: (v ?? []).map((id) => ({ contentDetails: { videoId: id } })) });
+  }
+  if (path === "videos") {
+    const ids = u.searchParams.get("id")!.split(",");
+    calls.push(`videos:${ids.length}`);
+    return reply({ items: ids.map((id) => VIDEOS[id]).filter(Boolean) });
+  }
+  if (path === "search") {
+    calls.push(`search:${u.searchParams.get("q")}`);
+    if (searchMode === "403") return reply({ error: { message: "quotaExceeded" } }, 403);
+    return reply({ items: ["x1", "b1", "x2"].map((id) => ({ id: { videoId: id } })) });
+  }
+  if (path === "channels") {
+    const ids = (u.searchParams.get("id") ?? "").split(",");
+    calls.push(`channels:${ids.join("+")}`);
+    const items = ids.filter((id) => id !== "UCa").map((id) => ({
+      id, snippet: { title: `${id} renamed`, customUrl: `@${id}` },
+      contentDetails: { relatedPlaylists: { uploads: "UU" + id.slice(2) } },
+      statistics: { subscriberCount: "999", hiddenSubscriberCount: false },
+    }));
+    return reply({ items });
+  }
+  return reply({}, 404);
+}) as typeof fetch;
+(crypto.subtle as any).timingSafeEqual = (a: Uint8Array, b: Uint8Array) =>
+  a.byteLength === b.byteLength && a.every((v, i) => v === b[i]);
+
+// Approved A, B, C (C's playlist errors) + unapproved D.
+for (const [id, approved] of [["UCa", 1], ["UCb", 1], ["UCc", 1], ["UCd", 0]] as const) {
+  raw.prepare(
+    `INSERT INTO channels (id, name, uploads_playlist_id, language, approved, enabled, seed_name, expires_at)
+     VALUES (?, ?, ?, 'hi', ?, 1, ?, datetime('now', '+30 days'))`
+  ).run(id, `Chan ${id}`, "UU" + id.slice(2), approved, `Seed ${id}`);
+}
+
+const env = { DB, YOUTUBE_API_KEY: "TEST_KEY", ANTHROPIC_API_KEY: "x", ADMIN_TOKEN: "tok" };
+const get = async (path: string) => {
+  const r = await worker.fetch(new Request("https://w.test" + path), env as any);
+  return { status: r.status, body: (await r.json()) as any };
+};
+const quota = () => Object.fromEntries((raw.prepare("SELECT kind, count FROM quota_log").all() as any[]).map((r) => [r.kind, r.count]));
+
+const main = async () => {
+  // ---- Tonight
+  let r = await get("/v1/tonight");
+  const ids = r.body.results.map((v: any) => v.id);
+  ok(r.status === 200 && JSON.stringify(ids) === JSON.stringify(["a1", "b1"]), `tonight → playable recent videos only, newest first (${ids})`);
+  ok(r.body.warnings.length === 1 && /Chan UCc/.test(r.body.warnings[0]), "failing channel reported as warning, others still served");
+  ok(r.body.channels_checked === 3 && r.body.channels_total === 3, "only approved channels checked");
+  ok(!calls.includes("playlistItems:UUd"), "unapproved channel never fetched");
+  const v0 = r.body.results[0];
+  ok(v0.url === "https://www.youtube.com/watch?v=a1" && v0.channel.approved === true && v0.duration_seconds === 750 && v0.recipe === null, "API video shape");
+  ok(quota().units === 4, `quota: 3 playlist + 1 videos call (${JSON.stringify(quota())})`);
+
+  calls.length = 0;
+  r = await get("/v1/tonight");
+  ok(JSON.stringify(calls) === JSON.stringify(["playlistItems:UUc"]), `second open: cached channels skipped, failed one retried (${calls})`);
+
+  r = await get("/v1/tonight?limit=1");
+  ok(r.body.results.length === 1, "limit clamps results");
+
+  // stats older than 24h get refreshed
+  raw.prepare("UPDATE videos SET fetched_at = ? WHERE id = 'a1'").run(daysAgo(2));
+  raw.prepare("UPDATE channels SET uploads_checked_at = NULL WHERE id = 'UCa'").run();
+  calls.length = 0;
+  await get("/v1/tonight");
+  ok(calls.includes("videos:1"), `stale stats re-fetched for just that video (${calls})`);
+
+  // ---- Search
+  calls.length = 0;
+  r = await get("/v1/search?q=%20%20Paneer%20%20");
+  const sids = r.body.results.map((v: any) => v.id);
+  ok(r.status === 200 && r.body.query === "paneer" && r.body.cached === false, "query normalized, fresh search");
+  ok(JSON.stringify(sids) === JSON.stringify(["b1", "x1"]), `approved channel first, Short dropped (${sids})`);
+  ok(calls[0] === "search:paneer recipe", "searches '<q> recipe'");
+  ok(r.body.results[1].channel.approved === false && r.body.results[1].channel.title === "UCX", "other channel marked unapproved");
+
+  calls.length = 0;
+  r = await get("/v1/search?q=PANEER");
+  ok(r.body.cached === true && calls.length === 0, "repeat search served from cache, no YouTube calls");
+
+  r = await get("/v1/search?q=a");
+  ok(r.status === 400 && r.body.error === "invalid_query", "1-character query → 400");
+  r = await get("/v1/search");
+  ok(r.status === 400, "missing query → 400");
+
+  raw.prepare("UPDATE quota_log SET count = 90 WHERE kind = 'search'").run();
+  calls.length = 0;
+  r = await get("/v1/search?q=dal");
+  ok(r.status === 429 && r.body.error === "search_quota_reached" && calls.length === 0, "soft limit: new search refused before calling YouTube");
+  r = await get("/v1/search?q=paneer");
+  ok(r.status === 200 && r.body.cached, "cached search still works at the limit");
+  raw.prepare("UPDATE quota_log SET count = 5 WHERE kind = 'search'").run();
+
+  searchMode = "403";
+  r = await get("/v1/search?q=rajma");
+  ok(r.status === 429 && r.body.error === "youtube_quota", "YouTube 403 → friendly 429");
+  searchMode = "ok";
+
+  // ---- Bulk: D1 parameter chunking + videos.list batching
+  calls.length = 0;
+  const bulk = Array.from({ length: 120 }, (_, i) => `bulk${i}`);
+  await ensureVideos(DB, "TEST_KEY", bulk);
+  ok(JSON.stringify(calls) === JSON.stringify(["videos:50", "videos:50", "videos:20"]), `120 IDs → 3 videos.list calls (${calls})`);
+  calls.length = 0;
+  await ensureVideos(DB, "TEST_KEY", bulk);
+  ok(calls.length === 0, "already-fresh videos not re-fetched");
+
+  // ---- Purge
+  raw.prepare("UPDATE videos SET expires_at = ? WHERE id = 'a1'").run(daysAgo(1));
+  raw.prepare("INSERT INTO recipes (id, video_id, title, diet) VALUES (1, 'a1', 'Paneer', 'vegetarian')").run();
+  raw.prepare("INSERT INTO recipe_ingredients (recipe_id, position, raw_text) VALUES (1, 1, '200 g paneer')").run();
+  raw.prepare("UPDATE search_cache SET expires_at = ? WHERE query = 'paneer'").run(daysAgo(1));
+  raw.prepare("UPDATE channels SET expires_at = datetime('now', '-1 day') WHERE id = 'UCd'").run();
+  raw.prepare("UPDATE channels SET expires_at = datetime('now', '+1 day') WHERE id IN ('UCa', 'UCb')").run();
+  const unauth = await worker.fetch(new Request("https://w.test/admin/purge", { method: "POST" }), env as any);
+  ok(unauth.status === 401, "/admin/purge needs the admin token");
+  calls.length = 0;
+  const p = (await (await worker.fetch(
+    new Request("https://w.test/admin/purge", { method: "POST", headers: { authorization: "Bearer tok" } }), env as any
+  )).json()) as any;
+  ok(p.videos_deleted === 1 && p.recipes_deleted === 1 && p.searches_deleted === 1, `expired video + its recipe + expired search deleted ${JSON.stringify(p)}`);
+  ok((raw.prepare("SELECT COUNT(*) n FROM recipe_ingredients").get() as any).n === 0, "recipe ingredients deleted too");
+  ok(p.channels_deleted === 1 && !raw.prepare("SELECT 1 FROM channels WHERE id='UCd'").get(), "stale unapproved channel deleted");
+  ok(calls.length === 1 && calls[0] === "channels:UCa+UCb", `due approved channels refreshed in one call (${calls})`);
+  const b = raw.prepare("SELECT name, enabled, expires_at > datetime('now', '+29 days') AS fresh FROM channels WHERE id='UCb'").get() as any;
+  ok(b.name === "UCb renamed" && b.fresh === 1, "refreshed channel updated + expiry pushed out");
+  ok(p.channels_disabled === 1 && (raw.prepare("SELECT enabled FROM channels WHERE id='UCa'").get() as any).enabled === 0, "channel missing from YouTube disabled");
+
+  // ---- Cron
+  let waited: Promise<unknown> | null = null;
+  await worker.scheduled!({} as any, env as any, { waitUntil: (pr: Promise<unknown>) => (waited = pr) } as any);
+  await waited;
+  ok(waited !== null, "cron runs purge via waitUntil");
+
+  // ---- Health + secrets
+  const h = await get("/health");
+  ok(h.body.tables.includes("search_cache") && h.body.tables.includes("videos"), "health lists new tables");
+  ok(keyOk, "API key sent on every YouTube call");
+  ok(!JSON.stringify([r.body, p, h.body]).includes("TEST_KEY"), "API key never in responses");
+
+  console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
+  process.exit(failures ? 1 : 0);
+};
+main();
