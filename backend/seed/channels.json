@@ -2,7 +2,7 @@
   "_note": "Approved seed list. `handles` are best-guess @handles tried in order; if none match, the resolver falls back to one YouTube channel search by name. The owner confirms every match before it is used.",
   "channels": [
     { "name": "Your Food Lab",          "language": "mixed", "handles": ["@YourFoodLab"] },
-    { "name": "Hebbars Kitchen",        "language": "en",    "handles": ["@HebbarsKitchen"] },
+    { "name": "Hebbars Kitchen",        "language": "en",    "handles": ["@hebbars.kitchen"] },
     { "name": "Ranveer Brar",           "language": "hi",    "handles": ["@RanveerBrar"] },
     { "name": "Kunal Kapur",            "language": "hi",    "handles": ["@KunalKapur", "@ChefKunalKapur"] },
     { "name": "Sanjeev Kapoor Khazana", "language": "hi",    "handles": ["@SanjeevKapoorKhazana"] },
