@@ -231,7 +231,17 @@ Milestones:
 - P4 Scheduling, retries, breakage report, freshness in the app.
 - P5 Acceptance: a 20-item list priced at ≥ 2 stores overnight, ≥ 80% items matched, a broken store flagged
   within a day, runs unattended, never bypasses bot protection.
-Needs from owner: ZIP/area, stores they shop at (incl. Indian grocer), Mac awake at the run time.
+Owner's answers (2026-12-16): ZIP 60188 (Carol Stream, IL). Stores: Walmart, Costco, Aldi, Jewel-Osco,
+Patel Brothers. Collector runs TWICE A WEEK. No Kroger-family store in their list (Mariano's is Kroger, not used).
+Per-store source plan:
+- Walmart: collector (walmart.com shows the local store's in-store grocery prices once a store is set). Expect the
+  strongest bot protection; if blocked, fall back to receipts (no evasion).
+- Aldi: collector (aldi.us online shop, store-specific prices).
+- Jewel-Osco: collector (jewelosco.com, store-specific prices; Albertsons site).
+- Patel Brothers: collector (patelbros.com online shop is fulfilled by the Hanover Park store, next to 60188).
+- Costco: RECEIPTS ONLY. Costco.com shows delivered online prices, often well above warehouse prices, so
+  scraping it would give wrong numbers.
+Suggested adapter order (P2/P3): Aldi → Patel Brothers → Jewel-Osco → Walmart (hardest last).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
