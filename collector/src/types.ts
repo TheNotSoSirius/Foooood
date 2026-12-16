@@ -8,6 +8,8 @@ export interface StoreJob {
   store_ref: string | null;   // the site's store id, once chosen
   location_label: string | null;
   zip: string | null;
+  /** Flyer images this store already read recently (the backend skips paying Claude for them twice). */
+  known_flyers?: string[];
 }
 
 export interface Jobs {
@@ -28,6 +30,41 @@ export interface ResultItem {
   url?: string | null;
 }
 
+/** One sale item from a flyer (see backend/src/flyer.ts). Price is for `quantity` of `per`. */
+export interface FlyerItem {
+  name: string;
+  variants: string | null;
+  size_text: string | null;
+  price: number;
+  quantity: number;
+  per: "lb" | "kg" | "each" | "bunch" | "pack";
+  was_price: number | null;
+  category: "produce" | "grocery" | "other";
+}
+
+/** What Claude read from one piece of a flyer image. */
+export interface FlyerPiece {
+  is_price_flyer: boolean;
+  valid_from: string | null;
+  valid_to: string | null;
+  items: FlyerItem[];
+}
+
+export interface DealItem extends FlyerItem {
+  flyer_url: string;
+  valid_from: string | null;
+  valid_to: string | null;
+}
+
+/** Every flyer image read in a run (ads too, with 0 items), so the next run can skip it. */
+export interface FlyerInfo {
+  url: string;
+  region: string | null;
+  valid_from: string | null;
+  valid_to: string | null;
+  items: number;
+}
+
 export type RunStatus = "ok" | "blocked" | "error" | "skipped";
 
 export interface StoreResult {
@@ -36,6 +73,15 @@ export interface StoreResult {
   status: RunStatus;
   error?: string | null;
   items: ResultItem[];
+  deals?: DealItem[];
+  flyers?: FlyerInfo[];
+}
+
+/** Flyer stores return deals instead of (or as well as) term prices. */
+export interface AdapterOutput {
+  items: ResultItem[];
+  deals?: DealItem[];
+  flyers?: FlyerInfo[];
 }
 
 export interface AdapterContext {
@@ -47,11 +93,17 @@ export interface AdapterContext {
   pause: () => Promise<void>;
   /** Throws BlockedError if the page is a CAPTCHA / bot wall / access-denied page. Call after every navigation. */
   checkBlocked: (status?: number) => Promise<void>;
+  /** Flyer stores: have the backend (Claude) read one piece of a flyer image. Nothing is stored by this call. */
+  readFlyer: (piece: { media_type: "image/jpeg" | "image/png"; data: string }) => Promise<FlyerPiece>;
+  /** Read flyers again even if a previous run already read them (--reread). */
+  reread: boolean;
 }
 
 /** One store's scraper. Each lives in src/adapters/<id>.ts with fixture tests. */
 export interface StoreAdapter {
   id: string;
+  /** False for flyer stores, which don't search for the watch-list terms (default true). */
+  needsTerms?: boolean;
   /** Visit the site and return prices for as many terms as possible. Throw BlockedError to stop the store. */
-  collect(ctx: AdapterContext): Promise<ResultItem[]>;
+  collect(ctx: AdapterContext): Promise<ResultItem[] | AdapterOutput>;
 }

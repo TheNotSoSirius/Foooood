@@ -3,10 +3,11 @@
 //   npm run dry-run               collect and print, send nothing
 //   npm start -- --store aldi     only one store
 //   npm start -- --term "toor dal"  only one term (handy while building an adapter)
+//   npm start -- --reread         read flyers again even if an earlier run already read them
 
 import { chromium } from "playwright";
 import { adapters } from "./adapters/index";
-import { getJobs, postResults } from "./api";
+import { getJobs, postResults, readFlyer } from "./api";
 import { BlockedError, checkPage, politePause } from "./guard";
 import { existsSync, readFileSync } from "node:fs";
 import { BROWSER_OPTIONS, cookieFile, profileDir } from "./stores";
@@ -23,6 +24,7 @@ const DRY_RUN = flag("--dry-run");
 const ONLY_STORE = option("--store");
 const ONLY_TERM = option("--term");
 const HEADED = flag("--headed"); // watch the browser while building an adapter
+const REREAD = flag("--reread");
 
 const stamp = () => new Date().toLocaleString("en-US", { timeZone: "America/Chicago" });
 const log = (msg: string) => console.log(`[${stamp()}] ${msg}`);
@@ -44,7 +46,7 @@ async function main() {
       log(`${store.name}: skipped (adapter not built yet)`);
       continue;
     }
-    if (!terms.length) {
+    if (!terms.length && adapter.needsTerms !== false) {
       results.push({ run_id: jobs.run_id, store_id: store.id, status: "skipped", error: "no terms to price", items: [] });
       log(`${store.name}: skipped (the watch list is empty: npm run watch -- add "basmati rice" onion)`);
       continue;
@@ -63,16 +65,20 @@ async function main() {
     const page = context.pages()[0] ?? (await context.newPage());
     const started = Date.now();
     try {
-      const items = await adapter.collect({
+      const got = await adapter.collect({
         page,
         store,
         terms,
         log: (m) => log(`${store.name}: ${m}`),
         pause: politePause,
         checkBlocked: (status) => checkPage(page, status),
+        readFlyer: (piece) => readFlyer(store.id, piece),
+        reread: REREAD,
       });
-      results.push({ run_id: jobs.run_id, store_id: store.id, status: "ok", items });
-      log(`${store.name}: ${items.length} price(s) in ${Math.round((Date.now() - started) / 1000)} s`);
+      const out = Array.isArray(got) ? { items: got } : got;
+      results.push({ run_id: jobs.run_id, store_id: store.id, status: "ok", items: out.items, deals: out.deals, flyers: out.flyers });
+      const dealNote = out.flyers ? `, ${out.deals?.length ?? 0} deal(s) from ${out.flyers.length} new flyer image(s)` : "";
+      log(`${store.name}: ${out.items.length} price(s)${dealNote} in ${Math.round((Date.now() - started) / 1000)} s`);
     } catch (e) {
       const blocked = e instanceof BlockedError;
       results.push({
@@ -90,12 +96,22 @@ async function main() {
 
   for (const result of results) {
     if (DRY_RUN) {
-      log(`[dry run] ${result.store_id}: ${result.status}, ${result.items.length} item(s)`);
+      log(`[dry run] ${result.store_id}: ${result.status}, ${result.items.length} item(s)${result.deals ? `, ${result.deals.length} deal(s)` : ""}`);
       for (const it of result.items.slice(0, 20)) log(`   ${it.term} → ${it.name} ${it.size_text ?? ""} $${it.price}`);
+      for (const d of result.deals ?? []) {
+        const was = d.was_price ? ` (was $${d.was_price})` : "";
+        // "$1 for 4 lb", "3 for $1 (bunch)", "$0.59 per lb", "2 for $3 (pack)"
+        const deal =
+          d.quantity === 1 ? `$${d.price} per ${d.per}` : d.per === "lb" || d.per === "kg" ? `$${d.price} for ${d.quantity} ${d.per}` : `${d.quantity} for $${d.price} (${d.per})`;
+        log(`   deal: ${d.name}${d.size_text ? ` ${d.size_text}` : ""}${d.variants ? ` [${d.variants}]` : ""}: ${deal}${was}, until ${d.valid_to ?? "?"}`);
+      }
       continue;
     }
     const sent = await postResults(result);
-    log(`sent ${result.store_id}: ${sent.status}, ${sent.accepted} accepted${sent.rejected.length ? `, ${sent.rejected.length} rejected` : ""}`);
+    log(
+      `sent ${result.store_id}: ${sent.status}, ${sent.accepted} accepted${sent.deals ? `, ${sent.deals} deal(s)` : ""}` +
+        `${sent.rejected.length ? `, ${sent.rejected.length} rejected` : ""}`
+    );
   }
   log("done");
 }

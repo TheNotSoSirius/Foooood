@@ -6,13 +6,16 @@
 // Public read side for the app:
 //   GET /v1/prices?term=…        → cheapest recent products per store, with freshness
 //   GET /v1/stores               → each store's source and last run health
+// Flyer stores (Patel Brothers) send `deals` + `flyers` instead of term prices; see src/flyer.ts.
 
 import { parseSize, unitPrice } from "./units";
+import { apiDeal, dealsForTerm, dealStatements, DealIn, FlyerIn, knownFlyers } from "./flyer";
 
 export const HISTORY_DAYS = 180;
 const PRICE_FRESH_DAYS = 30;
 const MAX_ITEMS = 500;
 const MAX_TERMS = 200;
+const MAX_DEALS = 300;
 
 export class CollectError extends Error {
   constructor(public status: number, message: string) {
@@ -42,11 +45,13 @@ export async function getJobs(db: D1Database) {
   const runId = crypto.randomUUID();
   const now = new Date().toISOString();
   await db.prepare("INSERT INTO collect_runs (id, started_at, summary) VALUES (?1, ?2, '{}')").bind(runId, now).run();
-  const stores = (
+  const rows = (
     await db
       .prepare("SELECT id, name, store_ref, location_label, zip FROM stores WHERE source = 'collector' AND enabled = 1 ORDER BY id")
-      .all()
+      .all<{ id: string }>()
   ).results;
+  // Flyers already read recently, per store, so the collector doesn't pay Claude to read them again.
+  const stores = await Promise.all(rows.map(async (s) => ({ ...s, known_flyers: await knownFlyers(db, s.id) })));
   const terms = (await db.prepare(`SELECT term FROM watch_terms ORDER BY term LIMIT ${MAX_TERMS}`).all<{ term: string }>()).results.map(
     (r) => r.term
   );
@@ -73,6 +78,9 @@ export interface ResultsBody {
   status: "ok" | "blocked" | "error" | "skipped";
   error?: string | null;
   items?: ResultItem[];
+  /** Flyer stores: the sale items read from this run's flyers, and every flyer image read (ads included). */
+  deals?: DealIn[];
+  flyers?: FlyerIn[];
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
@@ -85,6 +93,9 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
   if (!["ok", "blocked", "error", "skipped"].includes(body.status)) throw new CollectError(400, "status must be ok | blocked | error | skipped");
   const rawItems = Array.isArray(body.items) ? body.items : [];
   if (rawItems.length > MAX_ITEMS) throw new CollectError(400, `too many items (max ${MAX_ITEMS})`);
+  const rawDeals = Array.isArray(body.deals) ? body.deals : [];
+  const rawFlyers = Array.isArray(body.flyers) ? body.flyers.slice(0, 20) : [];
+  if (rawDeals.length > MAX_DEALS) throw new CollectError(400, `too many deals (max ${MAX_DEALS})`);
 
   const now = new Date().toISOString();
   const runId = str(body.run_id, 64);
@@ -127,9 +138,19 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
     accepted++;
   }
 
+  const flyerPart = dealStatements(db, store.id, runId, rawFlyers, rawDeals, now);
+  stmts.push(...flyerPart.stmts);
+  rejected.push(...flyerPart.rejected);
+
   // Store health: "ok" also needs at least one price, otherwise a silently broken adapter looks healthy.
-  const status = body.status === "ok" && accepted === 0 && rawItems.length > 0 ? "error" : body.status;
-  const error = status === "ok" ? null : str(body.error, 500) ?? (status === "error" && accepted === 0 ? "no valid prices in results" : null);
+  // For flyer stores: flyers were read but not one deal came out of them.
+  const noPrices = rawItems.length > 0 && accepted === 0;
+  const noDeals = rawFlyers.length > 0 && flyerPart.accepted === 0;
+  const status = body.status === "ok" && (noPrices || noDeals) ? "error" : body.status;
+  const error =
+    status === "ok"
+      ? null
+      : str(body.error, 500) ?? (status === "error" && noDeals ? "no deals read from the flyers" : status === "error" && accepted === 0 ? "no valid prices in results" : null);
   stmts.push(
     db
       .prepare(
@@ -145,11 +166,11 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
         .prepare(
           `UPDATE collect_runs SET finished_at = ?2, summary = json_set(COALESCE(summary, '{}'), '$.' || ?3, json(?4)) WHERE id = ?1`
         )
-        .bind(runId, now, store.id, JSON.stringify({ status, accepted, rejected: rejected.length }))
+        .bind(runId, now, store.id, JSON.stringify({ status, accepted, deals: flyerPart.accepted, rejected: rejected.length }))
     );
   }
   for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
-  return { store_id: store.id, status, accepted, rejected };
+  return { store_id: store.id, status, accepted, deals: flyerPart.accepted, rejected };
 }
 
 // ---------------------------------------------------------------- watch list + stores
@@ -194,10 +215,11 @@ export async function storesStatus(db: D1Database) {
   const rows = await db
     .prepare(
       `SELECT s.id, s.name, s.source, s.location_label, s.enabled, s.last_run_at, s.last_ok_at, s.last_status, s.last_error,
-              (SELECT COUNT(*) FROM price_observations o WHERE o.store_id = s.id AND o.observed_at > ?1) AS prices_last_7_days
+              (SELECT COUNT(*) FROM price_observations o WHERE o.store_id = s.id AND o.observed_at > ?1) AS prices_last_7_days,
+              (SELECT COUNT(*) FROM deals d WHERE d.store_id = s.id AND d.valid_to >= ?2) AS current_deals
          FROM stores s ORDER BY s.name`
     )
-    .bind(since)
+    .bind(since, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date()))
     .all();
   return { stores: rows.results };
 }
@@ -229,15 +251,32 @@ export async function latestPrices(db: D1Database, rawTerm: string | null, perSt
     }
     byStore.set(r.store_id, entry);
   }
+  // Flyer deals running now that match the term (e.g. Patel Brothers' weekly sale).
+  const deals = await dealsForTerm(db, term);
+  if (deals.length) {
+    const names = new Map(
+      (await db.prepare("SELECT id, name, last_ok_at FROM stores").all<{ id: string; name: string; last_ok_at: string | null }>()).results.map((s) => [s.id, s])
+    );
+    for (const d of deals) {
+      const s = names.get(d.store_id);
+      const entry = byStore.get(d.store_id) ?? { store_id: d.store_id, name: s?.name ?? d.store_id, last_ok_at: s?.last_ok_at ?? null, items: [] };
+      entry.items.push(apiDeal(d));
+      byStore.set(d.store_id, entry);
+    }
+    const key = (i: any) => i.unit_price ?? i.price;
+    for (const e of byStore.values()) e.items = (e.items as any[]).sort((a, b) => key(a) - key(b)).slice(0, perStore);
+  }
   return { term, stores: [...byStore.values()] };
 }
 
 /** Daily cron: drop price history older than HISTORY_DAYS. */
 export async function purgePrices(db: D1Database) {
   const cutoff = new Date(Date.now() - HISTORY_DAYS * 86400000).toISOString();
-  const [obs, runs] = await db.batch([
+  const [obs, runs, deals] = await db.batch([
     db.prepare("DELETE FROM price_observations WHERE observed_at < ?1").bind(cutoff),
     db.prepare("DELETE FROM collect_runs WHERE started_at < ?1").bind(cutoff),
+    db.prepare("DELETE FROM deals WHERE observed_at < ?1").bind(cutoff),
+    db.prepare("DELETE FROM flyers WHERE read_at < ?1").bind(cutoff),
   ]);
-  return { observations_deleted: obs.meta?.changes ?? 0, runs_deleted: runs.meta?.changes ?? 0 };
+  return { observations_deleted: obs.meta?.changes ?? 0, runs_deleted: runs.meta?.changes ?? 0, deals_deleted: deals.meta?.changes ?? 0 };
 }

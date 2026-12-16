@@ -4,7 +4,8 @@
 // Public: GET /v1/recipes/<videoId> (reads it with Claude if needed; re-fetches from YouTube if it expired)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
 // Price collector (Phase 2): GET /admin/collect/jobs, POST /admin/collect/results, GET+POST /admin/watch, POST /admin/stores
-// Public prices: GET /v1/stores, GET /v1/prices?term=…
+// Flyers (P3): POST /admin/collect/flyer/read (one image piece → sale items, via Claude)
+// Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
 
 import { resolveChannels, reviewChannels } from "./channels";
@@ -16,6 +17,7 @@ import { parsePrefs } from "./prefs";
 import {
   CollectError, getJobs, ingestResults, latestPrices, listWatch, purgePrices, ResultsBody, storesStatus, updateStore, updateWatch,
 } from "./collect";
+import { FlyerError, listDeals, readFlyerPiece } from "./flyer";
 
 export interface Env {
   DB: D1Database;
@@ -24,6 +26,7 @@ export interface Env {
   ADMIN_TOKEN: string;
   CLAUDE_MODEL?: string;
   CLAUDE_DAILY_CAP?: string;
+  FLYER_DAILY_CAP?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -105,6 +108,13 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
         await reviewChannels(env.DB, body.approve as string[] | undefined, body.reject as string[] | undefined)
       );
     // Phase 2: price collector
+    case "/admin/collect/flyer/read":
+      try {
+        return json(await readFlyerPiece(env.DB, body, { ...claudeConfig(env), dailyCap: env.FLYER_DAILY_CAP }));
+      } catch (e) {
+        if (e instanceof FlyerError) return json({ error: "flyer_read_failed", message: e.message }, e.status);
+        throw e;
+      }
     case "/admin/collect/results":
     case "/admin/watch":
     case "/admin/stores":
@@ -132,6 +142,8 @@ export default {
       switch (url.pathname) {
         case "/v1/stores":
           return json(await storesStatus(env.DB));
+        case "/v1/deals":
+          return json(await listDeals(env.DB, url.searchParams.get("store")));
         case "/v1/prices":
           try {
             return json(await latestPrices(env.DB, url.searchParams.get("term")));
