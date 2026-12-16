@@ -1,5 +1,5 @@
 // Foooood API.
-// Public (read-only): /health, /v1/channels, /v1/tonight?top=UC…&favorites=UC…, /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
+// Public (read-only): /health, /v1/channels, /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds> (picks + list), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
 // Public: GET /v1/recipes/<videoId> (reads it with Claude if needed)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
@@ -108,7 +108,8 @@ export default {
               url.searchParams.get("limit"),
               url.searchParams.get("favorites"),
               url.searchParams.get("top"),
-              claudeConfig(env)
+              claudeConfig(env),
+              url.searchParams.get("avoid")
             )
           );
         case "/v1/search":
