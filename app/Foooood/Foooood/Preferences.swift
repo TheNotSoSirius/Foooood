@@ -52,7 +52,8 @@ final class PreferencesStore {
     }
 
     func removeDislikes(at offsets: IndexSet) {
-        dislikes.remove(atOffsets: offsets)
+        // Plain Swift (remove(atOffsets:) lives in SwiftUI, which this model file doesn't import).
+        dislikes = dislikes.enumerated().filter { !offsets.contains($0.offset) }.map(\.element)
         defaults.set(dislikes, forKey: Key.dislikes)
     }
 
