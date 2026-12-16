@@ -2,6 +2,7 @@
 
 import { parseDuration, videosByIds, YtVideo } from "./youtube";
 import { addQuota } from "./quota";
+import { isNonVeg } from "./diet";
 
 export const VIDEO_TTL_DAYS = 30;     // YouTube API policy: refresh or delete within 30 days
 const STATS_REFRESH_HOURS = 24;       // re-read views/likes for cached videos older than this
@@ -110,14 +111,16 @@ export async function ensureVideos(db: D1Database, key: string, ids: string[]): 
       return db
         .prepare(
           `INSERT INTO videos (id, channel_id, channel_title, title, description, thumbnail_url, duration_seconds,
-                               is_short, view_count, like_count, published_at, fetched_at, expires_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                               is_short, view_count, like_count, published_at, fetched_at, expires_at, extraction_status)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
            ON CONFLICT(id) DO UPDATE SET
              channel_id = excluded.channel_id, channel_title = excluded.channel_title, title = excluded.title,
              description = excluded.description, thumbnail_url = excluded.thumbnail_url,
              duration_seconds = excluded.duration_seconds, is_short = excluded.is_short,
              view_count = excluded.view_count, like_count = excluded.like_count,
-             published_at = excluded.published_at, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at`
+             published_at = excluded.published_at, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at,
+             extraction_status = CASE WHEN excluded.extraction_status = 'non_veg' THEN 'non_veg'
+                                      ELSE videos.extraction_status END`
         )
         .bind(
           v.id,
@@ -132,7 +135,8 @@ export async function ensureVideos(db: D1Database, key: string, ids: string[]): 
           v.statistics?.likeCount != null ? Number(v.statistics.likeCount) : null,
           v.snippet.publishedAt,
           now,
-          expires
+          expires,
+          isNonVeg(v.snippet.title, v.snippet.description) ? "non_veg" : "pending"
         );
     })
   );
@@ -154,5 +158,8 @@ export async function loadVideos(db: D1Database, ids: string[]): Promise<VideoRo
       .all<VideoRow>();
     for (const r of rows.results) byId.set(r.id, r);
   }
-  return ids.map((id) => byId.get(id)).filter((v): v is VideoRow => Boolean(v));
+  return ids.map((id) => byId.get(id)).filter((v): v is VideoRow => v !== undefined && isVegRow(v));
 }
+
+/** Last line of defence: never serve a row whose text mentions meat or fish, whatever its stored status. */
+export const isVegRow = (v: VideoRow) => !isNonVeg(v.title, v.description);

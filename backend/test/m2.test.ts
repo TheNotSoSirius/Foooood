@@ -49,14 +49,18 @@ const VIDEOS: Record<string, any> = {
   a2: vid("a2", "UCa", "Quick chutney", "PT45S", 1),             // Short by length
   a3: vid("a3", "UCa", "Masala chai #shorts", "PT2M", 1),       // Short by hashtag
   a4: vid("a4", "UCa", "Old dal recipe", "PT10M", 90),          // older than 60 days
+  a5: vid("a5", "UCa", "Chilli Chicken Restaurant Style", "PT9M", 0.5), // meat: must never appear
+  a6: vid("a6", "UCa", "Dhaba Biryani", "PT9M", 0.2),           // meat only in the ingredients
+  x3: vid("x3", "UCx", "पनीर नहीं, मटन करी", "PT9M", 1),          // meat in Hindi
   b1: vid("b1", "UCb", "Palak paneer", "PT8M", 3, 50000),
   b2: vid("b2", "UCb", "Live cooking", "P0D", 0),               // live placeholder
   x1: vid("x1", "UCx", "Paneer tikka (other channel)", "PT1H2M3S", 5),
   x2: vid("x2", "UCx", "Paneer short", "PT30S", 5),
 };
+VIDEOS.a6.snippet.description = "Ingredients:\n500 g mutton\nrice";
 for (let i = 0; i < 120; i++) VIDEOS[`bulk${i}`] = vid(`bulk${i}`, "UCz", `Bulk ${i}`, "PT5M", 1);
 const PLAYLISTS: Record<string, string[] | "error"> = {
-  UUa: ["a1", "a2", "a3", "a4"],
+  UUa: ["a1", "a2", "a3", "a4", "a5", "a6"],
   UUb: ["b1", "b2"],
   UUc: "error",
 };
@@ -83,7 +87,7 @@ globalThis.fetch = (async (input: string) => {
   if (path === "search") {
     calls.push(`search:${u.searchParams.get("q")}`);
     if (searchMode === "403") return reply({ error: { message: "quotaExceeded" } }, 403);
-    return reply({ items: ["x1", "b1", "x2"].map((id) => ({ id: { videoId: id } })) });
+    return reply({ items: ["x1", "x3", "b1", "x2"].map((id) => ({ id: { videoId: id } })) });
   }
   if (path === "channels") {
     const ids = (u.searchParams.get("id") ?? "").split(",");
@@ -122,14 +126,21 @@ const main = async () => {
   ok(r.status === 200 && JSON.stringify(ids) === JSON.stringify(["a1", "b1"]), `tonight → playable recent videos only, newest first (${ids})`);
   ok(r.body.warnings.length === 1 && /Chan UCc/.test(r.body.warnings[0]), "failing channel reported as warning, others still served");
   ok(r.body.channels_checked === 3 && r.body.channels_total === 3, "only approved channels checked");
+  const st = (id: string) => (raw.prepare("SELECT extraction_status s FROM videos WHERE id = ?").get(id) as any)?.s;
+  ok(st("a5") === "non_veg" && st("a6") === "non_veg" && st("a1") === "pending", "meat videos stored as non_veg (title or ingredients)");
   ok(!calls.includes("playlistItems:UUd"), "unapproved channel never fetched");
   const v0 = r.body.results[0];
   ok(v0.url === "https://www.youtube.com/watch?v=a1" && v0.channel.approved === true && v0.duration_seconds === 750 && v0.recipe === null, "API video shape");
   ok(quota().units === 4, `quota: 3 playlist + 1 videos call (${JSON.stringify(quota())})`);
+  raw.prepare(
+    "INSERT INTO videos (id, channel_id, title, duration_seconds, published_at, expires_at) VALUES ('old1', 'UCb', 'Fish Fry', 600, ?, ?)"
+  ).run(daysAgo(0.1), new Date(Date.now() + 86400000).toISOString());
+  const again = (await get("/v1/tonight")).body.results.map((v: any) => v.id);
+  ok(!again.includes("old1") && !again.includes("a5"), "meat never served, even a cached row marked pending");
 
   calls.length = 0;
   r = await get("/v1/tonight");
-  ok(JSON.stringify(calls) === JSON.stringify(["playlistItems:UUc"]), `second open: cached channels skipped, failed one retried (${calls})`);
+  ok(JSON.stringify(calls) === JSON.stringify(["playlistItems:UUc"]), `another open: cached channels skipped, failed one retried (${calls})`);
 
   r = await get("/v1/tonight?limit=1");
   ok(r.body.results.length === 1, "limit clamps results");

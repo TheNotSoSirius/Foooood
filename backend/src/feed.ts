@@ -4,7 +4,7 @@
 
 import { playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
 import { addQuota, quotaToday } from "./quota";
-import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, loadVideos, PLAYABLE_SQL, toApi, VideoRow } from "./videos";
+import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, toApi, VideoRow } from "./videos";
 
 const UPLOADS_PER_CHANNEL = 10;
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
@@ -83,13 +83,14 @@ export async function tonight(db: D1Database, key: string, limitRaw: string | nu
         ORDER BY v.published_at DESC
         LIMIT ?3`
     )
-    .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit)
+    .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3)
     .all<VideoRow>();
+  const veg = rows.results.filter(isVegRow).slice(0, limit);
 
   return {
     channels_checked: stale.length,
     channels_total: channels.length,
-    results: rows.results.map(toApi),
+    results: veg.map(toApi),
     warnings,
     quota_today: await quotaToday(db),
   };
