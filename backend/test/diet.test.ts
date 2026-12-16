@@ -1,0 +1,73 @@
+// Diet filter tests: real titles from the owner's channels (Dec 2026) plus tricky cases.
+import { nonVegMatch } from "../src/diet";
+
+let failures = 0;
+const check = (title: string, expectNonVeg: boolean, description = "") => {
+  const m = nonVegMatch(title, description);
+  const pass = (m !== null) === expectNonVeg;
+  if (!pass) failures++;
+  console.log(`${pass ? "PASS" : "FAIL"}  ${expectNonVeg ? "HIDE" : "keep"}  ${title.slice(0, 70)}${m ? `  [${m}]` : ""}`);
+};
+
+// --- Must be hidden: meat, poultry, fish, seafood (real titles first)
+check("Burnt Chilli Chicken Recipe | VIRAL TRICK For Soft & Juicy Chicken | बर्न्ट चिली चिकन | Sanjyot Keer", true);
+check("Chicken Onion Stir Fry Recipe | Quick And Easy Chicken Stir Fry", true);
+check("Murgh Makhani | Restaurant style", true);
+check("Mutton Rogan Josh", true);
+check("Dhaba Style Keema Pav", true);
+check("Amritsari Fish Fry", true);
+check("Goan Prawn Curry | Kolambi", true);
+check("मटन करी बनाने का आसान तरीका", true);
+check("मछली फ्राई", true);
+check("चिकन बिरयानी", true);
+check("Non-Veg Thali for Sunday", true);
+check("Nonveg special", true);
+check("Homemade Gelatin Jelly", true);
+check("Pepperoni Pizza", true);
+check("Egg & Bacon Breakfast", true);
+check("Biryani", true, "Ingredients:\n500 g mutton\n2 cups basmati rice");
+check("Classic Curry", true, "#chicken #curry");
+check("Thai Curry", true, "Add the prawns and simmer for 3 minutes.");
+
+// --- Must be kept: vegetarian (real titles first)
+check("ठंड में खास ट्रिक से बनाएं गुब्बारे जैसी फूली मटर कचौड़ी, न बेले न फटे | MATAR KACHORI RECIPE", false);
+check("Gond Ladoo Recipe | Winter Special Healthy Ladoo with Dry Fruits", false);
+check("गाजर मूली गोभी मिर्ची लहसुन का झटपट अचार बिना धूप वाला | Mixed Veg Achaar Pickle | Kabitaskitchen", false);
+check("Make Authentic Sindhi Dal Pakwan at Home With Chef Jaaie LIVE! @sanjeevkapoorkhazana", false);
+check("1 Laddu Roz = 100 Guna Takat! Winter Superfood Alsi Ke Laddu Recipe | Kunal Kapur Recipes", false);
+check("अमृतसरी छोले ka secret masala बिना प्याज़ | Amritsari Chole with Achari Aloo | Chef Ranveer Brar", false);
+check("सरसों का साग, मक्की की रोटी बिना टूटे फूली-फूली । Sarson Ka Saag Makki Ki Roti Recipe,Winter Special", false);
+check("Magic Rasam for Winter | Ajwain Leaves & Toor Dal Rasam - Warm & Comforting South Indian Doddapatre", false);
+check("Kadhai Paneer Recipe | Paneer Masala", false);
+check("Paneer Tikka in Air Fryer", false);
+
+// --- Eggs are allowed
+check("Egg Curry | Anda Curry Dhaba Style", false);
+check("अंडा भुर्जी", false);
+check("Eggless Chocolate Cake", false);
+
+// --- Vegetarian dishes that borrow a meat word
+check("Soya Keema Matar", false);
+check("Veg Keema", false);
+check("Jackfruit Biryani | Veg Mutton Biryani", false);
+check("Kathal Ki Sabzi (Vegetarian Mutton)", false);
+check("Meat-free Monday Rajma", false);
+check("सोया कीमा", false);
+check("Mushroom Keema Pav", false);
+
+// --- Words that only look like meat words
+check("Chickpea Salad | Kabuli Chana", false);
+check("चिकनाई के बिना पराठा (oil-free paratha)", false);
+check("Ham banayenge aloo paratha", false);
+check("Sweet Potato Chaat | Shakarkandi", false);
+check("मीठा पुलाव | Meetha Pulao", false);
+
+// --- Links to other videos in the description don't count
+check(
+  "Palak Paneer",
+  false,
+  "Palak paneer with fresh spinach.\n\nMore recipes:\nChicken biryani: https://youtu.be/abc\nFish curry - www.example.com/fish"
+);
+
+console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
+process.exit(failures ? 1 : 0);

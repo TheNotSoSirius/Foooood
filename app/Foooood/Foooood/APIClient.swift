@@ -1,0 +1,94 @@
+//
+//  APIClient.swift
+//  Foooood
+//
+//  Talks to the Foooood Worker. The Worker holds the YouTube and Claude keys; the app never does.
+//
+
+import Foundation
+
+enum APIError: LocalizedError {
+    /// The Worker explained what went wrong (for example, today's searches are used up).
+    case server(message: String)
+    case badStatus(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .server(let message): message
+        case .badStatus(let code): "Foooood's server had a problem (\(code)). Try again in a moment."
+        }
+    }
+}
+
+struct APIClient: Sendable {
+    var baseURL: URL = AppConfig.apiBaseURL
+    var session: URLSession = .shared
+
+    /// Recent videos from the approved channels.
+    /// The top channel's videos come first, then the other favorites', then the rest.
+    func tonight(limit: Int = 30, topChannel: String? = nil, favorites: [String] = []) async throws -> TonightResponse {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
+        if !favorites.isEmpty {
+            query.append(URLQueryItem(name: "favorites", value: favorites.joined(separator: ",")))
+        }
+        return try await get("v1/tonight", query)
+    }
+
+    /// One video's recipe. The server reads it with Claude first if it hasn't yet (takes a few seconds).
+    func recipe(videoID: String) async throws -> FeedVideo {
+        let response: RecipeResponse = try await get("v1/recipes/\(videoID)", [])
+        return response.video
+    }
+
+    /// The owner's channels (approved list).
+    func channels() async throws -> [ChannelInfo] {
+        let response: ChannelsResponse = try await get("v1/channels", [])
+        return response.channels.filter { $0.approved == 1 && $0.enabled == 1 }
+    }
+
+    /// YouTube search for a dish or ingredient. The top channel and favorites are also searched
+    /// individually so their matches are always included. Repeats within 24 hours are free.
+    func search(_ text: String, topChannel: String? = nil, favorites: [String] = [], limit: Int = 20) async throws -> SearchResponse {
+        var query = [
+            URLQueryItem(name: "q", value: text),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+        if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
+        if !favorites.isEmpty {
+            query.append(URLQueryItem(name: "favorites", value: favorites.joined(separator: ",")))
+        }
+        return try await get("v1/search", query)
+    }
+
+    private struct ErrorBody: Decodable {
+        let error: String
+        let message: String?
+    }
+
+    private func get<T: Decodable>(_ path: String, _ query: [URLQueryItem]) async throws -> T {
+        var url = baseURL.appending(path: path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        let (data, response) = try await session.data(from: url)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+
+        guard (200..<300).contains(status) else {
+            if let body = try? decoder.decode(ErrorBody.self, from: data), let message = body.message {
+                throw APIError.server(message: message)
+            }
+            throw APIError.badStatus(status)
+        }
+        return try decoder.decode(T.self, from: data)
+    }
+}
+
+extension Error {
+    /// True for errors caused by leaving a screen or pulling to refresh again, which shouldn't be shown.
+    var isCancellation: Bool {
+        self is CancellationError || (self as? URLError)?.code == .cancelled
+    }
+}

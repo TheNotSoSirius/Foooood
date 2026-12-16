@@ -1,0 +1,159 @@
+//
+//  TonightView.swift
+//  Foooood
+//
+//  Recent videos from the approved channels, favorite channels always on top.
+//  Recipes (M3) and the top-3 picks (M4) come later.
+//
+
+import SwiftUI
+
+struct TonightView: View {
+    let api: APIClient
+    @Environment(FavoritesStore.self) private var favorites
+    @State private var phase: LoadPhase<[FeedVideo]>
+    @State private var showingFavorites = false
+    @State private var warnings: [String] = []
+
+    private var footerText: String {
+        var lines = ["Swipe right on a video, or press and hold it, to add its channel to Favorites."]
+        // Only the recipe-paused note is useful to the owner; channel fetch hiccups aren't.
+        lines += warnings.filter { $0.contains("Recipes are paused") }
+        return lines.joined(separator: "\n\n")
+    }
+
+    init(api: APIClient, initialPhase: LoadPhase<[FeedVideo]> = .idle) {
+        self.api = api
+        _phase = State(initialValue: initialPhase)
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle("Tonight")
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Favorites", systemImage: "star") { showingFavorites = true }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Refresh", systemImage: "arrow.clockwise") {
+                            Task { await load() }
+                        }
+                        .disabled(isLoading)
+                    }
+                }
+                .sheet(isPresented: $showingFavorites) {
+                    FavoritesSheet(api: api)
+                }
+                .navigationDestination(for: FeedVideo.self) { video in
+                    RecipeView(video: video, api: api)
+                }
+        }
+        // Runs on first appearance and again whenever the favorites change,
+        // so a newly starred channel's videos are fetched to the top.
+        .task(id: favorites.sortedIDs) {
+            if case .loaded = phase, !favoritesChangedSinceLoad { return }
+            await load()
+        }
+    }
+
+    @State private var loadedFavorites: [String]?
+    private var favoritesChangedSinceLoad: Bool {
+        loadedFavorites != nil && loadedFavorites != favorites.sortedIDs
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch phase {
+        case .idle, .loading:
+            ProgressView("Finding dinner ideas and reading recipes…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .failed(let message):
+            ContentUnavailableView {
+                Label("Couldn't Load Tonight", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Try Again") { Task { await load() } }
+                    .buttonStyle(.borderedProminent)
+            }
+        case .loaded(let videos) where videos.isEmpty:
+            ContentUnavailableView(
+                "No New Videos",
+                systemImage: "fork.knife",
+                description: Text("Your channels haven't posted a recipe video in the last 60 days.")
+            )
+        case .loaded(let videos):
+            // Grouped here as well as on the server, so starring a channel moves it up instantly.
+            // Your Food Lab (the top channel) always leads, even among favorites.
+            let isTop = { (v: FeedVideo) in v.channel.id == FavoritesStore.topChannelID }
+            let favoriteVideos = videos.filter(isTop) + videos.filter { !isTop($0) && favorites.contains($0.channel.id) }
+            let otherVideos = videos.filter { !isTop($0) && !favorites.contains($0.channel.id) }
+            List {
+                if !favoriteVideos.isEmpty {
+                    Section {
+                        rows(favoriteVideos)
+                    } header: {
+                        Label("Favorites", systemImage: "star.fill")
+                    }
+                }
+                if !otherVideos.isEmpty {
+                    Section {
+                        rows(otherVideos)
+                    } header: {
+                        Text(favoriteVideos.isEmpty ? "Your Channels" : "More From Your Channels")
+                    } footer: {
+                        Text(footerText)
+                    }
+                }
+            }
+            .refreshable { await load() }
+            .animation(.default, value: favorites.sortedIDs)
+        }
+    }
+
+    private func rows(_ videos: [FeedVideo]) -> some View {
+        ForEach(videos) { video in
+            NavigationLink(value: video) {
+                VideoRow(video: video)
+            }
+            .favoriteChannelActions(for: video)
+        }
+    }
+
+    private var isLoading: Bool {
+        if case .loading = phase { true } else { false }
+    }
+
+    private func load() async {
+        let previous = phase
+        let favoriteIDs = favorites.sortedIDs
+        if case .loaded = previous {} else { phase = .loading }
+        do {
+            let response = try await api.tonight(topChannel: FavoritesStore.topChannelID, favorites: favoriteIDs)
+            warnings = response.warnings
+            phase = .loaded(response.results)
+            loadedFavorites = favoriteIDs
+        } catch let error where error.isCancellation {
+            phase = previous
+        } catch {
+            // Keep showing the last good list if a refresh fails.
+            if case .loaded = previous { phase = previous } else { phase = .failed(error.localizedDescription) }
+        }
+    }
+}
+
+#Preview("Loaded") {
+    TonightView(api: APIClient(), initialPhase: .loaded(FeedVideo.samples))
+        .environment(FavoritesStore())
+}
+
+#Preview("Empty") {
+    TonightView(api: APIClient(), initialPhase: .loaded([]))
+        .environment(FavoritesStore())
+}
+
+#Preview("Error") {
+    TonightView(api: APIClient(), initialPhase: .failed("The Internet connection appears to be offline."))
+        .environment(FavoritesStore())
+}

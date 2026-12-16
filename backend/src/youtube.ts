@@ -95,13 +95,17 @@ export async function videosByIds(ids: string[], key: string): Promise<{ videos:
   return { videos, calls };
 }
 
-/** search.list for videos. Uses 1 of the 100 daily search calls. Returns IDs in relevance order. */
-export async function searchVideoIds(q: string, key: string, max = 25): Promise<string[]> {
-  const r = await call<{ items?: { id?: { videoId?: string } }[] }>(
-    "search",
-    { part: "snippet", type: "video", q, maxResults: String(max), regionCode: "IN", safeSearch: "moderate" },
-    key
-  );
+/**
+ * search.list for videos, optionally inside one channel. Uses 1 of the 100 daily search calls either way.
+ * Returns IDs in relevance order.
+ */
+export async function searchVideoIds(q: string, key: string, max = 25, channelId?: string): Promise<string[]> {
+  const params: Record<string, string> = {
+    part: "snippet", type: "video", q, maxResults: String(max), safeSearch: "moderate",
+  };
+  if (channelId) params.channelId = channelId;
+  else params.regionCode = "IN";
+  const r = await call<{ items?: { id?: { videoId?: string } }[] }>("search", params, key);
   return (r.items ?? []).map((i) => i.id?.videoId).filter((v): v is string => Boolean(v));
 }
 

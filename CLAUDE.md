@@ -136,6 +136,44 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   /v1/search?q=paneer returned 7 (approved channels first). Observed: Tonight includes non-veg (chicken) and
   non-recipe videos (Q&A, mocktails), and search lets some #reels clips through. M3 extraction must filter these.
   Merged to main. Next: early app screens (Tonight + Search tabs) pulled forward from M5, then M3.
+- 2026-12-16: Early app screens written (not yet built; Claude can't run Xcode): Config.swift (Worker URL),
+  FeedModels.swift, APIClient.swift, VideoRow.swift, TonightView.swift, SearchView.swift, ContentView.swift
+  (TabView: Tonight + Search tab). Searches run on submit only (quota). Template Item/SwiftData kept for later.
+  macOS needs App Sandbox → Outgoing Connections (Client) enabled by the owner in Xcode.
+- 2026-12-16: App runs on the Mac with real data (Outgoing Connections enabled). Owner saw a chicken recipe in
+  Tonight → added the diet filter (src/diet.ts, test/diet.test.ts: 44 real/tricky titles; `npm test` runs all).
+- 2026-12-16: Favorite channels. Owner's favorites: Your Food Lab, Sanjeev Kapoor Khazana, Ranveer Brar; their
+  videos must ALWAYS be at the top of Tonight. App keeps the list (Favorites.swift, UserDefaults, per device until
+  iCloud) and sends it as /v1/tonight?favorites=UC…; server orders favorites first, app also groups them into a
+  "Favorites" section so changes show instantly. Toggle: swipe right / long-press / right-click a video, or the
+  ★ toolbar button (FavoritesSheet).
+- 2026-12-16: SEARCH ORDER RULE (owner): Search must ALWAYS show Your Food Lab's best match first, then
+  favorite channels, then other approved channels, then the rest. A general YouTube search missed YFL's
+  "dum aloo" videos, so the top channel (YFL, FavoritesStore.topChannelID) and up to 3 favorites are each
+  searched *inside the channel* (search.list channelId) in addition to the general search. Channel results
+  must really match the query (src/match.ts: all query words or spelling variants in title/description) so a
+  random video never becomes the top pick. Cost: up to 4 of the 100 daily searches per NEW query (~22/day);
+  repeats are cached 24h; when searches run low, YFL + general run first and favorites are skipped with a warning.
+  API: /v1/search?q=&top=UC…&favorites=UC…; each result has group top_pick | favorite | channel | other.
+- 2026-12-16: TONIGHT ORDER RULE (owner): Your Food Lab first (even among favorites, even if un-starred), then
+  the other favorites, then the rest; newest first within each. /v1/tonight?top=UC…&favorites=UC…; the app's
+  Favorites section also puts YFL first.
+- 2026-12-16: M3 written + tested (backend `npm test`: diet, M1, M2, search, M3 = 5 suites). Claude (Haiku,
+  CLAUDE_MODEL var) reads title+description via a forced `save_recipe` tool call → recipes/recipe_ingredients/
+  ingredients. Statuses: done | not_recipe | non_veg | failed (≤3 tries). ONLY verified recipes are shown;
+  if Claude can't run (no credits, CLAUDE_DAILY_CAP=150 reached), unread videos show keyword-filtered with
+  recipe_status "unavailable" + a "Recipes are paused" warning. ≤20 reads per request (Cloudflare 50-subrequest
+  limit); cron */30 reads the backlog (≤25). GET /v1/recipes/<videoId> reads on demand. Migration 0004.
+  App: cards show English dish name, time, region, egg/watch-only badges; tap → RecipeView (ingredients with
+  tick-off, numbered steps, Watch on YouTube, Share).
+- 2026-12-16: M3 live bug: every Claude read failed because the request sent `temperature: 0`, which Claude
+  Haiku 5.5 rejects (400). Fixed: no temperature/top_p/top_k ever. Any 400/401/403/404 from Claude now means
+  "recipes paused" (videos shown, attempts not burned), not a per-video failure. Haiku 5.5 does accept the forced
+  tool_choice; newer Sonnet/Opus 5.5 do NOT (would need tool_choice auto + strict tool) if CLAUDE_MODEL changes.
+- 2026-12-16: M3 DONE and live. Recipes read correctly, no meat in results, YFL first. Observed: many descriptions
+  list ingredients but not steps (app now says steps are in the video); Claude's "vegan" tag is unreliable, so the
+  app shows only "Vegetarian" / "Contains egg". First day used ~90+ Claude reads (one-time backlog of ~160 recent
+  uploads); expect ~10–30/day after. Merged to main. Next: M4 (ranking + top 3 picks).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -144,6 +182,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-14: First cuisine = Indian.
 - 2026-12-14: Backend = Cloudflare Workers + D1 + Cron (owner had no preference).
 - 2026-12-14: Diet = vegetarian + eggs. Exclude meat/fish/seafood recipes (and gelatin) at extraction time.
+- 2026-12-16: Diet is a HARD rule: the owner absolutely never wants chicken, meat, fish or seafood shown
+  (eggs are fine). Enforced in two layers: (1) src/diet.ts keyword filter (English, Hinglish, Devanagari;
+  veg phrases like "soya keema" allowed; link lines in descriptions ignored) marks videos non_veg on save AND
+  re-checks every row before serving; (2) M3: Claude checks the actual ingredient list. Err on hiding.
 - 2026-12-14: Hindi-language channels are in; recipes are translated to English.
 - 2026-12-14: Seed channel list approved as written (verify IDs in M1).
 - 2026-12-14: Minimum OS = iOS 26 / macOS 26 (current minus one).
@@ -160,9 +202,11 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (router, admin auth, cron), `src/youtube.ts`
   (YouTube client; never log URLs, they hold the key), `src/quota.ts` (per-PT-day quota counter),
   `src/channels.ts` (M1 resolve/review), `src/videos.ts` (30-day video cache, API shape), `src/feed.ts`
-  (Tonight + Search), `src/purge.ts` (daily cleanup), `test/` (`npm test`: SQLite + fake YouTube), `migrations/` (D1 schema),
+  (Tonight + Search), `src/claude.ts` (Claude call + recipe schema), `src/recipes.ts` (read/store/attach recipes,
+  backlog), `src/match.ts` (search match check), `src/diet.ts` (meat filter), `src/purge.ts` (daily cleanup), `test/` (`npm test`: SQLite + fake YouTube), `migrations/` (D1 schema),
   `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
 - `app/Foooood/`: Xcode multiplatform SwiftUI app "Foooood" (`Foooood.xcodeproj`, sources in `Foooood/`).
+  New Xcode project format uses a synchronized folder: any .swift file added to `Foooood/` is in the target.
   `Foooood.entitlements` still lists iCloud/push keys for later; not used while on the Personal Team.
 
 ## Open questions

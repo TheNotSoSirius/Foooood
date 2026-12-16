@@ -1,0 +1,287 @@
+// M3: read videos into recipes with Claude, store them for 30 days (with their video), and attach them to API results.
+//
+// Rules:
+//   - Only verified videos are shown: Claude read them and found a vegetarian/egg recipe.
+//   - Claude reads at most EXTRACT_PER_REQUEST videos per request and CLAUDE_DAILY_CAP per day;
+//     the 30-minute cron reads the backlog so later requests are instant.
+//   - If Claude can't run (no credits, daily cap reached, outage), videos are still shown, keyword-filtered,
+//     with recipe_status "unavailable", so the app keeps working.
+
+import { ClaudeError, DEFAULT_MODEL, Extraction, extractRecipe } from "./claude";
+import { addQuota, quotaToday } from "./quota";
+import { ApiVideo, DAY, isoAgo, isVegRow, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
+
+export const EXTRACT_PER_REQUEST = 20;  // keeps a request under Cloudflare's 50 outbound calls
+export const BACKLOG_PER_RUN = 25;
+const CONCURRENCY = 10;  // first load of a new list reads up to 20 at once; later loads hit the cache
+const MAX_ATTEMPTS = 3;
+const DEFAULT_DAILY_CAP = 150;
+
+export interface ClaudeConfig {
+  key: string;
+  model?: string;
+  dailyCap?: string | number;
+}
+
+export type RecipeStatus = "ready" | "watch_only" | "pending" | "unavailable";
+
+export interface ApiRecipe {
+  title: string;
+  summary: string | null;
+  cuisine: string;
+  region: string | null;
+  diet: "vegetarian" | "egg" | "vegan";
+  total_minutes: number | null;
+  servings: number | null;
+  watch_only: boolean;
+  ingredients: { name: string; text: string; quantity: number | null; unit: string | null; optional: boolean }[];
+  steps: string[];
+}
+
+export interface ExtractOutcome {
+  read: number;
+  /** Claude can't be used right now (no key, no credits, daily cap reached). */
+  unavailable: boolean;
+  reason?: string;
+  statuses: Map<string, string>;
+}
+
+export const needsExtraction = (v: Pick<VideoRow, "extraction_status" | "extraction_attempts">) =>
+  v.extraction_status === "pending" || (v.extraction_status === "failed" && (v.extraction_attempts ?? 0) < MAX_ATTEMPTS);
+
+const capOf = (cfg: ClaudeConfig) => {
+  const n = Number(cfg.dailyCap ?? DEFAULT_DAILY_CAP);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_DAILY_CAP;
+};
+
+/** Read up to `max` of these videos (in order) with Claude and store the results. */
+export async function extractVideos(
+  db: D1Database,
+  cfg: ClaudeConfig,
+  rows: VideoRow[],
+  max = EXTRACT_PER_REQUEST
+): Promise<ExtractOutcome> {
+  const statuses = new Map<string, string>();
+  const todo = rows.filter(needsExtraction);
+  if (!todo.length) return { read: 0, unavailable: false, statuses };
+  if (!cfg.key) return { read: 0, unavailable: true, reason: "no_key", statuses };
+
+  const remaining = capOf(cfg) - (await quotaToday(db)).claude;
+  if (remaining <= 0) return { read: 0, unavailable: true, reason: "daily_cap", statuses };
+  const batch = todo.slice(0, Math.min(max, remaining));
+
+  let stop: string | null = null;
+  let read = 0;
+  let next = 0;
+  const worker = async () => {
+    while (!stop && next < batch.length) {
+      const v = batch[next++];
+      try {
+        const x = await extractRecipe(
+          { title: v.title, channel: v.channel_title, description: v.description },
+          cfg.key,
+          cfg.model || DEFAULT_MODEL
+        );
+        await addQuota(db, "claude");
+        read++;
+        statuses.set(v.id, await storeExtraction(db, v.id, x, cfg.model || DEFAULT_MODEL));
+      } catch (e) {
+        if (e instanceof ClaudeError && e.stopAll) {
+          stop = e.message;
+          return;
+        }
+        await addQuota(db, "claude");
+        await db
+          .prepare(
+            "UPDATE videos SET extraction_status = 'failed', extraction_attempts = extraction_attempts + 1 WHERE id = ?1"
+          )
+          .bind(v.id)
+          .run();
+        statuses.set(v.id, "failed");
+        console.error("extract failed", v.id, (e as Error).message);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, batch.length) }, worker));
+
+  if (stop) console.error("claude unavailable:", stop);
+  return { read, unavailable: Boolean(stop), reason: stop ?? undefined, statuses };
+}
+
+/** Save one extraction. Returns the video's new extraction_status. */
+export async function storeExtraction(db: D1Database, videoId: string, x: Extraction, model: string): Promise<string> {
+  const status = x.contains_meat_or_fish ? "non_veg" : !x.is_recipe ? "not_recipe" : "done";
+  const now = new Date().toISOString();
+  const setStatus = db
+    .prepare(
+      "UPDATE videos SET extraction_status = ?2, extracted_at = ?3, extraction_attempts = extraction_attempts + 1 WHERE id = ?1"
+    )
+    .bind(videoId, status, now);
+
+  if (status !== "done") {
+    // Nothing worth keeping; also clear any older recipe for this video.
+    await db.batch([
+      db.prepare("DELETE FROM recipe_ingredients WHERE recipe_id IN (SELECT id FROM recipes WHERE video_id = ?1)").bind(videoId),
+      db.prepare("DELETE FROM recipes WHERE video_id = ?1").bind(videoId),
+      setStatus,
+    ]);
+    return status;
+  }
+
+  const watchOnly = !x.has_recipe_text || (x.ingredients.length === 0 && x.steps.length === 0);
+  const recipeId = "(SELECT id FROM recipes WHERE video_id = ?1)";
+  const stmts: D1PreparedStatement[] = [
+    ...[...new Set(x.ingredients.map((i) => i.name))].map((name) => {
+      const category = x.ingredients.find((i) => i.name === name)!.category;
+      return db.prepare("INSERT OR IGNORE INTO ingredients (normalized_name, category) VALUES (?1, ?2)").bind(name, category);
+    }),
+    db
+      .prepare(
+        `INSERT INTO recipes (video_id, title, cuisine, region, diet, total_minutes, servings, steps_json,
+                              watch_only, confidence, summary, model, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+         ON CONFLICT(video_id) DO UPDATE SET
+           title = excluded.title, cuisine = excluded.cuisine, region = excluded.region, diet = excluded.diet,
+           total_minutes = excluded.total_minutes, servings = excluded.servings, steps_json = excluded.steps_json,
+           watch_only = excluded.watch_only, confidence = excluded.confidence, summary = excluded.summary,
+           model = excluded.model, created_at = excluded.created_at`
+      )
+      .bind(
+        videoId, x.title_en || "Recipe", x.cuisine, x.region, x.diet, x.total_minutes, x.servings,
+        JSON.stringify(x.steps), watchOnly ? 1 : 0, x.confidence, x.summary || null, model, now
+      ),
+    db.prepare(`DELETE FROM recipe_ingredients WHERE recipe_id = ${recipeId}`).bind(videoId),
+    ...x.ingredients.map((ing, i) =>
+      db
+        .prepare(
+          `INSERT INTO recipe_ingredients (recipe_id, position, ingredient_id, raw_text, quantity, unit, optional)
+           VALUES (${recipeId}, ?2, (SELECT id FROM ingredients WHERE normalized_name = ?3), ?4, ?5, ?6, ?7)`
+        )
+        .bind(videoId, i + 1, ing.name, ing.text, ing.quantity, ing.unit, ing.optional ? 1 : 0)
+    ),
+    setStatus,
+  ];
+  await db.batch(stmts);
+  return status;
+}
+
+/** Recipes for these videos, keyed by video ID. */
+export async function loadRecipes(db: D1Database, videoIds: string[]): Promise<Map<string, ApiRecipe>> {
+  const out = new Map<string, ApiRecipe>();
+  for (let i = 0; i < videoIds.length; i += 50) {
+    const part = videoIds.slice(i, i + 50);
+    const marks = part.map((_, j) => `?${j + 1}`).join(",");
+    const recipes = await db
+      .prepare(`SELECT * FROM recipes WHERE video_id IN (${marks})`)
+      .bind(...part)
+      .all<{
+        id: number; video_id: string; title: string; summary: string | null; cuisine: string; region: string | null;
+        diet: ApiRecipe["diet"]; total_minutes: number | null; servings: number | null; steps_json: string | null; watch_only: number;
+      }>();
+    if (!recipes.results.length) continue;
+    const ids = recipes.results.map((r) => r.id);
+    const ingMarks = ids.map((_, j) => `?${j + 1}`).join(",");
+    const ings = await db
+      .prepare(
+        `SELECT ri.recipe_id, ri.raw_text, ri.quantity, ri.unit, ri.optional, i.normalized_name
+           FROM recipe_ingredients ri LEFT JOIN ingredients i ON i.id = ri.ingredient_id
+          WHERE ri.recipe_id IN (${ingMarks}) ORDER BY ri.recipe_id, ri.position`
+      )
+      .bind(...ids)
+      .all<{ recipe_id: number; raw_text: string; quantity: number | null; unit: string | null; optional: number; normalized_name: string | null }>();
+    for (const r of recipes.results) {
+      out.set(r.video_id, {
+        title: r.title,
+        summary: r.summary,
+        cuisine: r.cuisine,
+        region: r.region,
+        diet: r.diet,
+        total_minutes: r.total_minutes,
+        servings: r.servings,
+        watch_only: r.watch_only === 1,
+        ingredients: ings.results
+          .filter((x) => x.recipe_id === r.id)
+          .map((x) => ({
+            name: x.normalized_name ?? x.raw_text,
+            text: x.raw_text,
+            quantity: x.quantity,
+            unit: x.unit,
+            optional: x.optional === 1,
+          })),
+        steps: r.steps_json ? (JSON.parse(r.steps_json) as string[]) : [],
+      });
+    }
+  }
+  return out;
+}
+
+export interface Candidate {
+  row: VideoRow;
+  group?: SearchGroup;
+}
+
+/**
+ * Turn ordered candidates into what the app sees: read the ones not yet read (up to the per-request limit),
+ * keep only verified vegetarian/egg recipes, attach recipes, and cut to `limit`.
+ */
+export async function withRecipes(
+  db: D1Database,
+  cfg: ClaudeConfig,
+  candidates: Candidate[],
+  limit: number
+): Promise<{ results: (ApiVideo & { recipe: ApiRecipe | null; recipe_status: RecipeStatus })[]; claude: Omit<ExtractOutcome, "statuses"> }> {
+  // Read the ones that would be shown first. A little headroom covers non-recipes that drop out.
+  const window = candidates.slice(0, Math.ceil(limit * 1.5));
+  const outcome = await extractVideos(db, cfg, window.map((c) => c.row));
+  const statusOf = (v: VideoRow) => outcome.statuses.get(v.id) ?? v.extraction_status;
+
+  const verified = candidates.filter((c) => statusOf(c.row) === "done");
+  // When Claude can't run, keep the app useful: unread videos still show (keyword-filtered), marked unavailable.
+  const shown = outcome.unavailable
+    ? candidates.filter((c) => statusOf(c.row) === "done" || needsExtraction({ ...c.row, extraction_status: statusOf(c.row) }))
+    : verified;
+  const picked = shown.slice(0, limit);
+
+  const recipes = await loadRecipes(db, picked.map((c) => c.row.id));
+  const results = picked.map((c) => {
+    const recipe = recipes.get(c.row.id) ?? null;
+    const recipe_status: RecipeStatus = recipe ? (recipe.watch_only ? "watch_only" : "ready") : outcome.unavailable ? "unavailable" : "pending";
+    return { ...toApi(c.row), ...(c.group ? { group: c.group } : {}), recipe, recipe_status };
+  });
+  const { statuses: _s, ...claude } = outcome;
+  return { results, claude };
+}
+
+/** Cron: read recent unread videos from approved channels so app requests don't have to wait. */
+export async function extractBacklog(db: D1Database, cfg: ClaudeConfig): Promise<Omit<ExtractOutcome, "statuses">> {
+  const rows = await db
+    .prepare(
+      `SELECT v.* FROM videos v JOIN channels c ON c.id = v.channel_id
+        WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.published_at > ?2
+          AND (v.extraction_status = 'pending' OR (v.extraction_status = 'failed' AND v.extraction_attempts < ${MAX_ATTEMPTS}))
+        ORDER BY v.published_at DESC LIMIT ?3`
+    )
+    .bind(new Date().toISOString(), isoAgo(60 * DAY), BACKLOG_PER_RUN)
+    .all<VideoRow>();
+  const { statuses: _s, ...rest } = await extractVideos(db, cfg, rows.results, BACKLOG_PER_RUN);
+  return rest;
+}
+
+/**
+ * One video's recipe, for the app's recipe screen. Reads it now if needed (counts toward the daily cap).
+ * Returns null when the video isn't something to show (not a recipe, meat, unknown or expired).
+ */
+export async function getRecipe(db: D1Database, cfg: ClaudeConfig, videoId: string) {
+  if (!/^[\w-]{3,32}$/.test(videoId)) return null;
+  const row = await db
+    .prepare(
+      `SELECT v.*, (c.approved = 1 AND c.enabled = 1) AS approved_channel
+         FROM videos v LEFT JOIN channels c ON c.id = v.channel_id
+        WHERE ${PLAYABLE_SQL} AND v.id = ?2`
+    )
+    .bind(new Date().toISOString(), videoId)
+    .first<VideoRow>();
+  if (!row || !isVegRow(row)) return null;
+  const { results } = await withRecipes(db, cfg, [{ row }], 1);
+  return results[0] ?? null;
+}
