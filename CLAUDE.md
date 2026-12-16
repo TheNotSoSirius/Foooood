@@ -297,6 +297,11 @@ Progress:
 - 2026-12-16 RESOLVED: aldi.us has an IN-STORE mode that shows shelf prices. Collector now runs in-store at
   Bloomingdale (store_ref 20764:<in-store shop id>, label "Aldi Bloomingdale (in store)"); live basmati $3.55 /
   $4.29 / $1.29 match the shelf. No factor needed for Aldi. Prefer in-store modes for the other stores too.
+- 2026-12-16: Patel Brothers: owner shops at the SCHAUMBURG store. Site has no product catalog, only a weekly
+  deals page made of flyer IMAGES. Plan: collector saves the flyer images from that page (no crawling) -> Worker
+  admin endpoint -> Claude (vision, forced tool call) extracts name/size/sale price/deal dates -> stored as
+  deals that expire at the deal end date. Unclear prices are skipped; empty flyer = error. Regular Patel
+  prices come from receipts (Phase 3). Waiting on a capture of the deals page to tune the prompt.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
