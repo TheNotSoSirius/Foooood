@@ -132,7 +132,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-16: M2 code written + tested (33 M2 checks + 24 M1 checks, `npm test`). Migration 0003 rebuilds `videos`
   (no FK to channels, channel_title, expires_at), adds channels.uploads_checked_at and search_cache.
   New: src/videos.ts (cache + API shape), src/feed.ts (Tonight/Search), src/purge.ts (cron + POST /admin/purge).
-  Waiting on owner: npm install, migrate remote, deploy; then live check.
+- 2026-12-16: M2 DONE. Live: /v1/tonight returned 20 videos from all 16 channels (no warnings);
+  /v1/search?q=paneer returned 7 (approved channels first). Observed: Tonight includes non-veg (chicken) and
+  non-recipe videos (Q&A, mocktails), and search lets some #reels clips through. M3 extraction must filter these.
+  Merged to main. Next: early app screens (Tonight + Search tabs) pulled forward from M5, then M3.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
