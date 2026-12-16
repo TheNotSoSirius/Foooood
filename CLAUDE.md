@@ -294,6 +294,9 @@ Progress:
   (1) look for an in-store price mode on aldi.us (the earlier $3.55 capture came under shop 360185, which may be it);
   (2) if there is none, scale Aldi online prices by a store factor (3.55/3.95 = 0.90 to start) and calibrate it
   from receipts in Phase 3. Keep raw online prices stored; apply the factor when comparing.
+- 2026-12-16 RESOLVED: aldi.us has an IN-STORE mode that shows shelf prices. Collector now runs in-store at
+  Bloomingdale (store_ref 20764:<in-store shop id>, label "Aldi Bloomingdale (in store)"); live basmati $3.55 /
+  $4.29 / $1.29 match the shelf. No factor needed for Aldi. Prefer in-store modes for the other stores too.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
