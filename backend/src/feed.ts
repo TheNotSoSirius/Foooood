@@ -39,9 +39,16 @@ export function parseFavorites(raw: string | null): string[] {
   return [...new Set(ids)].slice(0, 50);
 }
 
-export async function tonight(db: D1Database, key: string, limitRaw: string | null, favoritesRaw: string | null = null) {
+export async function tonight(
+  db: D1Database,
+  key: string,
+  limitRaw: string | null,
+  favoritesRaw: string | null = null,
+  topChannelRaw: string | null = null
+) {
   const limit = clampLimit(limitRaw, 20);
   const favorites = parseFavorites(favoritesRaw);
+  const top = parseFavorites(topChannelRaw)[0] ?? null;
   const channels = (
     await db
       .prepare(
@@ -84,9 +91,11 @@ export async function tonight(db: D1Database, key: string, limitRaw: string | nu
     }
   }
 
-  // Favorite channels' videos always come first, then everything else; newest first within each group.
-  const favMarks = favorites.map((_, i) => `?${i + 4}`).join(",");
-  const favFirst = favorites.length ? `(v.channel_id IN (${favMarks})) DESC, ` : "";
+  // The top channel (Your Food Lab) always comes first, then the other favorites, then everything else;
+  // newest first within each group. ?4 = top channel (or NULL), ?5… = favorites.
+  const favMarks = favorites.map((_, i) => `?${i + 5}`).join(",");
+  // ?4 is always in the SQL (comparing to NULL orders nothing) so parameter numbers have no gaps.
+  const favFirst = "(v.channel_id = ?4) DESC, " + (favorites.length ? `(v.channel_id IN (${favMarks})) DESC, ` : "");
   const rows = await db
     .prepare(
       `SELECT v.*, 1 AS approved_channel
@@ -95,7 +104,7 @@ export async function tonight(db: D1Database, key: string, limitRaw: string | nu
         ORDER BY ${favFirst}v.published_at DESC
         LIMIT ?3`
     )
-    .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, ...favorites)
+    .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, top, ...favorites)
     .all<VideoRow>();
   const veg = rows.results.filter(isVegRow).slice(0, limit);
 

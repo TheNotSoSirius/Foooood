@@ -155,6 +155,9 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   random video never becomes the top pick. Cost: up to 4 of the 100 daily searches per NEW query (~22/day);
   repeats are cached 24h; when searches run low, YFL + general run first and favorites are skipped with a warning.
   API: /v1/search?q=&top=UC…&favorites=UC…; each result has group top_pick | favorite | channel | other.
+- 2026-12-16: TONIGHT ORDER RULE (owner): Your Food Lab first (even among favorites, even if un-starred), then
+  the other favorites, then the rest; newest first within each. /v1/tonight?top=UC…&favorites=UC…; the app's
+  Favorites section also puts YFL first.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

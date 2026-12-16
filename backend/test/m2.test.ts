@@ -152,6 +152,18 @@ const main = async () => {
   ok(JSON.stringify(r.body.results.map((v: any) => v.id)) === JSON.stringify(["b1", "a1"]), "favorite channel's videos first, even when older");
   r = await get("/v1/tonight");
   ok(r.body.results[0].id === "a1", "without favorites: newest first");
+  // Top channel beats the other favorites: both A and B are favorites, a1 is newer, but B is the top channel.
+  const FAV_A = "UCa" + "y".repeat(21);
+  raw.prepare("UPDATE channels SET id = ? WHERE id = 'UCa'").run(FAV_A);
+  raw.prepare("UPDATE videos SET channel_id = ? WHERE channel_id = 'UCa'").run(FAV_A);
+  r = await get(`/v1/tonight?favorites=${FAV_A},${FAV_B}`);
+  ok(r.body.results[0].id === "a1", "two favorites, no top channel: newest first");
+  r = await get(`/v1/tonight?top=${FAV_B}&favorites=${FAV_A},${FAV_B}`);
+  ok(JSON.stringify(r.body.results.map((v: any) => v.id)) === JSON.stringify(["b1", "a1"]), "top channel first, even among favorites");
+  r = await get(`/v1/tonight?top=${FAV_B}`);
+  ok(r.body.results[0].id === "b1", "top channel first even when it isn't a favorite");
+  raw.prepare("UPDATE videos SET channel_id = 'UCa' WHERE channel_id = ?").run(FAV_A);
+  raw.prepare("UPDATE channels SET id = 'UCa' WHERE id = ?").run(FAV_A);
   raw.prepare("UPDATE videos SET channel_id = 'UCb' WHERE channel_id = ?").run(FAV_B);
   raw.prepare("UPDATE channels SET id = 'UCb' WHERE id = ?").run(FAV_B);
 

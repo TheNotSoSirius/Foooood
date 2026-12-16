@@ -25,9 +25,10 @@ struct APIClient: Sendable {
     var session: URLSession = .shared
 
     /// Recent videos from the approved channels.
-    /// Favorite channels' videos come first.
-    func tonight(limit: Int = 30, favorites: [String] = []) async throws -> TonightResponse {
+    /// The top channel's videos come first, then the other favorites', then the rest.
+    func tonight(limit: Int = 30, topChannel: String? = nil, favorites: [String] = []) async throws -> TonightResponse {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
         if !favorites.isEmpty {
             query.append(URLQueryItem(name: "favorites", value: favorites.joined(separator: ",")))
         }

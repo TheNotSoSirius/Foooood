@@ -74,8 +74,10 @@ struct TonightView: View {
             )
         case .loaded(let videos):
             // Grouped here as well as on the server, so starring a channel moves it up instantly.
-            let favoriteVideos = videos.filter { favorites.contains($0.channel.id) }
-            let otherVideos = videos.filter { !favorites.contains($0.channel.id) }
+            // Your Food Lab (the top channel) always leads, even among favorites.
+            let isTop = { (v: FeedVideo) in v.channel.id == FavoritesStore.topChannelID }
+            let favoriteVideos = videos.filter(isTop) + videos.filter { !isTop($0) && favorites.contains($0.channel.id) }
+            let otherVideos = videos.filter { !isTop($0) && !favorites.contains($0.channel.id) }
             List {
                 if !favoriteVideos.isEmpty {
                     Section {
@@ -114,7 +116,7 @@ struct TonightView: View {
         let favoriteIDs = favorites.sortedIDs
         if case .loaded = previous {} else { phase = .loading }
         do {
-            phase = .loaded(try await api.tonight(favorites: favoriteIDs).results)
+            phase = .loaded(try await api.tonight(topChannel: FavoritesStore.topChannelID, favorites: favoriteIDs).results)
             loadedFavorites = favoriteIDs
         } catch let error where error.isCancellation {
             phase = previous
