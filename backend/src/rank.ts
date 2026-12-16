@@ -7,7 +7,8 @@
 //   time         weeknight-friendly cook times get a bump, very long ones a dip
 //   channel      Your Food Lab first (owner's rule), then favorites
 // Picks are chosen one at a time with a penalty for reusing a channel, so the three are varied
-// (Your Food Lab still takes #1 when it has a dinner; picks 2-3 come from other channels if any qualify).
+// Your Food Lab always takes #1 when it has a dinner (a hard rule, not a score); picks 2-3 come from other
+// channels if any qualify.
 // Videos picked on previous days (sent by the app) are skipped for a week.
 
 import { loadRecipes, ApiRecipe } from "./recipes";
@@ -121,6 +122,16 @@ export async function topPicks(
 
   const chosen: typeof candidates = [];
   const usedChannels = new Map<string, number>();
+  // Owner's rule: Your Food Lab is #1 whenever it has a dinner, whatever the scores say.
+  if (opts.top) {
+    const topBest = candidates
+      .filter((c) => c.v.channel_id === opts.top)
+      .sort((a, b) => b.score - a.score || (b.v.published_at > a.v.published_at ? 1 : -1))[0];
+    if (topBest) {
+      chosen.push(topBest);
+      usedChannels.set(topBest.v.channel_id, 1);
+    }
+  }
   while (chosen.length < PICKS) {
     let best: (typeof candidates)[number] | null = null;
     let bestScore = -Infinity;

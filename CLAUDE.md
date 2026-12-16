@@ -185,6 +185,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   penalty so picks 2–3 come from other channels. Reason line per pick. App sends avoid= previous days' picks
   (PickHistory, local-day keys, 7 days); today's picks stay. Claude schema now returns `course`; migration 0005;
   cron back-fills course for pre-M4 recipes once (course "unknown" if Claude omits it → no re-read loop).
+- 2026-12-16: M4 live. Bug found live: Ranveer Brar's hit outscored Your Food Lab's watch-only dinner, so YFL
+  was #2. Fixed: YFL's best dinner is pick #1 as a HARD rule (not a score bonus), test added. Day 1 Claude use
+  hit ~130/150 because of the one-time course back-fill; new uploads may wait until tomorrow's quota.
+  Merged to main. Next: M5 (Saved / Cooked it, Preferences: max time, disliked ingredients, regions).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

@@ -116,6 +116,16 @@ const main = async () => {
   ok(!pickIds.includes(yflMain2), "avoid parameter honoured");
   ok(body.results.some((v: any) => v.id === yflDessert), "desserts still appear in the full list, just not as picks");
 
+  // Hard rule: Your Food Lab #1 even when its only dinner scores far below a favorite's hit.
+  // Leave Your Food Lab with no dinner except one weak, old, watch-only video.
+  raw.exec(`DELETE FROM recipes WHERE video_id IN (SELECT id FROM videos WHERE channel_id = '${YFL}') AND course = 'main'`);
+  raw.exec(`UPDATE videos SET extraction_status = 'pending' WHERE channel_id = '${YFL}' AND id NOT IN (SELECT video_id FROM recipes)`);
+  const weakYfl = add(YFL, "Gochujang Noodles", { views: 2000, days: 25, watchOnly: true, course: null });
+  const strongFav = add(SK, "Shahi Paneer", { views: 500000, days: 1, minutes: 30 });
+  picks = await topPicks(DB, { top: YFL, favorites: [YFL, SK], avoid: [] });
+  ok(picks[0].video.id === weakYfl && picks.some((p) => p.video.id === strongFav),
+     `YFL #1 even when outscored (${picks.map((p) => p.video.recipe?.title).join(", ")})`);
+
   // Empty database → no picks, no crash.
   raw.exec("DELETE FROM recipes; UPDATE videos SET extraction_status = 'pending';");
   picks = await topPicks(DB, { top: YFL, favorites: [], avoid: [] });
