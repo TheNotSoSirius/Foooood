@@ -170,6 +170,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   Haiku 5.5 rejects (400). Fixed: no temperature/top_p/top_k ever. Any 400/401/403/404 from Claude now means
   "recipes paused" (videos shown, attempts not burned), not a per-video failure. Haiku 5.5 does accept the forced
   tool_choice; newer Sonnet/Opus 5.5 do NOT (would need tool_choice auto + strict tool) if CLAUDE_MODEL changes.
+- 2026-12-16: M3 DONE and live. Recipes read correctly, no meat in results, YFL first. Observed: many descriptions
+  list ingredients but not steps (app now says steps are in the video); Claude's "vegan" tag is unreliable, so the
+  app shows only "Vegetarian" / "Contains egg". First day used ~90+ Claude reads (one-time backlog of ~160 recent
+  uploads); expect ~10–30/day after. Merged to main. Next: M4 (ranking + top 3 picks).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

@@ -57,13 +57,8 @@ struct Recipe: Codable, Hashable, Sendable {
     let ingredients: [Ingredient]
     let steps: [String]
 
-    var dietLabel: String {
-        switch diet {
-        case "egg": "Contains egg"
-        case "vegan": "Vegan"
-        default: "Vegetarian"
-        }
-    }
+    /// Only egg vs vegetarian: Claude's "vegan" guesses aren't reliable (ghee and curd are often unlisted).
+    var dietLabel: String { diet == "egg" ? "Contains egg" : "Vegetarian" }
 }
 
 struct RecipeResponse: Decodable, Sendable {

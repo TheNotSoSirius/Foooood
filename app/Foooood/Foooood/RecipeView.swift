@@ -36,7 +36,17 @@ struct RecipeView: View {
                     watchOnlySection
                 } else {
                     if !recipe.ingredients.isEmpty { ingredientsSection(recipe) }
-                    if !recipe.steps.isEmpty { stepsSection(recipe) }
+                    if !recipe.steps.isEmpty {
+                        stepsSection(recipe)
+                    } else {
+                        Section("Steps") {
+                            Label {
+                                Text("The method isn't written down for this one. Watch the video for the steps.")
+                            } icon: {
+                                Image(systemName: "play.circle").foregroundStyle(.orange)
+                            }
+                        }
+                    }
                 }
             } else {
                 missingRecipeSection
