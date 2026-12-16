@@ -26,6 +26,7 @@ export interface Env {
   ADMIN_TOKEN: string;
   CLAUDE_MODEL?: string;
   CLAUDE_DAILY_CAP?: string;
+  FLYER_DAILY_CAP?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -109,7 +110,7 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     // Phase 2: price collector
     case "/admin/collect/flyer/read":
       try {
-        return json(await readFlyerPiece(env.DB, body, claudeConfig(env)));
+        return json(await readFlyerPiece(env.DB, body, { ...claudeConfig(env), dailyCap: env.FLYER_DAILY_CAP }));
       } catch (e) {
         if (e instanceof FlyerError) return json({ error: "flyer_read_failed", message: e.message }, e.status);
         throw e;

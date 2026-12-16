@@ -11,7 +11,8 @@ import { parseSize, unitPrice } from "./units";
 import { matchesQuery } from "./match";
 
 const API = "https://api.anthropic.com/v1/messages";
-const DEFAULT_DAILY_CAP = 150;
+// Flyer pieces have their own daily allowance, so recipe reading can never starve the weekly flyer (or the reverse).
+const DEFAULT_DAILY_CAP = 40;
 const MAX_IMAGE_BYTES = 4_500_000; // base64 length; Claude's limit is 5 MB per image
 const MAX_ITEMS_PER_PIECE = 80;
 
@@ -96,7 +97,7 @@ export interface FlyerReadBody {
   data?: unknown;
 }
 
-/** Read one piece of a flyer image with Claude. Counts against the shared Claude daily cap. */
+/** Read one piece of a flyer image with Claude. Counts against FLYER_DAILY_CAP (separate from recipes). */
 export async function readFlyerPiece(
   db: D1Database,
   body: FlyerReadBody,
@@ -109,9 +110,9 @@ export async function readFlyerPiece(
   const store = await db.prepare("SELECT id FROM stores WHERE id = ?1").bind(String(body.store_id ?? "")).first();
   if (!store) throw new FlyerError(400, "unknown store_id");
   if (!cfg.key) throw new FlyerError(503, "Claude isn't configured (ANTHROPIC_API_KEY)");
-  if ((await quotaToday(db)).claude >= capOf(cfg.dailyCap)) throw new FlyerError(429, "Claude daily cap reached; try tomorrow");
+  if ((await quotaToday(db)).flyer >= capOf(cfg.dailyCap)) throw new FlyerError(429, "daily flyer-reading cap (FLYER_DAILY_CAP) reached; try tomorrow");
 
-  await addQuota(db, "claude");
+  await addQuota(db, "flyer");
   const res = await fetch(API, {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01" },

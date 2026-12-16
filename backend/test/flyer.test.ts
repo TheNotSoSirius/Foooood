@@ -49,7 +49,7 @@ const stmt = (sql: string, params: unknown[] = []): any => ({
 const DB = { prepare: (sql: string) => stmt(sql), batch: async (x: any[]) => raw.transaction(() => x.map((s) => s._run()))() } as unknown as D1Database;
 (crypto.subtle as any).timingSafeEqual = (a: Uint8Array, b: Uint8Array) => a.byteLength === b.byteLength && a.every((v, i) => v === b[i]);
 
-const env: any = { DB, YOUTUBE_API_KEY: "", ANTHROPIC_API_KEY: "sk-test", ADMIN_TOKEN: "tok", CLAUDE_DAILY_CAP: "3" };
+const env: any = { DB, YOUTUBE_API_KEY: "", ANTHROPIC_API_KEY: "sk-test", ADMIN_TOKEN: "tok", CLAUDE_DAILY_CAP: "0", FLYER_DAILY_CAP: "3" };
 const call = async (method: string, path: string, body?: unknown, token = "tok") => {
   const r = await worker.fetch(
     new Request("https://w.test" + path, { method, headers: { authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) }),
@@ -104,7 +104,9 @@ const main = async () => {
   await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/jpeg", data: IMG });
   const before = claudeRequests.length;
   r = await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/jpeg", data: IMG });
-  ok(r.status === 429 && claudeRequests.length === before, "daily Claude cap respected (shared with recipes)");
+  ok(r.status === 429 && claudeRequests.length === before, "flyer cap respected");
+  const q = raw.prepare("SELECT kind, count FROM quota_log").all() as any[];
+  ok(q.some((x) => x.kind === "flyer" && x.count === 3) && !q.some((x) => x.kind === "claude"), "flyers use their own allowance, even with the recipe cap used up");
 
   // Storing a run's deals
   const FLYER = "https://cdn.example/merged-18-2.avif";
