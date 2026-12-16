@@ -4,10 +4,11 @@
 //   npm start -- --store aldi     only one store
 //   npm start -- --term "toor dal"  only one term (handy while building an adapter)
 
-import { chromium, type Browser } from "playwright";
+import { chromium } from "playwright";
 import { adapters } from "./adapters/index";
 import { getJobs, postResults } from "./api";
 import { BlockedError, checkPage, politePause } from "./guard";
+import { BROWSER_OPTIONS, profileDir } from "./stores";
 import type { StoreResult } from "./types";
 
 const args = process.argv.slice(2);
@@ -33,7 +34,6 @@ async function main() {
   log(`run ${jobs.run_id}: ${stores.length} store(s), ${terms.length} term(s)`);
   if (!terms.length) log("the watch list is empty: add terms with POST /admin/watch (see README)");
 
-  let browser: Browser | null = null;
   const results: StoreResult[] = [];
 
   for (const store of stores) {
@@ -48,14 +48,9 @@ async function main() {
       continue;
     }
 
-    browser ??= await chromium.launch({ headless: !HEADED });
-    // A normal desktop browser in the owner's own time zone. No disguises: we don't fake anything to slip past checks.
-    const context = await browser.newContext({
-      locale: "en-US",
-      timezoneId: "America/Chicago",
-      viewport: { width: 1280, height: 900 },
-    });
-    const page = await context.newPage();
+    // Each store has its own saved profile, which remembers the store branch picked during `npm run capture`.
+    const context = await chromium.launchPersistentContext(profileDir(store.id), { ...BROWSER_OPTIONS, headless: !HEADED });
+    const page = context.pages()[0] ?? (await context.newPage());
     const started = Date.now();
     try {
       const items = await adapter.collect({
@@ -82,7 +77,6 @@ async function main() {
       await context.close();
     }
   }
-  await browser?.close();
 
   for (const result of results) {
     if (DRY_RUN) {

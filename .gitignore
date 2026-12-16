@@ -35,3 +35,6 @@ build/
 xcuserdata/
 *.xcuserstate
 DerivedData/
+
+# Price collector: saved store pages (retailer content stays out of the public repo)
+collector/fixtures/

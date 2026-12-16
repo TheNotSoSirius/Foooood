@@ -20,6 +20,7 @@ npx playwright install chromium          # the browser it drives (~150 MB, one t
 security add-generic-password -s foooood-admin -a foooood -w
 
 npm test                                 # stop rules + a full run against a stand-in backend
+npm run capture -- aldi                  # pick your local Aldi + search 2 items (saves pages for building the adapter)
 npm run dry-run                          # real backend, sends nothing
 npm run install-schedule                 # Mondays + Thursdays, 5:00 am
 ```
@@ -47,6 +48,10 @@ curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://foooood-api.smit
 | Jewel-Osco | collector | P3 |
 | Walmart | collector | P3 (strongest bot protection; may end up receipts-only) |
 | Costco | receipts only | none: Costco.com shows delivered prices, not warehouse prices |
+
+Each store has its own browser profile in `~/Library/Application Support/Foooood/profiles/<store>`; it remembers
+the local store picked during `npm run capture -- <store>`. Saved pages go to `collector/fixtures/<store>/`
+(git-ignored: retailers' pages don't belong in a public repo).
 
 Each adapter lives in `src/adapters/<store>.ts`, registered in `src/adapters/index.ts`, with tests against saved
 copies of the store's pages so site changes are caught.

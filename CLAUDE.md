@@ -253,6 +253,11 @@ Progress:
   backend). Token from Keychain (service foooood-admin, account foooood). launchd job Mon + Thu 5:00 am
   (scripts/install-launchd.sh). No adapters yet → stores report "skipped". Block detection ignores
   "protected by reCAPTCHA" footers; the word CAPTCHA only counts on short (challenge) pages.
+- 2026-12-16: P0/P1 deployed (migration 0006 live, /v1/stores shows 5 stores) and merged to main.
+  Added per-store persistent browser profiles (~/Library/Application Support/Foooood/profiles/<store>) that
+  remember the local branch, and `npm run capture -- <store>`: headed browser, owner picks store + searches,
+  tool saves rendered pages, screenshots and price JSON to collector/fixtures/<store>/ (git-ignored).
+  Next: owner runs capture for Aldi → Claude builds src/adapters/aldi.ts + fixture tests (P2).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
