@@ -129,6 +129,13 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   override to UCPPIsrNlEkaFQBk-4uNkOaw (@hebbars.kitchen) and seed corrected. Owner approved all 16 (approved=1).
   Lesson: always sanity-check subscriber counts; impostor channels can own the obvious handle.
   Merged to main. Next: M2 (Tonight + Search endpoints, 30-day cache, purge cron).
+- 2026-12-16: M2 code written + tested (33 M2 checks + 24 M1 checks, `npm test`). Migration 0003 rebuilds `videos`
+  (no FK to channels, channel_title, expires_at), adds channels.uploads_checked_at and search_cache.
+  New: src/videos.ts (cache + API shape), src/feed.ts (Tonight/Search), src/purge.ts (cron + POST /admin/purge).
+- 2026-12-16: M2 DONE. Live: /v1/tonight returned 20 videos from all 16 channels (no warnings);
+  /v1/search?q=paneer returned 7 (approved channels first). Observed: Tonight includes non-veg (chicken) and
+  non-recipe videos (Q&A, mocktails), and search lets some #reels clips through. M3 extraction must filter these.
+  Merged to main. Next: early app screens (Tonight + Search tabs) pulled forward from M5, then M3.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -152,7 +159,8 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 ## Repo layout
 - `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (router, admin auth, cron), `src/youtube.ts`
   (YouTube client; never log URLs, they hold the key), `src/quota.ts` (per-PT-day quota counter),
-  `src/channels.ts` (M1 resolve/review), `migrations/` (D1 schema),
+  `src/channels.ts` (M1 resolve/review), `src/videos.ts` (30-day video cache, API shape), `src/feed.ts`
+  (Tonight + Search), `src/purge.ts` (daily cleanup), `test/` (`npm test`: SQLite + fake YouTube), `migrations/` (D1 schema),
   `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
 - `app/Foooood/`: Xcode multiplatform SwiftUI app "Foooood" (`Foooood.xcodeproj`, sources in `Foooood/`).
   `Foooood.entitlements` still lists iCloud/push keys for later; not used while on the Personal Team.

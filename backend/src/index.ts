@@ -1,10 +1,12 @@
 // Foooood API.
-// Public (read-only): /health, /v1/channels, /v1/suggestions (M4)
-// Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, POST /admin/channels/review
-// Cron: daily purge of expired YouTube data (M2)
+// Public (read-only): /health, /v1/channels, /v1/tonight, /v1/search?q=, /v1/suggestions (M4)
+// Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, POST /admin/channels/review, POST /admin/purge
+// Cron: daily purge of expired YouTube data + channel refresh (30-day policy)
 
 import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
+import { FeedError, search, tonight } from "./feed";
+import { purge } from "./purge";
 
 export interface Env {
   DB: D1Database;
@@ -63,6 +65,8 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
       };
       return json({ summary, quota_today: await quotaToday(env.DB), results });
     }
+    case "/admin/purge":
+      return json(await purge(env.DB, env.YOUTUBE_API_KEY));
     case "/admin/channels/review":
       return json(
         await reviewChannels(env.DB, body.approve as string[] | undefined, body.reject as string[] | undefined)
@@ -78,6 +82,23 @@ export default {
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+
+    try {
+      switch (url.pathname) {
+        case "/v1/tonight":
+          if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
+          return json(await tonight(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("limit")));
+        case "/v1/search":
+          if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
+          return json(
+            await search(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("q"), url.searchParams.get("limit"))
+          );
+      }
+    } catch (e) {
+      if (e instanceof FeedError) return json({ error: e.code, message: e.message }, e.status);
+      console.error("feed error", (e as Error).message);
+      return json({ error: "internal_error" }, 500);
+    }
 
     switch (url.pathname) {
       case "/health": {
@@ -114,8 +135,9 @@ export default {
     }
   },
 
-  async scheduled(_controller: ScheduledController, _env: Env, _ctx: ExecutionContext): Promise<void> {
-    // M2: purge YouTube-derived rows past expires_at (30-day policy).
-    console.log("scheduled: purge not implemented yet (M2)");
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      purge(env.DB, env.YOUTUBE_API_KEY).then((summary) => console.log("purge", JSON.stringify(summary)))
+    );
   },
 } satisfies ExportedHandler<Env>;

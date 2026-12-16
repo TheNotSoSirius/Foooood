@@ -53,3 +53,79 @@ export async function searchChannelId(query: string, key: string): Promise<strin
   );
   return r.items?.[0]?.id?.channelId ?? null;
 }
+
+export interface YtVideo {
+  id: string;
+  snippet: {
+    title: string;
+    description?: string;
+    channelId: string;
+    channelTitle?: string;
+    publishedAt: string;
+    thumbnails?: Record<string, { url: string; width?: number; height?: number }>;
+  };
+  contentDetails?: { duration?: string };
+  statistics?: { viewCount?: string; likeCount?: string };
+}
+
+/** playlistItems.list: newest video IDs in a playlist (a channel's uploads). 1 quota unit. */
+export async function playlistVideoIds(playlistId: string, key: string, max = 10): Promise<string[]> {
+  const r = await call<{ items?: { contentDetails?: { videoId?: string } }[] }>(
+    "playlistItems",
+    { part: "contentDetails", playlistId, maxResults: String(max) },
+    key
+  );
+  return (r.items ?? []).map((i) => i.contentDetails?.videoId).filter((v): v is string => Boolean(v));
+}
+
+/** videos.list for up to 50 IDs per call. 1 quota unit per call. Returns videos and the number of calls made. */
+export async function videosByIds(ids: string[], key: string): Promise<{ videos: YtVideo[]; calls: number }> {
+  const videos: YtVideo[] = [];
+  let calls = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    calls++;
+    const r = await call<{ items?: YtVideo[] }>(
+      "videos",
+      { part: "snippet,contentDetails,statistics", id: chunk.join(","), maxResults: "50" },
+      key
+    );
+    videos.push(...(r.items ?? []));
+  }
+  return { videos, calls };
+}
+
+/** search.list for videos. Uses 1 of the 100 daily search calls. Returns IDs in relevance order. */
+export async function searchVideoIds(q: string, key: string, max = 25): Promise<string[]> {
+  const r = await call<{ items?: { id?: { videoId?: string } }[] }>(
+    "search",
+    { part: "snippet", type: "video", q, maxResults: String(max), regionCode: "IN", safeSearch: "moderate" },
+    key
+  );
+  return (r.items ?? []).map((i) => i.id?.videoId).filter((v): v is string => Boolean(v));
+}
+
+/** ISO 8601 duration (PT1H2M3S) → seconds. Unknown formats → null. */
+export function parseDuration(iso: string | undefined): number | null {
+  if (!iso) return null;
+  const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso);
+  if (!m) return null;
+  const [, d, h, mi, s] = m.map((x) => (x ? Number(x) : 0));
+  return d * 86400 + h * 3600 + mi * 60 + s;
+}
+
+/** channels.list for up to 50 IDs per call. 1 quota unit per call. */
+export async function channelsByIds(ids: string[], key: string): Promise<{ channels: YtChannel[]; calls: number }> {
+  const channels: YtChannel[] = [];
+  let calls = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    calls++;
+    const r = await call<{ items?: YtChannel[] }>(
+      "channels",
+      { part: CHANNEL_PARTS, id: ids.slice(i, i + 50).join(","), maxResults: "50" },
+      key
+    );
+    channels.push(...(r.items ?? []));
+  }
+  return { channels, calls };
+}
