@@ -202,6 +202,22 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   (remove(atOffsets:)) in Foundation-only model files. Live Top 3 picked "Amla Candy" while course tags were
   still pending → title guesses extended (candy, papad, momos, appe, banana bread…). Merged to main.
   Next: M6 (polish + Phase 1 sign-off: daily dinner notification, offline, acceptance check).
+- 2026-12-16: M6 TABLED by owner (daily notification, offline cache, Phase 1 acceptance check). Moving to Phase 2.
+
+## Phase 2: Shopping (planning, not started)
+Goal (owner's words): "I give items I want to buy; the app looks at current, live prices from all the nearby
+grocery stores, gives the cheapest options and a list of what to buy from where."
+Research (Dec 2026) on official price sources:
+- Kroger Public API: OAuth client credentials, /locations (nearby stores) + /products?filter.locationId (store
+  price, promo price, stock, aisle); 10,000 product calls/day. Covers Kroger banners (e.g. Mariano's,
+  Pick 'n Save, Ralphs, Fred Meyer, King Soopers, Fry's, Smith's, Harris Teeter, Dillons, QFC…).
+- Instacart Developer Platform: Public API only returns an Instacart-hosted shopping page (no price data);
+  the Partner API (individual review) adds real-time product search, availability and retailer finder.
+- Walmart: official APIs are for Marketplace sellers; no public consumer price API found.
+- Target: developer program is partner/vendor-only; no public API.
+- Indian grocers (Patel Brothers etc.): no APIs. Scraping stays off-limits (official sources only).
+Open questions for the owner: ZIP/area, which stores they actually use, Indian grocer, Instacart Partner
+application, how items are entered (typed list vs. from a recipe's ingredients).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
