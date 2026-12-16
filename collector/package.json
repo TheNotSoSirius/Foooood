@@ -1,0 +1,23 @@
+{
+  "name": "foooood-collector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Collects grocery prices from store websites on the owner's Mac and sends them to the Foooood backend.",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dry-run": "tsx src/index.ts --dry-run",
+    "test": "tsx test/guard.test.ts && tsx test/run.test.ts",
+    "typecheck": "tsc --noEmit",
+    "install-schedule": "zsh scripts/install-launchd.sh",
+    "uninstall-schedule": "zsh scripts/uninstall-launchd.sh"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

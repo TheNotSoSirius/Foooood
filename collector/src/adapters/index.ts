@@ -1,0 +1,11 @@
+// One adapter per store. Added one at a time (P2: Aldi first, then Patel Brothers, Jewel-Osco, Walmart).
+// A store without an adapter is reported as "skipped" so its prices are simply marked stale.
+
+import type { StoreAdapter } from "../types";
+
+export const adapters: Record<string, StoreAdapter> = {
+  // aldi: aldiAdapter,       ← P2
+  // patel: patelAdapter,     ← P3
+  // jewel: jewelAdapter,     ← P3
+  // walmart: walmartAdapter, ← P3
+};
