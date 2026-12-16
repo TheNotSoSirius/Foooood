@@ -1,21 +1,21 @@
 {
-  "_note": "Approved seed list. IDs, handles and uploads playlists are resolved and verified in M1.",
+  "_note": "Approved seed list. `handles` are best-guess @handles tried in order; if none match, the resolver falls back to one YouTube channel search by name. The owner confirms every match before it is used.",
   "channels": [
-    { "name": "Your Food Lab", "language": "mixed" },
-    { "name": "Hebbars Kitchen", "language": "en" },
-    { "name": "Ranveer Brar", "language": "hi" },
-    { "name": "Kunal Kapur", "language": "hi" },
-    { "name": "Sanjeev Kapoor Khazana", "language": "hi" },
-    { "name": "Cook With Parul", "language": "hi" },
-    { "name": "Kabita's Kitchen", "language": "hi" },
-    { "name": "Nisha Madhulika", "language": "hi" },
-    { "name": "Bharatzkitchen", "language": "hi" },
-    { "name": "Masala Kitchen", "language": "hi" },
-    { "name": "Spice Eats", "language": "en" },
-    { "name": "Get Curried", "language": "en" },
-    { "name": "Archana's Kitchen", "language": "en" },
-    { "name": "Swasthi's Recipes", "language": "en" },
-    { "name": "Ministry of Curry", "language": "en" },
-    { "name": "Manjula's Kitchen", "language": "en" }
+    { "name": "Your Food Lab",          "language": "mixed", "handles": ["@YourFoodLab"] },
+    { "name": "Hebbars Kitchen",        "language": "en",    "handles": ["@HebbarsKitchen"] },
+    { "name": "Ranveer Brar",           "language": "hi",    "handles": ["@RanveerBrar"] },
+    { "name": "Kunal Kapur",            "language": "hi",    "handles": ["@KunalKapur", "@ChefKunalKapur"] },
+    { "name": "Sanjeev Kapoor Khazana", "language": "hi",    "handles": ["@SanjeevKapoorKhazana"] },
+    { "name": "Cook With Parul",        "language": "hi",    "handles": ["@CookWithParul"] },
+    { "name": "Kabita's Kitchen",       "language": "hi",    "handles": ["@KabitasKitchen"] },
+    { "name": "Nisha Madhulika",        "language": "hi",    "handles": ["@NishaMadhulika"] },
+    { "name": "Bharatzkitchen",         "language": "hi",    "handles": ["@bharatzkitchenHINDI", "@bharatzkitchen"] },
+    { "name": "Masala Kitchen",         "language": "hi",    "handles": ["@MasalaKitchenbyPoonam", "@MasalaKitchen"] },
+    { "name": "Spice Eats",             "language": "en",    "handles": ["@SpiceEats"] },
+    { "name": "Get Curried",            "language": "en",    "handles": ["@GetCurried"] },
+    { "name": "Archana's Kitchen",      "language": "en",    "handles": ["@ArchanasKitchen"] },
+    { "name": "Swasthi's Recipes",      "language": "en",    "handles": ["@SwasthisRecipes", "@IndianHealthyRecipes"] },
+    { "name": "Ministry of Curry",      "language": "en",    "handles": ["@MinistryofCurry"] },
+    { "name": "Manjula's Kitchen",      "language": "en",    "handles": ["@ManjulasKitchen"] }
   ]
 }

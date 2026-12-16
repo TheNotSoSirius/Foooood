@@ -121,6 +121,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   present, YOUTUBE_API_KEY + ANTHROPIC_API_KEY set (secret names are case-sensitive: always UPPERCASE).
   Merged to main.
 - 2026-12-16: Plan changed to on-demand search + 30-day cache (see Phase 1 plan). Next: M1.
+- 2026-12-16: M1 code written: migration 0002 (channels review columns, quota_log), src/youtube.ts,
+  src/quota.ts, src/channels.ts, admin routes in src/index.ts (Bearer ADMIN_TOKEN). Seed list now has
+  best-guess @handles; fallback = 1 channel search by name. Tested against SQLite + fake YouTube (24 checks pass).
+  Waiting on owner: set ADMIN_TOKEN secret, migrate remote, deploy, run resolve; then review the table.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -142,7 +146,9 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   Daily cron now only purges expired cache.
 
 ## Repo layout
-- `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (API + cron), `migrations/` (D1 schema),
+- `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (router, admin auth, cron), `src/youtube.ts`
+  (YouTube client; never log URLs, they hold the key), `src/quota.ts` (per-PT-day quota counter),
+  `src/channels.ts` (M1 resolve/review), `migrations/` (D1 schema),
   `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
 - `app/Foooood/`: Xcode multiplatform SwiftUI app "Foooood" (`Foooood.xcodeproj`, sources in `Foooood/`).
   `Foooood.entitlements` still lists iCloud/push keys for later; not used while on the Personal Team.
