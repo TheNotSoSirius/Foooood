@@ -1,6 +1,8 @@
-// Aldi (aldi.us). The site is a storefront whose pages load product data as JSON ("Items" GraphQL responses).
-// The adapter searches the way a person does (type in the search box, press Enter, scroll twice) and reads the
-// product data the page itself receives. The local store comes from the saved profile (picked during capture).
+// Aldi (aldi.us). The site is a storefront whose pages load product data as GraphQL JSON. The main search results
+// come back INSIDE the "SearchResultsPlacements" response (placements[].content.items[]); more products arrive in
+// later "Items" responses. The adapter searches the way a person does (type in the search box, press Enter, scroll
+// twice) and reads every product object (__typename "ItemsItem") in the page's own GraphQL responses.
+// The local store comes from the saved profile (picked during capture).
 
 import type { Page, Response } from "playwright";
 import type { AdapterContext, ResultItem, StoreAdapter } from "../types";
@@ -35,10 +37,27 @@ const sizeText = (size: string | null | undefined): string | null => {
   return s;
 };
 
-/** Items out of one "Items" GraphQL response body. */
+/** Every product object anywhere in a GraphQL response body (search placements, Items batches, …). */
 export function parseItemsResponse(body: unknown): AldiItem[] {
-  const items = (body as { data?: { items?: unknown } })?.data?.items;
-  return Array.isArray(items) ? (items as AldiItem[]) : [];
+  const out: AldiItem[] = [];
+  const walk = (o: unknown, depth: number) => {
+    if (depth > 12 || o === null || typeof o !== "object") return;
+    if (Array.isArray(o)) {
+      for (const v of o) walk(v, depth + 1);
+      return;
+    }
+    const rec = o as Record<string, unknown>;
+    const isProduct =
+      rec.__typename === "ItemsItem" ||
+      (typeof rec.name === "string" && typeof rec.id === "string" && /^items_\d+-/.test(rec.id) && typeof rec.price === "object");
+    if (isProduct) {
+      out.push(rec as AldiItem);
+      return;
+    }
+    for (const v of Object.values(rec)) walk(v, depth + 1);
+  };
+  walk(body, 0);
+  return out;
 }
 
 /** The store location an item is priced at ("items_20764-21089428" → "20764"). */
@@ -96,17 +115,19 @@ export function resultsFor(bodies: unknown[], term: string): ResultItem[] {
 
 // ---------------------------------------------------------------- browser part
 
-const isItemsResponse = (res: Response) => res.url().includes("/graphql") && res.url().includes("operationName=Items");
+const isGraphql = (res: Response) => res.url().includes("/graphql");
 
 async function searchOnce(page: Page, ctx: AdapterContext, term: string): Promise<unknown[]> {
   const bodies: unknown[] = [];
-  const onResponse = async (res: Response) => {
-    if (!isItemsResponse(res) || res.status() !== 200) return;
-    try {
-      bodies.push(await res.json());
-    } catch {
-      /* response went away */
-    }
+  const pending: Promise<void>[] = [];
+  const onResponse = (res: Response) => {
+    if (!isGraphql(res) || res.status() !== 200) return;
+    pending.push(
+      res.json().then(
+        (b) => void bodies.push(b),
+        () => {} // not JSON, or the response went away
+      )
+    );
   };
   page.on("response", onResponse);
   try {
@@ -125,6 +146,7 @@ async function searchOnce(page: Page, ctx: AdapterContext, term: string): Promis
   } finally {
     page.off("response", onResponse);
   }
+  await Promise.allSettled(pending); // every response fully read before matching
   return bodies;
 }
 

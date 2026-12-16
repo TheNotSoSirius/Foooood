@@ -46,14 +46,33 @@ const rs = resultsFor([body, body], "basmati rice");
 ok(rs.length === 1 && rs[0].store_product_id === "111", "only matching items, de-duplicated across responses");
 ok(resultsFor([{ errors: [{ message: "x" }] }, null, "junk"], "rice").length === 0, "malformed bodies ignored");
 
+// The live bug: main search results are nested inside SearchResultsPlacements, not in an Items response.
+const placements = {
+  data: { searchResultsPlacements: { placements: [
+    { content: { title: "Ads", items: [] } },
+    { content: { items: [
+      { __typename: "ItemsItem", ...item({}) },
+      { __typename: "ItemsItem", ...item({ id: "items_20764-333", productId: "333", name: "Simply Nature Organic Basmati Rice" }) },
+    ] } },
+  ] } },
+};
+ok(resultsFor([placements], "basmati rice").length === 2, "products nested in search placements are found");
+
 // ---- Saved pages from the owner's capture, if present
 const dir = join(new URL("..", import.meta.url).pathname, "fixtures", "aldi");
 if (existsSync(dir)) {
-  const bodies = readdirSync(dir)
+  const saved = readdirSync(dir)
     .filter((f) => f.endsWith("-api.json"))
-    .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")))
-    .filter((d) => /operationName=Items/.test(d.url))
-    .map((d) => d.body);
+    .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")));
+  // Exactly what a live search sees: only the search response for that term (no stray Items batches).
+  const searchFor = (q: string) =>
+    saved.filter((d) => /operationName=SearchResultsPlacements/.test(d.url) && decodeURIComponent(d.url).includes(`"query":"${q}"`)).map((d) => d.body);
+  const basmatiSearch = searchFor("basmati rice");
+  if (basmatiSearch.length) {
+    const live = resultsFor(basmatiSearch, "basmati rice");
+    ok(live.length === 3, `saved search response alone yields the 3 basmati products (${live.map((r) => r.name).join("; ")})`);
+  }
+  const bodies = saved.map((d) => d.body);
   const basmati = resultsFor(bodies, "basmati rice");
   ok(basmati.length >= 2 && basmati.every((r) => /basmati/i.test(r.name)), `saved pages: ${basmati.length} basmati products (${basmati.map((r) => `${r.name} ${r.size_text} $${r.price}`).join("; ")})`);
   ok(basmati.every((r) => r.price > 0 && r.store_product_id && r.url?.startsWith("https://www.aldi.us/")), "saved pages: every result has id, price and link");

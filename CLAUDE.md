@@ -271,6 +271,12 @@ Progress:
   $ADMIN_TOKEN didn't match (the Keychain copy is correct). Added `npm run watch [-- add|remove …]`, which uses
   the Keychain token, and the collector now logs WHY a store is skipped. Avoid asking the owner to paste the
   token; use Keychain-backed commands.
+- 2026-12-16: Live Aldi run found 0 basmati products. Cause: Aldi's main search results are nested INSIDE the
+  SearchResultsPlacements response (placements[].content.items[], __typename ItemsItem), not in "Items"
+  responses (the capture had them in Items by coincidence, so tests passed). Fix: read every /graphql response
+  and collect ItemsItem objects at any depth; await all pending response bodies before matching. Test added
+  that uses ONLY the saved search response (the live situation). Lesson: test against what a single live search
+  returns, not everything a capture happened to record.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
