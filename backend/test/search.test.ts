@@ -23,7 +23,7 @@ ok(matchesQuery("paneer recipe", "Kadhai Paneer"), "'recipe' ignored");
 
 // ---- D1 stand-in
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql"]) raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql"]) raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
 const stmt = (sql: string, params: unknown[] = []): any => ({
   bind: (...p: unknown[]) => stmt(sql, p),
@@ -84,7 +84,7 @@ globalThis.fetch = (async (input: string) => {
   return reply({}, 404);
 }) as typeof fetch;
 
-const env = { DB, YOUTUBE_API_KEY: "K", ANTHROPIC_API_KEY: "x", ADMIN_TOKEN: "t" };
+const env = { DB, YOUTUBE_API_KEY: "K", ANTHROPIC_API_KEY: "", ADMIN_TOKEN: "t" };
 const get = async (path: string) => {
   const r = await worker.fetch(new Request("https://w.test" + path), env as any);
   return { status: r.status, body: (await r.json()) as any };

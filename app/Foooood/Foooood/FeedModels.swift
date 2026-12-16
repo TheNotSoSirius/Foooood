@@ -26,6 +26,48 @@ struct FeedVideo: Codable, Identifiable, Hashable, Sendable {
     let publishedAt: Date
     /// Search only: "top_pick", "favorite", "channel" or "other".
     var group: String? = nil
+    /// Read by Claude. Nil while unread or when recipes are paused.
+    var recipe: Recipe? = nil
+    /// "ready", "watch_only", "pending" or "unavailable".
+    var recipeStatus: String? = nil
+
+    /// English dish name when the recipe has been read, otherwise the video's title.
+    var displayTitle: String { recipe?.title ?? title }
+}
+
+struct Recipe: Codable, Hashable, Sendable {
+    struct Ingredient: Codable, Hashable, Sendable {
+        let name: String
+        let text: String
+        let quantity: Double?
+        let unit: String?
+        let optional: Bool
+    }
+
+    let title: String
+    let summary: String?
+    let cuisine: String
+    let region: String?
+    /// "vegetarian", "egg" or "vegan".
+    let diet: String
+    let totalMinutes: Int?
+    let servings: Int?
+    /// The ingredients and steps aren't written down; they're only in the video.
+    let watchOnly: Bool
+    let ingredients: [Ingredient]
+    let steps: [String]
+
+    var dietLabel: String {
+        switch diet {
+        case "egg": "Contains egg"
+        case "vegan": "Vegan"
+        default: "Vegetarian"
+        }
+    }
+}
+
+struct RecipeResponse: Decodable, Sendable {
+    let video: FeedVideo
 }
 
 struct TonightResponse: Decodable, Sendable {
@@ -69,6 +111,30 @@ extension FeedVideo {
             : String(format: "%d:%02d", m, s)
     }
 
+    static let sampleRecipe = Recipe(
+        title: "Kashmiri Dum Aloo",
+        summary: "Baby potatoes slow-cooked in a fragrant, mildly spicy yogurt gravy.",
+        cuisine: "Indian",
+        region: "Kashmiri",
+        diet: "vegetarian",
+        totalMinutes: 45,
+        servings: 4,
+        watchOnly: false,
+        ingredients: [
+            .init(name: "baby potato", text: "12 baby potatoes, boiled and peeled", quantity: 12, unit: "piece", optional: false),
+            .init(name: "curd", text: "1 cup curd, whisked", quantity: 1, unit: "cup", optional: false),
+            .init(name: "kashmiri chili powder", text: "2 tsp Kashmiri red chilli powder", quantity: 2, unit: "tsp", optional: false),
+            .init(name: "fennel powder", text: "1 tsp fennel (saunf) powder", quantity: 1, unit: "tsp", optional: false),
+            .init(name: "kasuri methi", text: "A pinch of kasuri methi", quantity: nil, unit: "pinch", optional: true),
+        ],
+        steps: [
+            "Prick the boiled potatoes all over and shallow-fry until golden.",
+            "Whisk the curd with chilli powder, fennel and ginger powder.",
+            "Cook the spiced curd on low heat, stirring, until oil separates.",
+            "Add the potatoes, cover and cook on dum for 15 minutes.",
+        ]
+    )
+
     static let samples: [FeedVideo] = [
         FeedVideo(
             id: "sample1",
@@ -79,7 +145,9 @@ extension FeedVideo {
             durationSeconds: 471,
             views: 393_028,
             likes: 9_000,
-            publishedAt: .now.addingTimeInterval(-2 * 86_400)
+            publishedAt: .now.addingTimeInterval(-2 * 86_400),
+            recipe: sampleRecipe,
+            recipeStatus: "ready"
         ),
         FeedVideo(
             id: "sample2",

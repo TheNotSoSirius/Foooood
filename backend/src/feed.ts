@@ -6,6 +6,7 @@ import { playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
 import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 import { matchesQuery } from "./match";
+import { Candidate, ClaudeConfig, withRecipes } from "./recipes";
 
 const UPLOADS_PER_CHANNEL = 10;
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
@@ -44,7 +45,8 @@ export async function tonight(
   key: string,
   limitRaw: string | null,
   favoritesRaw: string | null = null,
-  topChannelRaw: string | null = null
+  topChannelRaw: string | null = null,
+  claude: ClaudeConfig = { key: "" }
 ) {
   const limit = clampLimit(limitRaw, 20);
   const favorites = parseFavorites(favoritesRaw);
@@ -106,13 +108,16 @@ export async function tonight(
     )
     .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, top, ...favorites)
     .all<VideoRow>();
-  const veg = rows.results.filter(isVegRow).slice(0, limit);
+  const candidates: Candidate[] = rows.results.filter(isVegRow).map((row) => ({ row }));
+  const { results, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit);
 
   return {
     channels_checked: stale.length,
     channels_total: channels.length,
-    results: veg.map(toApi),
-    warnings,
+    results,
+    warnings: claudeOutcome.unavailable
+      ? [...warnings, "Recipes are paused (Claude unavailable: check API credits). Showing videos only."]
+      : warnings,
     quota_today: await quotaToday(db),
   };
 }
@@ -151,7 +156,8 @@ export async function search(
   rawQuery: string | null,
   limitRaw: string | null,
   favoritesRaw: string | null = null,
-  topChannelRaw: string | null = null
+  topChannelRaw: string | null = null,
+  claude: ClaudeConfig = { key: "" }
 ) {
   const q = normalizeQuery(rawQuery);
   const limit = clampLimit(limitRaw, 10);
@@ -227,11 +233,11 @@ export async function search(
   await ensureVideos(db, key, allIds);
 
   const seen = new Set<string>();
-  const out: ApiVideo[] = [];
+  const out: Candidate[] = [];
   const add = (v: VideoRow, group: SearchGroup) => {
     if (seen.has(v.id)) return;
     seen.add(v.id);
-    out.push({ ...toApi(v), group });
+    out.push({ row: v, group });
   };
 
   // 1 + 2: top channel and favorites, searched inside each channel; only real matches count.
@@ -267,10 +273,14 @@ export async function search(
   const rank: Record<SearchGroup, number> = { top_pick: 0, favorite: 1, channel: 2, other: 3 };
   out.sort((a, b) => rank[a.group!] - rank[b.group!]);
 
+  // Claude reads the ones not read yet; only verified vegetarian/egg recipes are shown.
+  const { results, claude: claudeOutcome } = await withRecipes(db, claude, out, out.length);
+  if (claudeOutcome.unavailable) warnings.push("Recipes are paused (Claude unavailable: check API credits). Showing videos only.");
+
   return {
     query: q,
     cached: lookups.every((l) => l.cached),
-    results: out,
+    results,
     warnings,
     quota_today: await quotaToday(db),
   };

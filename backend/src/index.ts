@@ -1,19 +1,31 @@
 // Foooood API.
 // Public (read-only): /health, /v1/channels, /v1/tonight?top=UC…&favorites=UC…, /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
-// Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, POST /admin/channels/review, POST /admin/purge
-// Cron: daily purge of expired YouTube data + channel refresh (30-day policy)
+// Public: GET /v1/recipes/<videoId> (reads it with Claude if needed)
+// Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
+// Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
 
 import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
 import { purge } from "./purge";
+import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
 
 export interface Env {
   DB: D1Database;
   YOUTUBE_API_KEY: string;
   ANTHROPIC_API_KEY: string;
   ADMIN_TOKEN: string;
+  CLAUDE_MODEL?: string;
+  CLAUDE_DAILY_CAP?: string;
 }
+
+const claudeConfig = (env: Env): ClaudeConfig => ({
+  key: env.ANTHROPIC_API_KEY,
+  model: env.CLAUDE_MODEL,
+  dailyCap: env.CLAUDE_DAILY_CAP,
+});
+
+export const EXTRACT_CRON = "*/30 * * * *";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data, null, 2), {
@@ -67,6 +79,8 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     }
     case "/admin/purge":
       return json(await purge(env.DB, env.YOUTUBE_API_KEY));
+    case "/admin/extract":
+      return json(await extractBacklog(env.DB, claudeConfig(env)));
     case "/admin/channels/review":
       return json(
         await reviewChannels(env.DB, body.approve as string[] | undefined, body.reject as string[] | undefined)
@@ -93,7 +107,8 @@ export default {
               env.YOUTUBE_API_KEY,
               url.searchParams.get("limit"),
               url.searchParams.get("favorites"),
-              url.searchParams.get("top")
+              url.searchParams.get("top"),
+              claudeConfig(env)
             )
           );
         case "/v1/search":
@@ -105,9 +120,14 @@ export default {
               url.searchParams.get("q"),
               url.searchParams.get("limit"),
               url.searchParams.get("favorites"),
-              url.searchParams.get("top")
+              url.searchParams.get("top"),
+              claudeConfig(env)
             )
           );
+      }
+      if (url.pathname.startsWith("/v1/recipes/")) {
+        const video = await getRecipe(env.DB, claudeConfig(env), decodeURIComponent(url.pathname.slice("/v1/recipes/".length)));
+        return video ? json({ video }) : json({ error: "not_found", message: "This recipe isn't available." }, 404);
       }
     } catch (e) {
       if (e instanceof FeedError) return json({ error: e.code, message: e.message }, e.status);
@@ -150,9 +170,12 @@ export default {
     }
   },
 
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(
-      purge(env.DB, env.YOUTUBE_API_KEY).then((summary) => console.log("purge", JSON.stringify(summary)))
-    );
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    // "*/30 * * * *": read the recipe backlog. Daily "0 11 * * *": 30-day purge + channel refresh.
+    if (controller.cron === EXTRACT_CRON) {
+      ctx.waitUntil(extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))));
+    } else {
+      ctx.waitUntil(purge(env.DB, env.YOUTUBE_API_KEY).then((summary) => console.log("purge", JSON.stringify(summary))));
+    }
   },
 } satisfies ExportedHandler<Env>;

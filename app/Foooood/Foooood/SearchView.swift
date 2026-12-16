@@ -25,6 +25,9 @@ struct SearchView: View {
             content
                 .navigationTitle("Search")
                 .searchable(text: $query, prompt: "Dish or ingredient, like paneer")
+                .navigationDestination(for: FeedVideo.self) { video in
+                    RecipeView(video: video, api: api)
+                }
                 .onSubmit(of: .search) { Task { await run() } }
                 .onChange(of: query) { _, new in
                     if new.trimmingCharacters(in: .whitespaces).isEmpty { phase = .idle }
@@ -42,7 +45,7 @@ struct SearchView: View {
                 description: Text("Search for a dish or ingredient. Videos from your channels are shown first.")
             )
         case .loading:
-            ProgressView("Searching…")
+            ProgressView("Searching and reading recipes…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
             ContentUnavailableView {
@@ -61,7 +64,10 @@ struct SearchView: View {
                 ForEach(sections, id: \.title) { section in
                     Section {
                         ForEach(section.videos) { video in
-                            VideoRow(video: video).favoriteChannelActions(for: video)
+                            NavigationLink(value: video) {
+                                VideoRow(video: video)
+                            }
+                            .favoriteChannelActions(for: video)
                         }
                     } header: {
                         Label(section.title, systemImage: section.symbol)

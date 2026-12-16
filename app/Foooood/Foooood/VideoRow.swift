@@ -10,29 +10,22 @@ import SwiftUI
 
 struct VideoRow: View {
     let video: FeedVideo
-    @Environment(\.openURL) private var openURL
     @Environment(FavoritesStore.self) private var favorites
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var thumbWidth: CGFloat = 128
 
     var body: some View {
-        Button {
-            openURL(video.url)
-        } label: {
-            // At accessibility text sizes the thumbnail moves above the text so nothing gets squeezed.
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-            layout {
-                thumbnail
-                details
-            }
-            .padding(.vertical, 4)
-            .contentShape(.rect)
+        // At accessibility text sizes the thumbnail moves above the text so nothing gets squeezed.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
+            thumbnail
+            details
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 4)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the video in YouTube")
     }
 
     private var thumbnail: some View {
@@ -69,7 +62,7 @@ struct VideoRow: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(video.title)
+            Text(video.displayTitle)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
@@ -93,19 +86,31 @@ struct VideoRow: View {
             Text(metaLine)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            if video.recipe?.watchOnly == true {
+                Label("Recipe in the video", systemImage: "play.circle")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.orange)
+            } else if video.recipe?.diet == "egg" {
+                Label("Contains egg", systemImage: "oval.portrait")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// With a recipe: time · region. Without: views · age.
     private var metaLine: String {
         var parts: [String] = []
-        if let views = video.views {
+        if let recipe = video.recipe {
+            if let minutes = recipe.totalMinutes { parts.append("\(minutes) min") }
+            if let region = recipe.region { parts.append(region) }
+        }
+        if parts.isEmpty, let views = video.views {
             parts.append("\(views.formatted(.number.notation(.compactName))) views")
         }
         parts.append(video.publishedAt.formatted(.relative(presentation: .named)))
-        if let seconds = video.durationSeconds, typeSize.isAccessibilitySize {
-            parts.append(FeedVideo.durationText(seconds))
-        }
         return parts.joined(separator: " · ")
     }
 }

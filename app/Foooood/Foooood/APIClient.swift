@@ -35,6 +35,12 @@ struct APIClient: Sendable {
         return try await get("v1/tonight", query)
     }
 
+    /// One video's recipe. The server reads it with Claude first if it hasn't yet (takes a few seconds).
+    func recipe(videoID: String) async throws -> FeedVideo {
+        let response: RecipeResponse = try await get("v1/recipes/\(videoID)", [])
+        return response.video
+    }
+
     /// The owner's channels (approved list).
     func channels() async throws -> [ChannelInfo] {
         let response: ChannelsResponse = try await get("v1/channels", [])
@@ -62,7 +68,7 @@ struct APIClient: Sendable {
 
     private func get<T: Decodable>(_ path: String, _ query: [URLQueryItem]) async throws -> T {
         var url = baseURL.appending(path: path)
-        url.append(queryItems: query)
+        if !query.isEmpty { url.append(queryItems: query) }
         let (data, response) = try await session.data(from: url)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 

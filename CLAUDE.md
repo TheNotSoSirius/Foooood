@@ -158,6 +158,14 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-16: TONIGHT ORDER RULE (owner): Your Food Lab first (even among favorites, even if un-starred), then
   the other favorites, then the rest; newest first within each. /v1/tonight?top=UC…&favorites=UC…; the app's
   Favorites section also puts YFL first.
+- 2026-12-16: M3 written + tested (backend `npm test`: diet, M1, M2, search, M3 = 5 suites). Claude (Haiku,
+  CLAUDE_MODEL var) reads title+description via a forced `save_recipe` tool call → recipes/recipe_ingredients/
+  ingredients. Statuses: done | not_recipe | non_veg | failed (≤3 tries). ONLY verified recipes are shown;
+  if Claude can't run (no credits, CLAUDE_DAILY_CAP=150 reached), unread videos show keyword-filtered with
+  recipe_status "unavailable" + a "Recipes are paused" warning. ≤20 reads per request (Cloudflare 50-subrequest
+  limit); cron */30 reads the backlog (≤25). GET /v1/recipes/<videoId> reads on demand. Migration 0004.
+  App: cards show English dish name, time, region, egg/watch-only badges; tap → RecipeView (ingredients with
+  tick-off, numbered steps, Watch on YouTube, Share).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -186,7 +194,8 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (router, admin auth, cron), `src/youtube.ts`
   (YouTube client; never log URLs, they hold the key), `src/quota.ts` (per-PT-day quota counter),
   `src/channels.ts` (M1 resolve/review), `src/videos.ts` (30-day video cache, API shape), `src/feed.ts`
-  (Tonight + Search), `src/purge.ts` (daily cleanup), `test/` (`npm test`: SQLite + fake YouTube), `migrations/` (D1 schema),
+  (Tonight + Search), `src/claude.ts` (Claude call + recipe schema), `src/recipes.ts` (read/store/attach recipes,
+  backlog), `src/match.ts` (search match check), `src/diet.ts` (meat filter), `src/purge.ts` (daily cleanup), `test/` (`npm test`: SQLite + fake YouTube), `migrations/` (D1 schema),
   `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
 - `app/Foooood/`: Xcode multiplatform SwiftUI app "Foooood" (`Foooood.xcodeproj`, sources in `Foooood/`).
   New Xcode project format uses a synchronized folder: any .swift file added to `Foooood/` is in the target.

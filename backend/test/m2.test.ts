@@ -14,7 +14,7 @@ const ok = (cond: unknown, msg: string) => {
 // ---- D1 stand-in -------------------------------------------------------------
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -112,7 +112,8 @@ for (const [id, approved] of [["UCa", 1], ["UCb", 1], ["UCc", 1], ["UCd", 0]] as
   ).run(id, `Chan ${id}`, "UU" + id.slice(2), approved, `Seed ${id}`);
 }
 
-const env = { DB, YOUTUBE_API_KEY: "TEST_KEY", ANTHROPIC_API_KEY: "x", ADMIN_TOKEN: "tok" };
+// No Claude key: these tests cover the YouTube feed; recipes are tested in m3.test.ts.
+const env = { DB, YOUTUBE_API_KEY: "TEST_KEY", ANTHROPIC_API_KEY: "", ADMIN_TOKEN: "tok" };
 const get = async (path: string) => {
   const r = await worker.fetch(new Request("https://w.test" + path), env as any);
   return { status: r.status, body: (await r.json()) as any };
@@ -124,7 +125,7 @@ const main = async () => {
   let r = await get("/v1/tonight");
   const ids = r.body.results.map((v: any) => v.id);
   ok(r.status === 200 && JSON.stringify(ids) === JSON.stringify(["a1", "b1"]), `tonight → playable recent videos only, newest first (${ids})`);
-  ok(r.body.warnings.length === 1 && /Chan UCc/.test(r.body.warnings[0]), "failing channel reported as warning, others still served");
+  ok(r.body.warnings.filter((w: string) => /Chan UCc/.test(w)).length === 1, "failing channel reported as warning, others still served");
   ok(r.body.channels_checked === 3 && r.body.channels_total === 3, "only approved channels checked");
   const st = (id: string) => (raw.prepare("SELECT extraction_status s FROM videos WHERE id = ?").get(id) as any)?.s;
   ok(st("a5") === "non_veg" && st("a6") === "non_veg" && st("a1") === "pending", "meat videos stored as non_veg (title or ingredients)");

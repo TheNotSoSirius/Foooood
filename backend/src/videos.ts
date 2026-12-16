@@ -29,6 +29,7 @@ export interface VideoRow {
   fetched_at: string;
   expires_at: string;
   extraction_status: string;
+  extraction_attempts?: number;
   approved_channel?: number | null;
 }
 
@@ -42,7 +43,8 @@ export interface ApiVideo {
   views: number | null;
   likes: number | null;
   published_at: string;
-  recipe: null; // filled in M3
+  recipe: unknown; // set by withRecipes (src/recipes.ts)
+  recipe_status?: string;
   /** Search only: which section the app shows it in. */
   group?: SearchGroup;
 }
