@@ -1,0 +1,20 @@
+// Talks to the Foooood Worker's collector endpoints.
+
+import { API_BASE, adminToken } from "./config";
+import type { Jobs, StoreResult } from "./types";
+
+async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${adminToken()}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status}: ${text.slice(0, 300)}`);
+  return JSON.parse(text) as T;
+}
+
+export const getJobs = () => call<Jobs>("GET", "/admin/collect/jobs");
+
+export const postResults = (result: StoreResult) =>
+  call<{ store_id: string; status: string; accepted: number; rejected: string[] }>("POST", "/admin/collect/results", result);

@@ -3,6 +3,8 @@
 // Preferences on Tonight + Search: &max_minutes=45&dislike=mushroom,karela&regions=punjabi (see src/prefs.ts)
 // Public: GET /v1/recipes/<videoId> (reads it with Claude if needed; re-fetches from YouTube if it expired)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
+// Price collector (Phase 2): GET /admin/collect/jobs, POST /admin/collect/results, GET+POST /admin/watch, POST /admin/stores
+// Public prices: GET /v1/stores, GET /v1/prices?term=…
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
 
 import { resolveChannels, reviewChannels } from "./channels";
@@ -11,6 +13,9 @@ import { FeedError, search, tonight } from "./feed";
 import { purge } from "./purge";
 import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
 import { parsePrefs } from "./prefs";
+import {
+  CollectError, getJobs, ingestResults, latestPrices, listWatch, purgePrices, ResultsBody, storesStatus, updateStore, updateWatch,
+} from "./collect";
 
 export interface Env {
   DB: D1Database;
@@ -56,6 +61,18 @@ async function readJson<T>(request: Request): Promise<T> {
 
 async function handleAdmin(request: Request, env: Env, path: string): Promise<Response> {
   if (!isAdmin(request, env)) return json({ error: "unauthorized" }, 401);
+
+  // Read-only admin routes (GET).
+  if (request.method === "GET") {
+    switch (path) {
+      case "/admin/collect/jobs":
+        return json(await getJobs(env.DB));
+      case "/admin/watch":
+        return json(await listWatch(env.DB));
+      default:
+        return json({ error: "method_not_allowed" }, 405);
+    }
+  }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
   let body: Record<string, unknown>;
@@ -87,6 +104,18 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
       return json(
         await reviewChannels(env.DB, body.approve as string[] | undefined, body.reject as string[] | undefined)
       );
+    // Phase 2: price collector
+    case "/admin/collect/results":
+    case "/admin/watch":
+    case "/admin/stores":
+      try {
+        if (path === "/admin/collect/results") return json(await ingestResults(env.DB, body as unknown as ResultsBody));
+        if (path === "/admin/watch") return json(await updateWatch(env.DB, body));
+        return json(await updateStore(env.DB, body));
+      } catch (e) {
+        if (e instanceof CollectError) return json({ error: "bad_request", message: e.message }, e.status);
+        throw e;
+      }
     default:
       return json({ error: "not_found" }, 404);
   }
@@ -101,6 +130,15 @@ export default {
 
     try {
       switch (url.pathname) {
+        case "/v1/stores":
+          return json(await storesStatus(env.DB));
+        case "/v1/prices":
+          try {
+            return json(await latestPrices(env.DB, url.searchParams.get("term")));
+          } catch (e) {
+            if (e instanceof CollectError) return json({ error: "bad_request", message: e.message }, e.status);
+            throw e;
+          }
         case "/v1/tonight":
           if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
           return json(
@@ -185,7 +223,11 @@ export default {
     if (controller.cron === EXTRACT_CRON) {
       ctx.waitUntil(extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))));
     } else {
-      ctx.waitUntil(purge(env.DB, env.YOUTUBE_API_KEY).then((summary) => console.log("purge", JSON.stringify(summary))));
+      ctx.waitUntil(
+        Promise.all([purge(env.DB, env.YOUTUBE_API_KEY), purgePrices(env.DB)]).then(([youtube, prices]) =>
+          console.log("purge", JSON.stringify({ youtube, prices }))
+        )
+      );
     }
   },
 } satisfies ExportedHandler<Env>;

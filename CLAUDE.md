@@ -242,6 +242,17 @@ Per-store source plan:
 - Costco: RECEIPTS ONLY. Costco.com shows delivered online prices, often well above warehouse prices, so
   scraping it would give wrong numbers.
 Suggested adapter order (P2/P3): Aldi → Patel Brothers → Jewel-Osco → Walmart (hardest last).
+Progress:
+- 2026-12-16: P1 backend done + tested (`npm test`: 8 suites incl. test/collect.test.ts). Migration 0006: stores
+  (seeded aldi/patel/jewel/walmart = collector, costco = receipt, ZIP 60188), watch_terms, products,
+  price_observations (180-day history), collect_runs. src/units.ts parses sizes (lb/oz/fl oz/gal/l/kg/ct/dozen,
+  multipacks) → unit price per kg / l / each. src/collect.ts: GET /admin/collect/jobs, POST /admin/collect/results
+  ("ok" with zero valid prices is recorded as "error"), GET+POST /admin/watch, POST /admin/stores; public
+  /v1/prices?term= (cheapest per unit first, newest observation) and /v1/stores (health + freshness).
+- 2026-12-16: P0 collector skeleton done + tested (collector/ `npm test`: stop rules + full run vs a stand-in
+  backend). Token from Keychain (service foooood-admin, account foooood). launchd job Mon + Thu 5:00 am
+  (scripts/install-launchd.sh). No adapters yet → stores report "skipped". Block detection ignores
+  "protected by reCAPTCHA" footers; the word CAPTCHA only counts on short (challenge) pages.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
@@ -293,6 +304,7 @@ stores the collector can't reach. Instacart Partner API optional.
   (Tonight + Search), `src/rank.ts` (Top 3 picks), `src/claude.ts` (Claude call + recipe schema), `src/recipes.ts` (read/store/attach recipes,
   backlog), `src/match.ts` (search match check), `src/diet.ts` (meat filter), `src/purge.ts` (daily cleanup), `test/` (`npm test`: SQLite + fake YouTube), `migrations/` (D1 schema),
   `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
+- `collector/`: Phase 2 price collector (Node + Playwright, runs on the Mac via launchd). See collector/README.md.
 - `app/Foooood/`: Xcode multiplatform SwiftUI app "Foooood" (`Foooood.xcodeproj`, sources in `Foooood/`).
   New Xcode project format uses a synchronized folder: any .swift file added to `Foooood/` is in the target.
   `Foooood.entitlements` still lists iCloud/push keys for later; not used while on the Personal Team.
