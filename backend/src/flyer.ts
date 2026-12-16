@@ -62,7 +62,7 @@ const TOOL = {
         items: {
           type: "object",
           properties: {
-            name: { type: "string", description: "Product name as printed, including the brand: 'Swad Sona Masoori Rice', 'Loose Red Onion', 'Cilantro'." },
+            name: { type: "string", description: "Product name as printed, including the brand, without the size: 'Swad Sona Masoori Rice', 'Loose Red Onion', 'Cilantro'." },
             variants: { type: ["string", "null"], description: "Flavors/varieties the same deal covers, comma-separated, as printed: 'Methi, Double Methi, Masala'. Else null." },
             size_text: { type: ["string", "null"], description: "Package size if printed: '20 lb', '200 g', '1 kg'. null for loose produce sold per lb or each." },
             price: { type: "number", description: "The sale price in dollars for `quantity` units: '59¢' → 0.59; '$1 for 4 lb' → 1; '3/$1' → 1; '2 for $3' → 3; '$15.99' → 15.99. Use the NOW price, never the WAS price." },
@@ -153,7 +153,8 @@ export const isoDay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d
 
 /** One sale item, cleaned. Returns null when it lacks a name or a usable price. */
 export function normalizeItem(x: Record<string, unknown>): FlyerItem | null {
-  const name = text(x?.name, 160);
+  // "Swad Khakhra (200 G)": the size belongs in size_text, not the name.
+  const name = text(x?.name, 160)?.replace(/\s*\(([^)]*)\)\s*$/, (m, inner: string) => (parseSize(inner) ? "" : m)) || null;
   const price = money(x?.price);
   if (!name || price === null) return null;
   const q = typeof x.quantity === "number" && Number.isFinite(x.quantity) && x.quantity > 0 && x.quantity <= 100 ? x.quantity : 1;

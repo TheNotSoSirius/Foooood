@@ -17,6 +17,8 @@ ok(normalizeItem({ name: "x", price: "1.29" }) === null && normalizeItem({ price
 ok(normalizeItem({ name: "Amul Paneer", size_text: "200 g", price: 3.49, was_price: 3.99 })?.per === "pack", "packaged item without per → pack");
 ok(normalizeItem({ name: "Onion", price: 0.59, was_price: 0.5 })?.was_price === null, "was price below sale price ignored");
 ok(normalizeItem({ name: "Onion", price: 0.59, quantity: 0 })?.quantity === 1, "bad quantity → 1");
+ok(normalizeItem({ name: "Swad Khakhra (200 G)", size_text: "200 g", price: 3 })?.name === "Swad Khakhra", "size in brackets moved out of the name");
+ok(normalizeItem({ name: "Paneer (Malai)", price: 3 })?.name === "Paneer (Malai)", "other brackets kept");
 const piece = normalizePiece({ is_price_flyer: false, valid_from: "2026-12-10", valid_to: "12/15/26", items: [{ name: "Opo", price: 0.99, per: "lb" }] });
 ok(piece.is_price_flyer && piece.valid_from === "2026-12-10" && piece.valid_to === null, "items mean it's a price flyer; non-ISO date dropped");
 

@@ -317,6 +317,9 @@ Progress:
     39c ea; jumbo avocado 79c ea; opo 99c/lb; turiya, jalapeno $1.29/lb; cauliflower $1.79/lb; flat valor $1.99/lb;
     parval $2.99/lb; Swad khakhra 200 g 2/$3; Swad khichiya 500 g $2.49 (was 3.49); Swad Sona Masoori 20 lb $15.99
     (was 17.99); Amul paneer 200 g $3.49 (was 3.99); Amul butter 500 g $5.99 (was 6.99); Amul paneer 1 kg $10.99 (was 12.99).
+- 2026-12-16 Patel LIVE CHECK PASSED: dry run on the deployed Worker read all 17 items exactly (prices, sizes, multi-buys,
+  was-prices, dates). Flyer reads have their own cap FLYER_DAILY_CAP=40 (quota kind 'flyer'), since recipes had used
+  the shared 150. Sizes in brackets are stripped from names ("Swad Khakhra (200 G)").
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

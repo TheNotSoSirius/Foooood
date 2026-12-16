@@ -99,9 +99,11 @@ async function main() {
       log(`[dry run] ${result.store_id}: ${result.status}, ${result.items.length} item(s)${result.deals ? `, ${result.deals.length} deal(s)` : ""}`);
       for (const it of result.items.slice(0, 20)) log(`   ${it.term} → ${it.name} ${it.size_text ?? ""} $${it.price}`);
       for (const d of result.deals ?? []) {
-        const qty = d.quantity !== 1 ? `${d.quantity} for ` : "";
         const was = d.was_price ? ` (was $${d.was_price})` : "";
-        log(`   deal: ${d.name}${d.size_text ? ` ${d.size_text}` : ""}${d.variants ? ` [${d.variants}]` : ""}: ${qty}$${d.price} per ${d.per}${was}, until ${d.valid_to ?? "?"}`);
+        // "$1 for 4 lb", "3 for $1 (bunch)", "$0.59 per lb", "2 for $3 (pack)"
+        const deal =
+          d.quantity === 1 ? `$${d.price} per ${d.per}` : d.per === "lb" || d.per === "kg" ? `$${d.price} for ${d.quantity} ${d.per}` : `${d.quantity} for $${d.price} (${d.per})`;
+        log(`   deal: ${d.name}${d.size_text ? ` ${d.size_text}` : ""}${d.variants ? ` [${d.variants}]` : ""}: ${deal}${was}, until ${d.valid_to ?? "?"}`);
       }
       continue;
     }
