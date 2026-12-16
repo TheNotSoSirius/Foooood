@@ -1,0 +1,115 @@
+//
+//  VideoRow.swift
+//  Foooood
+//
+//  One video in a list: thumbnail with length, title, channel, views and age.
+//  Tapping it opens the video in YouTube.
+//
+
+import SwiftUI
+
+struct VideoRow: View {
+    let video: FeedVideo
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var thumbWidth: CGFloat = 128
+
+    var body: some View {
+        Button {
+            openURL(video.url)
+        } label: {
+            // At accessibility text sizes the thumbnail moves above the text so nothing gets squeezed.
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
+                thumbnail
+                details
+            }
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the video in YouTube")
+    }
+
+    private var thumbnail: some View {
+        AsyncImage(url: video.thumbnailUrl) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFill()
+            } else {
+                Rectangle()
+                    .fill(.quaternary)
+                    .overlay {
+                        Image(systemName: "play.rectangle")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                    }
+            }
+        }
+        .frame(width: typeSize.isAccessibilitySize ? nil : thumbWidth)
+        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
+        .aspectRatio(16 / 9, contentMode: .fit)
+        .clipShape(.rect(cornerRadius: 8))
+        .overlay(alignment: .bottomTrailing) {
+            if let seconds = video.durationSeconds {
+                Text(FeedVideo.durationText(seconds))
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(.black.opacity(0.75), in: .rect(cornerRadius: 4))
+                    .padding(4)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(video.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                .multilineTextAlignment(.leading)
+
+            HStack(spacing: 4) {
+                Text(video.channel.title ?? "YouTube")
+                if video.channel.approved {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(.tint)
+                        .accessibilityLabel("One of your channels")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            Text(metaLine)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var metaLine: String {
+        var parts: [String] = []
+        if let views = video.views {
+            parts.append("\(views.formatted(.number.notation(.compactName))) views")
+        }
+        parts.append(video.publishedAt.formatted(.relative(presentation: .named)))
+        if let seconds = video.durationSeconds, typeSize.isAccessibilitySize {
+            parts.append(FeedVideo.durationText(seconds))
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+#Preview("Rows") {
+    List(FeedVideo.samples) { VideoRow(video: $0) }
+}
+
+#Preview("Rows · largest text") {
+    List(FeedVideo.samples) { VideoRow(video: $0) }
+        .dynamicTypeSize(.accessibility5)
+}

@@ -136,6 +136,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   /v1/search?q=paneer returned 7 (approved channels first). Observed: Tonight includes non-veg (chicken) and
   non-recipe videos (Q&A, mocktails), and search lets some #reels clips through. M3 extraction must filter these.
   Merged to main. Next: early app screens (Tonight + Search tabs) pulled forward from M5, then M3.
+- 2026-12-16: Early app screens written (not yet built; Claude can't run Xcode): Config.swift (Worker URL),
+  FeedModels.swift, APIClient.swift, VideoRow.swift, TonightView.swift, SearchView.swift, ContentView.swift
+  (TabView: Tonight + Search tab). Searches run on submit only (quota). Template Item/SwiftData kept for later.
+  macOS needs App Sandbox → Outgoing Connections (Client) enabled by the owner in Xcode.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -163,6 +167,7 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   (Tonight + Search), `src/purge.ts` (daily cleanup), `test/` (`npm test`: SQLite + fake YouTube), `migrations/` (D1 schema),
   `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
 - `app/Foooood/`: Xcode multiplatform SwiftUI app "Foooood" (`Foooood.xcodeproj`, sources in `Foooood/`).
+  New Xcode project format uses a synchronized folder: any .swift file added to `Foooood/` is in the target.
   `Foooood.entitlements` still lists iCloud/push keys for later; not used while on the Personal Team.
 
 ## Open questions
