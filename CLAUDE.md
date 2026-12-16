@@ -29,16 +29,21 @@ Planned features, built in phases:
 ## Proposed tech stack (approved 2026-12-14, except minimum OS versions)
 - **App:** one SwiftUI multiplatform target (native iOS + native macOS, not Catalyst).
 - **Local data:** SwiftData, synced between iPhone and Mac with CloudKit (private database).
-- **Backend:** Cloudflare Workers (TypeScript) + D1 (SQLite) + Cron Triggers. Holds API keys as
-  Worker secrets, fetches sources once a day, caches results, runs recipe extraction and serves a
-  small read-only JSON API to the app. The app never calls YouTube or the LLM directly.
+- **Backend:** Cloudflare Workers (TypeScript) + D1 (SQLite). Holds API keys as Worker secrets and
+  serves a small JSON API to the app. **On demand, not a daily archive:** each request queries YouTube
+  live, has Claude read only the videos about to be shown, and caches those results for at most 30 days
+  (YouTube policy). A daily cron only purges expired cache rows. The app never calls YouTube or the LLM directly.
 - **Recipe extraction:** LLM (Claude API) turns captions and descriptions into structured recipes.
 - **Tooling:** Xcode on the Mac builds and runs the app. Claude Code on the Mac is the recommended place to implement.
 
 ## Platform constraints (checked Dec 2026)
 - **YouTube Data API v3:** default quota is 10,000 units/day, and `search.list` has its own bucket of
-  100 calls/day. So scout *known channels* via their uploads playlist (`playlistItems.list`, 1 unit)
-  and `videos.list` (1 unit) rather than search. Captions of other people's videos can't be downloaded
+  100 calls/day (each extra results page is another call). So "Tonight" reads the approved channels'
+  uploads playlists (`playlistItems.list`, 1 unit each) and only user-typed searches use `search.list`.
+  `videos.list` (1 unit per up to 50 IDs) adds descriptions and stats.
+- **YouTube data retention:** titles, descriptions, creator names etc. must be refreshed or deleted
+  within 30 days. Every cached YouTube row carries `expires_at` = fetch time + 30 days; expired rows are
+  purged daily and re-fetched only if needed again. Captions of other people's videos can't be downloaded
   via the official API; use title + description (many creators put the full recipe there).
 - **Instagram Graph API:** needs an Instagram Professional (Business/Creator) account linked to a
   Facebook Page, plus a Meta developer app.
@@ -48,26 +53,37 @@ Planned features, built in phases:
     30 unique hashtags per 7 days. Optional; not needed for v1.
   - Personal accounts of creators are not reachable.
 
-## Phase 1 plan: Recipe suggestions (YouTube, Indian cuisine)
+## Phase 1 plan: Recipe suggestions (YouTube, Indian vegetarian + egg, on demand)
+Two ways in, both live:
+- **Tonight:** opening the app pulls recent uploads from the 16 approved channels (`playlistItems.list`,
+  ~16 units, from the 10,000-unit bucket, not the 100-search bucket), ranks them and shows 3 picks.
+  Channel uploads are cached for ~6 hours so reopening the app is instant and free.
+- **Search:** the user types a dish or ingredient ("paneer", "quick dal"). One `search.list` call
+  (q + "recipe", Indian/Hindi-friendly, no Shorts), approved channels boosted to the top, then `videos.list`.
+Either way, Claude reads only the 3–5 videos about to be shown. A video already read (cache hit, < 30 days
+old) loads instantly with no new Claude cost.
+
 Milestones (each ends with a merge to `main`):
-- **M0 – Accounts & setup:** Google Cloud project + YouTube Data API key; Cloudflare account;
-  Claude API key; Apple Developer Program (DEFERRED; only needed for iCloud sync, which moves to when the owner enrolls);
-  Xcode multiplatform project skeleton + Worker project skeleton in this repo.
-- **M1 – Source registry:** curated list of about 20 Indian cooking YouTube channels (see seed list),
-  verified with `channels.list` (subscriber counts, uploads playlist ID); editable in-app.
-- **M2 – Ingestion (Worker cron, daily):** for each channel, `playlistItems.list` on the uploads playlist
-  → new video IDs → `videos.list` for title, description, thumbnail, duration, views, likes, date.
-  Skip Shorts without recipe text and non-recipe videos (vlogs, Q&A). Store in D1.
-- **M3 – Recipe extraction:** Claude parses title + description into a structured Recipe (title,
-  regional cuisine e.g. Punjabi/South Indian, veg/non-veg/egg/vegan, ingredients with quantity/unit/
-  normalized English name, steps, total time, servings, confidence). Hindi/Hinglish text is translated
-  to English. Videos with no usable recipe text are kept as "watch-only" with a link.
-- **M4 – Ranking & suggestions:** score = views relative to the channel's typical views + recency +
-  fit with preferences (veg/non-veg, regions, max cook time, disliked ingredients) − recently
-  suggested/cooked. "Tonight" returns 3 picks with a one-line reason each.
-- **M5 – App UI:** Tonight, Browse (filter by region/time/veg), Recipe detail (ingredients, steps,
-  open video in YouTube), Saved/Cooked, Sources, Preferences. iPhone and Mac layouts.
-- **M6 – Polish & acceptance:** optional daily "dinner idea" notification, offline cache, tests.
+- **M1 – Channel registry:** resolve the 16 approved channels by @handle with `channels.list?forHandle`
+  (1 unit each): channel ID, uploads playlist ID, subscriber count, language. Admin endpoint triggered once;
+  owner approves the resulting table (catch fan channels / wrong matches). Store in D1 `channels`, refreshed
+  within 30 days.
+- **M2 – Live fetching + cache:** migration 0002: add `expires_at` to cached YouTube tables, add
+  `quota_log` (count `search.list` calls per Pacific-time day; refuse new searches at 90/100 with a clear
+  message). Endpoints: `GET /v1/tonight` (uploads of approved channels), `GET /v1/search?q=`.
+  Shorts and non-recipe videos filtered out. Cron changes from "ingest" to "purge expired rows".
+- **M3 – Recipe extraction on demand:** Claude (Haiku-class) turns title + description into a structured
+  Recipe (English title, region, vegetarian/egg/vegan, ingredients with quantity/unit/normalized English
+  name, steps, total time, servings, confidence). Hindi/Hinglish translated. Meat/fish/gelatin → excluded.
+  No usable recipe text → watch-only with link. Results cached per video ID for 30 days.
+  Guardrail: daily cap on Claude calls + spend limit set in the Claude Console.
+- **M4 – Ranking:** score = views relative to the channel's typical views + recency + fit with preferences
+  (veg/egg, regions, max cook time, disliked ingredients) − recently shown/cooked. Each pick gets a one-line reason.
+- **M5 – App UI:** Tonight (3 picks), Search bar with results, Recipe detail (ingredients, steps, open video
+  in YouTube), Saved/Cooked, Sources, Preferences. iPhone + Mac layouts. Saved/Cooked/Preferences live on
+  the device (SwiftData); iCloud sync only after the owner joins the Apple Developer Program.
+- **M6 – Polish & acceptance:** loading/empty/error states (quota reached, no results, offline with last
+  results), optional daily dinner notification, tests.
 
 ### Seed channels (approved; verify IDs in M1)
 Your Food Lab, Hebbars Kitchen, Ranveer Brar, Kunal Kapur, Sanjeev Kapoor Khazana, Cook With Parul,
@@ -75,13 +91,15 @@ Kabita's Kitchen, Nisha Madhulika, Bharatzkitchen, Masala Kitchen, Spice Eats, G
 Archana's Kitchen, Swasthi's Recipes, Ministry of Curry, Manjula's Kitchen.
 
 ### Phase 1 acceptance criteria
-- Opening the app shows 3 Indian dinner suggestions from the curated YouTube channels, refreshed daily.
+- Opening the app shows 3 Indian vegetarian/egg dinner suggestions from the approved channels' recent uploads.
+- Searching a dish or ingredient returns relevant recipe videos within a few seconds, approved channels first.
 - Each suggestion shows a title, thumbnail, channel, cook time, ingredients and steps (or is clearly
   marked watch-only), and opens the original video.
 - Preferences (veg/non-veg, regions, max time, disliked ingredients) visibly change the suggestions.
 - Thumbs up/down, "Save" and "Cooked it" are remembered and affect future picks.
-- The same data appears on iPhone and Mac.
+- The app runs on iPhone and Mac (shared data across devices once iCloud is enabled).
 - No API keys in the app binary or in git.
+- No YouTube-derived data older than 30 days is kept; daily search calls stay under the quota with a clear message if reached.
 
 ## Data model sketch (shared across phases)
 Source(platform, handle/channelId, displayName, enabled) →
@@ -101,7 +119,8 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   and runs on the Mac. Xcode 27 uses the new `project.xcproj` project format (not project.pbxproj).
 - 2026-12-14: M0 DONE. Worker live at https://foooood-api.smitthakkar.workers.dev; /health ok, all tables
   present, YOUTUBE_API_KEY + ANTHROPIC_API_KEY set (secret names are case-sensitive: always UPPERCASE).
-  Merged to main. Next: M1 (resolve + verify the 16 seed channels).
+  Merged to main.
+- 2026-12-16: Plan changed to on-demand search + 30-day cache (see Phase 1 plan). Next: M1.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -118,6 +137,9 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   then re-add iCloud (CloudKit container iCloud.<bundle id>), Push and Background Modes → Remote notifications.
 - 2026-12-14: GitHub repo is public → secrets only via `wrangler secret put` / git-ignored `.dev.vars`.
 - 2026-12-14: Read-only API has no auth for now (public recipe data only); revisit before adding user data to the backend.
+- 2026-12-16: On-demand instead of daily ingestion. Tonight = approved channels' uploads (cheap quota);
+  Search = search.list (100/day). Claude reads only shown videos; results cached ≤ 30 days (YouTube policy).
+  Daily cron now only purges expired cache.
 
 ## Repo layout
 - `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (API + cron), `migrations/` (D1 schema),
@@ -126,4 +148,5 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   `Foooood.entitlements` still lists iCloud/push keys for later; not used while on the Personal Team.
 
 ## Open questions
-- None right now.
+- Extraction model: Claude Haiku-class (default, better with Hindi) vs Cloudflare Workers AI (free tier).
+  Owner leaning Claude; revisit after M3 by comparing a sample.
