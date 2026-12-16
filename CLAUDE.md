@@ -289,6 +289,11 @@ Progress:
   4929 then 360185; the cheaper prices came with 360185. Hypothesis: shop id = service (Delivery vs Pickup).
   Adapter now logs "location X, shop Y" and store_ref may be "<location>:<shop>" (e.g. 20764:360185) so a run
   under the other shop is refused. Owner to confirm which shop is Pickup on the site.
+- 2026-12-16: Owner confirmed: site in Pickup @ Bloomingdale shows $3.95 basmati; the SHELF in that store is $3.55.
+  OWNER ALWAYS SHOPS IN STORE, so shelf prices are what we want. Pickup prices run ~11% above shelf. Plan:
+  (1) look for an in-store price mode on aldi.us (the earlier $3.55 capture came under shop 360185, which may be it);
+  (2) if there is none, scale Aldi online prices by a store factor (3.55/3.95 = 0.90 to start) and calibrate it
+  from receipts in Phase 3. Keep raw online prices stored; apply the factor when comparing.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
