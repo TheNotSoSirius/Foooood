@@ -124,7 +124,11 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-16: M1 code written: migration 0002 (channels review columns, quota_log), src/youtube.ts,
   src/quota.ts, src/channels.ts, admin routes in src/index.ts (Bearer ADMIN_TOKEN). Seed list now has
   best-guess @handles; fallback = 1 channel search by name. Tested against SQLite + fake YouTube (24 checks pass).
-  Waiting on owner: set ADMIN_TOKEN secret, migrate remote, deploy, run resolve; then review the table.
+- 2026-12-16: M1 DONE. Migration 0002 applied remotely, ADMIN_TOKEN set, deployed. All 16 channels resolved
+  by handle (0 searches); Hebbars Kitchen first matched a 100-subscriber impostor at @hebbarskitchen, fixed by
+  override to UCPPIsrNlEkaFQBk-4uNkOaw (@hebbars.kitchen) and seed corrected. Owner approved all 16 (approved=1).
+  Lesson: always sanity-check subscriber counts; impostor channels can own the obvious handle.
+  Merged to main. Next: M2 (Tonight + Search endpoints, 30-day cache, purge cron).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
