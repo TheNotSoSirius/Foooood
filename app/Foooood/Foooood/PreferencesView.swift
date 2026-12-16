@@ -1,0 +1,106 @@
+//
+//  PreferencesView.swift
+//  Foooood
+//
+//  Weeknight cook time, ingredients to never show, and favorite regional styles.
+//  A sheet from Tonight on iPhone; also the Settings window (⌘,) on the Mac.
+//
+
+import SwiftUI
+
+struct PreferencesView: View {
+    @Environment(PreferencesStore.self) private var prefs
+    @Environment(\.dismiss) private var dismiss
+    @State private var newDislike = ""
+    @FocusState private var addingFocused: Bool
+    var showsDoneButton = true
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Weeknight cook time", selection: Binding(
+                        get: { prefs.maxMinutes },
+                        set: { prefs.setMaxMinutes($0) }
+                    )) {
+                        ForEach(PreferencesStore.timeChoices, id: \.self) { minutes in
+                            Text(minutes == 0 ? "Any length" : "Up to \(minutes) min").tag(minutes)
+                        }
+                    }
+                } footer: {
+                    Text("Longer dishes won't be chosen for Tonight's Top 3. They still appear in the list.")
+                }
+
+                Section {
+                    ForEach(prefs.dislikes, id: \.self) { word in
+                        HStack {
+                            Text(word.capitalized)
+                            Spacer()
+                            #if os(macOS)
+                            Button("Remove", systemImage: "minus.circle") { prefs.removeDislike(word) }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                            #endif
+                        }
+                    }
+                    .onDelete { prefs.removeDislikes(at: $0) }
+
+                    HStack {
+                        TextField("Add an ingredient, like mushroom", text: $newDislike)
+                            .focused($addingFocused)
+                            .submitLabel(.done)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .onSubmit(add)
+                        Button("Add", action: add)
+                            .disabled(newDislike.trimmingCharacters(in: .whitespaces).count < 2)
+                    }
+                } header: {
+                    Text("Never Show Me")
+                } footer: {
+                    Text("Recipes using these are hidden everywhere: Tonight, Top 3 and Search. Other names count too, so karela also hides bitter gourd, and onion hides pyaz.")
+                }
+
+                Section {
+                    ForEach(PreferencesStore.allRegions, id: \.self) { region in
+                        Toggle(region, isOn: Binding(
+                            get: { prefs.regions.contains(region) },
+                            set: { _ in prefs.toggleRegion(region) }
+                        ))
+                    }
+                } header: {
+                    Text("Regions I Like")
+                } footer: {
+                    Text("Dishes in these styles get a boost in Tonight's Top 3.")
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Preferences")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                if showsDoneButton {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 520)
+        #endif
+    }
+
+    private func add() {
+        if prefs.addDislike(newDislike) { newDislike = "" }
+        addingFocused = true
+    }
+}
+
+#Preview {
+    PreferencesView()
+        .environment(PreferencesStore(defaults: UserDefaults(suiteName: "preview")!))
+}

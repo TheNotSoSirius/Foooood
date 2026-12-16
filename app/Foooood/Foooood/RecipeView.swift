@@ -6,14 +6,20 @@
 //  If the recipe hasn't been read yet, the server reads it with Claude when this screen opens.
 //
 
+import SwiftData
 import SwiftUI
 
 struct RecipeView: View {
     let api: APIClient
+    /// Opened from Saved with a snapshot older than 25 days: refresh it from the server.
+    let refreshIfStale: Bool
     @State private var video: FeedVideo
     @State private var phase: Phase
     @State private var checkedIngredients: Set<Int> = []
+    @State private var kept: KeptRecipe?
+    @State private var justCooked = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.modelContext) private var context
 
     private enum Phase: Equatable {
         case ready
@@ -21,8 +27,9 @@ struct RecipeView: View {
         case failed(String)
     }
 
-    init(video: FeedVideo, api: APIClient) {
+    init(video: FeedVideo, api: APIClient, refreshIfStale: Bool = false) {
         self.api = api
+        self.refreshIfStale = refreshIfStale
         _video = State(initialValue: video)
         _phase = State(initialValue: video.recipe == nil ? .loading : .ready)
     }
@@ -52,6 +59,8 @@ struct RecipeView: View {
                 missingRecipeSection
             }
 
+            cookedSection
+
             Section {
                 Button {
                     openURL(video.url)
@@ -73,13 +82,66 @@ struct RecipeView: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                Button(isSaved ? "Saved" : "Save", systemImage: isSaved ? "bookmark.fill" : "bookmark") {
+                    toggleSaved()
+                }
+                .sensoryFeedback(.success, trigger: isSaved) { _, new in new }
+                .accessibilityHint(isSaved ? "Removes it from Saved" : "Keeps it in Saved")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 ShareLink(item: video.url) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
             }
         }
         .task {
-            if video.recipe == nil { await loadRecipe() }
+            kept = context.kept(video.id)
+            if video.recipe == nil || refreshIfStale { await loadRecipe() }
+        }
+    }
+
+    // MARK: Saved / cooked
+
+    private var isSaved: Bool { kept?.isSaved ?? false }
+
+    private func toggleSaved() {
+        let record = kept ?? context.keptOrNew(video)
+        record.update(from: video)
+        record.savedAt = record.isSaved ? nil : .now
+        if !record.isSaved && record.cookedDates.isEmpty {
+            context.delete(record)
+            kept = nil
+        } else {
+            kept = record
+        }
+    }
+
+    private func markCooked() {
+        let record = kept ?? context.keptOrNew(video)
+        record.update(from: video)
+        record.cookedDates.append(.now)
+        kept = record
+        justCooked.toggle()
+    }
+
+    private var cookedSection: some View {
+        Section {
+            Button(action: markCooked) {
+                Label("I Cooked This", systemImage: "frying.pan")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .sensoryFeedback(.success, trigger: justCooked)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        } footer: {
+            if let record = kept, let last = record.lastCooked {
+                let times = record.cookedDates.count
+                Text("Cooked \(times == 1 ? "once" : "\(times) times"), last \(last.formatted(.relative(presentation: .named))). It'll stay out of Tonight's Top 3 for two weeks.")
+            } else {
+                Text("Marks it as cooked so it isn't suggested again for a while.")
+            }
         }
     }
 
@@ -231,14 +293,18 @@ struct RecipeView: View {
             let fresh = try await api.recipe(videoID: video.id)
             // Keep the list's search group; take the recipe from the server.
             var updated = video
-            updated.recipe = fresh.recipe
-            updated.recipeStatus = fresh.recipeStatus
+            if fresh.recipe != nil || updated.recipe == nil {
+                updated.recipe = fresh.recipe
+                updated.recipeStatus = fresh.recipeStatus
+            }
             video = updated
+            kept?.update(from: updated)
             phase = .ready
         } catch let error where error.isCancellation {
             phase = .ready
         } catch {
-            phase = .failed(error.localizedDescription)
+            // A failed refresh of a saved recipe keeps showing the saved copy.
+            phase = video.recipe == nil ? .failed(error.localizedDescription) : .ready
         }
     }
 }
@@ -247,6 +313,7 @@ struct RecipeView: View {
     NavigationStack {
         RecipeView(video: FeedVideo.samples[0], api: APIClient())
     }
+    .modelContainer(for: KeptRecipe.self, inMemory: true)
 }
 
 #Preview("Watch only") {
@@ -259,6 +326,7 @@ struct RecipeView: View {
     return NavigationStack {
         RecipeView(video: video, api: APIClient())
     }
+    .modelContainer(for: KeptRecipe.self, inMemory: true)
 }
 
 #Preview("Largest text") {
@@ -266,4 +334,5 @@ struct RecipeView: View {
         RecipeView(video: FeedVideo.samples[0], api: APIClient())
     }
     .dynamicTypeSize(.accessibility5)
+    .modelContainer(for: KeptRecipe.self, inMemory: true)
 }

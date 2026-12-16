@@ -3,6 +3,7 @@
 //  Foooood
 //
 
+import SwiftData
 import SwiftUI
 
 struct ContentView: View {
@@ -13,6 +14,9 @@ struct ContentView: View {
         TabView {
             Tab("Tonight", systemImage: "fork.knife") {
                 TonightView(api: api)
+            }
+            Tab("Saved", systemImage: "bookmark") {
+                SavedView(api: api)
             }
             Tab(role: .search) {
                 SearchView(api: api)
@@ -28,4 +32,6 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+        .environment(PreferencesStore())
+        .modelContainer(for: KeptRecipe.self, inMemory: true)
 }

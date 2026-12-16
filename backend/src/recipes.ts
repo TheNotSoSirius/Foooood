@@ -9,7 +9,7 @@
 
 import { ClaudeError, DEFAULT_MODEL, Extraction, extractRecipe } from "./claude";
 import { addQuota, quotaToday } from "./quota";
-import { ApiVideo, DAY, isoAgo, isVegRow, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
+import { ApiVideo, DAY, ensureVideos, isoAgo, isVegRow, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 
 export const EXTRACT_PER_REQUEST = 20;  // keeps a request under Cloudflare's 50 outbound calls
 export const BACKLOG_PER_RUN = 25;
@@ -297,18 +297,28 @@ export async function extractBacklog(db: D1Database, cfg: ClaudeConfig): Promise
 
 /**
  * One video's recipe, for the app's recipe screen. Reads it now if needed (counts toward the daily cap).
- * Returns null when the video isn't something to show (not a recipe, meat, unknown or expired).
+ * A saved recipe whose video was purged after 30 days is fetched from YouTube again first (1 quota unit).
+ * Returns null when the video isn't something to show (not a recipe, meat, gone from YouTube).
  */
-export async function getRecipe(db: D1Database, cfg: ClaudeConfig, videoId: string) {
+export async function getRecipe(db: D1Database, cfg: ClaudeConfig, videoId: string, youtubeKey = "") {
   if (!/^[\w-]{3,32}$/.test(videoId)) return null;
-  const row = await db
-    .prepare(
-      `SELECT v.*, (c.approved = 1 AND c.enabled = 1) AS approved_channel
-         FROM videos v LEFT JOIN channels c ON c.id = v.channel_id
-        WHERE ${PLAYABLE_SQL} AND v.id = ?2`
-    )
-    .bind(new Date().toISOString(), videoId)
-    .first<VideoRow>();
+  const load = () =>
+    db
+      .prepare(
+        `SELECT v.*, (c.approved = 1 AND c.enabled = 1) AS approved_channel
+           FROM videos v LEFT JOIN channels c ON c.id = v.channel_id
+          WHERE ${PLAYABLE_SQL} AND v.id = ?2`
+      )
+      .bind(new Date().toISOString(), videoId)
+      .first<VideoRow>();
+  let row = await load();
+  if (!row && youtubeKey) {
+    const known = await db.prepare("SELECT 1 AS x FROM videos WHERE id = ?1").bind(videoId).first();
+    if (!known) {
+      await ensureVideos(db, youtubeKey, [videoId]);
+      row = await load();
+    }
+  }
   if (!row || !isVegRow(row)) return null;
   const { results } = await withRecipes(db, cfg, [{ row }], 1);
   return results[0] ?? null;

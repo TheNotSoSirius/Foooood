@@ -189,6 +189,19 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   was #2. Fixed: YFL's best dinner is pick #1 as a HARD rule (not a score bonus), test added. Day 1 Claude use
   hit ~130/150 because of the one-time course back-fill; new uploads may wait until tomorrow's quota.
   Merged to main. Next: M5 (Saved / Cooked it, Preferences: max time, disliked ingredients, regions).
+- 2026-12-16: M5 written + tested (7 backend suites incl. test/prefs.test.ts). Preferences are app-side
+  (Preferences.swift, UserDefaults) and sent as max_minutes / dislike / regions (src/prefs.ts): dislikes hide
+  recipes everywhere (title + Claude's ingredient list, spelling variants via src/match.ts `mentions`, "without/
+  no/bina X" ignored); max_minutes only limits Top 3; regions boost Top 3 and appear in the reason.
+  Saved/Cooked: SwiftData model KeptRecipe (own store named "Foooood"; template Item removed) with a JSON
+  snapshot; snapshots >25 days old refresh on open; /v1/recipes/<id> re-fetches purged videos from YouTube.
+  Cooked in the last 14 days → sent in avoid=. UI: Saved tab (Saved | Cooked), Save + "I Cooked This" on
+  RecipeView, Preferences sheet from Tonight (slider icon) and Settings window (⌘,) on Mac.
+- 2026-12-16: M5 DONE and live (dislike + max_minutes verified on the live API). Build fixes: Xcode needed a
+  restart to see new files; ContentView needed `import SwiftData`; don't use SwiftUI-only helpers
+  (remove(atOffsets:)) in Foundation-only model files. Live Top 3 picked "Amla Candy" while course tags were
+  still pending → title guesses extended (candy, papad, momos, appe, banana bread…). Merged to main.
+  Next: M6 (polish + Phase 1 sign-off: daily dinner notification, offline, acceptance check).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

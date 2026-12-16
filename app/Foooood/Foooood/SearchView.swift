@@ -11,6 +11,7 @@ import SwiftUI
 struct SearchView: View {
     let api: APIClient
     @Environment(FavoritesStore.self) private var favorites
+    @Environment(PreferencesStore.self) private var prefs
     @State private var query: String
     @State private var phase: LoadPhase<SearchResponse>
 
@@ -107,7 +108,8 @@ struct SearchView: View {
             phase = .loaded(try await api.search(
                 text,
                 topChannel: FavoritesStore.topChannelID,
-                favorites: favorites.sortedIDs
+                favorites: favorites.sortedIDs,
+                preferences: prefs.queryItems
             ))
         } catch let error where error.isCancellation {
             phase = .idle
@@ -128,11 +130,13 @@ struct SearchView: View {
         ]))
     )
     .environment(FavoritesStore())
+        .environment(PreferencesStore())
 }
 
 #Preview("Start") {
     SearchView(api: APIClient())
         .environment(FavoritesStore())
+        .environment(PreferencesStore())
 }
 
 #Preview("No results") {
@@ -142,6 +146,7 @@ struct SearchView: View {
         initialPhase: .loaded(SearchResponse(query: "zzzz", cached: false, results: []))
     )
     .environment(FavoritesStore())
+        .environment(PreferencesStore())
 }
 
 #Preview("Quota used up") {
@@ -151,4 +156,5 @@ struct SearchView: View {
         initialPhase: .failed("Foooood has used today's YouTube searches. Tonight's picks still work; searching resets at midnight Pacific time.")
     )
     .environment(FavoritesStore())
+        .environment(PreferencesStore())
 }
