@@ -253,6 +253,50 @@ Progress:
   backend). Token from Keychain (service foooood-admin, account foooood). launchd job Mon + Thu 5:00 am
   (scripts/install-launchd.sh). No adapters yet → stores report "skipped". Block detection ignores
   "protected by reCAPTCHA" footers; the word CAPTCHA only counts on short (challenge) pages.
+- 2026-12-16: P0/P1 deployed (migration 0006 live, /v1/stores shows 5 stores) and merged to main.
+  Added per-store persistent browser profiles (~/Library/Application Support/Foooood/profiles/<store>) that
+  remember the local branch, and `npm run capture -- <store>`: headed browser, owner picks store + searches,
+  tool saves rendered pages, screenshots and price JSON to collector/fixtures/<store>/ (git-ignored).
+  Next: owner runs capture for Aldi → Claude builds src/adapters/aldi.ts + fixture tests (P2).
+- 2026-12-16: P2 Aldi adapter written + tested (collector `npm test`: guard, run, aldi = 3 suites). aldi.us is an
+  Instacart-powered storefront: the adapter types the term into #search-bar-input, presses Enter, scrolls twice
+  (2–5 s pauses) and reads the page's own "graphql?operationName=Items" JSON (name, size, brandName,
+  price.viewSection.priceValueString / fullPriceString for sales, availability, canonical URL). Only names that
+  match every term word (with Indian synonyms: toor/tuvar/arhar, dal/daal/lentil…) are kept. "per lb" → "1 lb".
+  Owner's Aldi = the BLOOMINGDALE store (owner confirmed 2026-12-16; not Carol Stream), seen as location 20764
+  (shop 360185, postal 60108) in the capture; verify the number with a dry run before set-store. Aldi doesn't sell toor dal (correctly 0 results).
+  Error only if NO product data comes back at all (site change), not when nothing matches.
+  CAVEAT: aldi.us online prices run ~10–15% above shelf prices (Aldi/Instacart). Phase 3 should calibrate each
+  store's online-vs-shelf gap from the owner's receipts, and label collector prices as "online price".
+- 2026-12-16: First Aldi dry run said "skipped": the watch list was empty because the owner's pasted
+  $ADMIN_TOKEN didn't match (the Keychain copy is correct). Added `npm run watch [-- add|remove …]`, which uses
+  the Keychain token, and the collector now logs WHY a store is skipped. Avoid asking the owner to paste the
+  token; use Keychain-backed commands.
+- 2026-12-16: Live Aldi run found 0 basmati products. Cause: Aldi's main search results are nested INSIDE the
+  SearchResultsPlacements response (placements[].content.items[], __typename ItemsItem), not in "Items"
+  responses (the capture had them in Items by coincidence, so tests passed). Fix: read every /graphql response
+  and collect ItemsItem objects at any depth; await all pending response bodies before matching. Test added
+  that uses ONLY the saved search response (the live situation). Lesson: test against what a single live search
+  returns, not everything a capture happened to record.
+- 2026-12-16: First real Aldi run sent 32 prices, but priced location 570515 (Aldi's downtown-Chicago default),
+  not the owner's 20764 → prices ~11% high. Cause: Aldi keeps the chosen store in a SESSION cookie, which the
+  persistent profile drops on close. Fixes: capture saves all cookies (incl. session) every 3 s to
+  <profile>/foooood-cookies.json and the collector loads them before each run; `npm run set-store -- aldi 20764`
+  records the owner's store, and the Aldi adapter REFUSES to send prices from any other location (error, nothing
+  sent). The 32 wrong-location observations must be deleted from D1 (owner runs a wrangler d1 command).
+- 2026-12-16: After fixing the location (Bloomingdale = 20764, set via set-store, old rows deleted), prices were
+  STILL ~11% above the capture ($3.95 vs $3.55). In the capture the same location appeared under two shop ids,
+  4929 then 360185; the cheaper prices came with 360185. Hypothesis: shop id = service (Delivery vs Pickup).
+  Adapter now logs "location X, shop Y" and store_ref may be "<location>:<shop>" (e.g. 20764:360185) so a run
+  under the other shop is refused. Owner to confirm which shop is Pickup on the site.
+- 2026-12-16: Owner confirmed: site in Pickup @ Bloomingdale shows $3.95 basmati; the SHELF in that store is $3.55.
+  OWNER ALWAYS SHOPS IN STORE, so shelf prices are what we want. Pickup prices run ~11% above shelf. Plan:
+  (1) look for an in-store price mode on aldi.us (the earlier $3.55 capture came under shop 360185, which may be it);
+  (2) if there is none, scale Aldi online prices by a store factor (3.55/3.95 = 0.90 to start) and calibrate it
+  from receipts in Phase 3. Keep raw online prices stored; apply the factor when comparing.
+- 2026-12-16 RESOLVED: aldi.us has an IN-STORE mode that shows shelf prices. Collector now runs in-store at
+  Bloomingdale (store_ref 20764:<in-store shop id>, label "Aldi Bloomingdale (in store)"); live basmati $3.55 /
+  $4.29 / $1.29 match the shelf. No factor needed for Aldi. Prefer in-store modes for the other stores too.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

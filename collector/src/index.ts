@@ -4,10 +4,12 @@
 //   npm start -- --store aldi     only one store
 //   npm start -- --term "toor dal"  only one term (handy while building an adapter)
 
-import { chromium, type Browser } from "playwright";
+import { chromium } from "playwright";
 import { adapters } from "./adapters/index";
 import { getJobs, postResults } from "./api";
 import { BlockedError, checkPage, politePause } from "./guard";
+import { existsSync, readFileSync } from "node:fs";
+import { BROWSER_OPTIONS, cookieFile, profileDir } from "./stores";
 import type { StoreResult } from "./types";
 
 const args = process.argv.slice(2);
@@ -31,9 +33,8 @@ async function main() {
   const stores = jobs.stores.filter((s) => !ONLY_STORE || s.id === ONLY_STORE);
   const terms = ONLY_TERM ? [ONLY_TERM.toLowerCase()] : jobs.terms;
   log(`run ${jobs.run_id}: ${stores.length} store(s), ${terms.length} term(s)`);
-  if (!terms.length) log("the watch list is empty: add terms with POST /admin/watch (see README)");
+  if (!terms.length) log('the watch list is empty: add items with  npm run watch -- add "basmati rice" onion');
 
-  let browser: Browser | null = null;
   const results: StoreResult[] = [];
 
   for (const store of stores) {
@@ -45,17 +46,21 @@ async function main() {
     }
     if (!terms.length) {
       results.push({ run_id: jobs.run_id, store_id: store.id, status: "skipped", error: "no terms to price", items: [] });
+      log(`${store.name}: skipped (the watch list is empty: npm run watch -- add "basmati rice" onion)`);
       continue;
     }
 
-    browser ??= await chromium.launch({ headless: !HEADED });
-    // A normal desktop browser in the owner's own time zone. No disguises: we don't fake anything to slip past checks.
-    const context = await browser.newContext({
-      locale: "en-US",
-      timezoneId: "America/Chicago",
-      viewport: { width: 1280, height: 900 },
-    });
-    const page = await context.newPage();
+    // Each store has its own saved profile, which remembers the store branch picked during `npm run capture`.
+    const context = await chromium.launchPersistentContext(profileDir(store.id), { ...BROWSER_OPTIONS, headless: !HEADED });
+    // Session cookies (e.g. Aldi's chosen store) don't survive a browser restart; load the copy capture saved.
+    if (existsSync(cookieFile(store.id))) {
+      try {
+        await context.addCookies(JSON.parse(readFileSync(cookieFile(store.id), "utf8")));
+      } catch (e) {
+        log(`${store.name}: couldn't load saved cookies (${(e as Error).message})`);
+      }
+    }
+    const page = context.pages()[0] ?? (await context.newPage());
     const started = Date.now();
     try {
       const items = await adapter.collect({
@@ -82,7 +87,6 @@ async function main() {
       await context.close();
     }
   }
-  await browser?.close();
 
   for (const result of results) {
     if (DRY_RUN) {

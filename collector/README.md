@@ -20,6 +20,8 @@ npx playwright install chromium          # the browser it drives (~150 MB, one t
 security add-generic-password -s foooood-admin -a foooood -w
 
 npm test                                 # stop rules + a full run against a stand-in backend
+npm run capture -- aldi                  # pick your local Aldi + search 2 items (saves pages for building the adapter)
+npm run set-store -- aldi 20764 "Aldi Bloomingdale"   # your store's location id: other locations are refused
 npm run dry-run                          # real backend, sends nothing
 npm run install-schedule                 # Mondays + Thursdays, 5:00 am
 ```
@@ -32,21 +34,25 @@ npm run install-schedule                 # Mondays + Thursdays, 5:00 am
 - `npm run uninstall-schedule`: stop the schedule
 
 ## Watch list (what gets priced)
-Until the Phase 3 shopping list exists, terms are added by hand:
+Until the Phase 3 shopping list exists, items are added by hand (uses the Keychain token; nothing to paste):
 ```sh
-read -s ADMIN_TOKEN   # paste the token, Enter
-curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://foooood-api.smitthakkar.workers.dev/admin/watch \
-  -d '{"add":["basmati rice","toor dal","onion","paneer","ghee"]}'
+npm run watch                                  # show the list
+npm run watch -- add "basmati rice" onion ghee # add
+npm run watch -- remove onion                  # remove
 ```
 
 ## Stores
 | Store | Source | Adapter |
 |---|---|---|
-| Aldi | collector | P2 (first) |
+| Aldi | collector | done (P2): searches like a person, reads the Items data the page loads |
 | Patel Brothers | collector | P3 |
 | Jewel-Osco | collector | P3 |
 | Walmart | collector | P3 (strongest bot protection; may end up receipts-only) |
 | Costco | receipts only | none: Costco.com shows delivered prices, not warehouse prices |
+
+Each store has its own browser profile in `~/Library/Application Support/Foooood/profiles/<store>`; it remembers
+the local store picked during `npm run capture -- <store>`. Saved pages go to `collector/fixtures/<store>/`
+(git-ignored: retailers' pages don't belong in a public repo).
 
 Each adapter lives in `src/adapters/<store>.ts`, registered in `src/adapters/index.ts`, with tests against saved
 copies of the store's pages so site changes are caught.
