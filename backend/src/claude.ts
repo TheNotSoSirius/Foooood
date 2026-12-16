@@ -15,8 +15,13 @@ export interface ExtractedIngredient {
   category: string;
 }
 
+export const COURSES = ["main", "bread", "side", "snack", "breakfast", "dessert", "drink", "condiment"] as const;
+export type Course = (typeof COURSES)[number];
+
 export interface Extraction {
   is_recipe: boolean;
+  /** null when Claude didn't say: the ranking then guesses from the title. */
+  course: Course | null;
   contains_meat_or_fish: boolean;
   diet: "vegetarian" | "egg" | "vegan";
   has_recipe_text: boolean;
@@ -66,6 +71,11 @@ const TOOL = {
         enum: ["vegetarian", "egg", "vegan"],
         description: "egg if it uses eggs; vegan if no dairy, eggs or honey; otherwise vegetarian. Ignore if contains_meat_or_fish.",
       },
+      course: {
+        type: "string",
+        enum: [...COURSES],
+        description: "What kind of dish: main = a dinner centrepiece (curry, dal, sabzi, paneer dish, biryani/pulao/khichdi, rice or noodle bowl, pasta, one-pot meal); bread = roti/paratha/naan/puri; side = raita, salad, small accompaniment; snack = pakora, samosa, chaat, tikki, sandwich; breakfast = poha, upma, dosa/idli when presented as breakfast; dessert = sweets, halwa, ladoo, barfi, kheer, cakes, cookies; drink = tea, coffee, lassi, juice, mocktail, shots, kanji; condiment = chutney, pickle/achar, masala powder, sauce.",
+      },
       has_recipe_text: {
         type: "boolean",
         description: "True if the description itself lists ingredients and/or steps. False if the recipe is only in the video.",
@@ -100,7 +110,7 @@ const TOOL = {
       confidence: { type: "number", description: "0 to 1: how sure you are about is_recipe, contains_meat_or_fish and the ingredient list." },
     },
     required: [
-      "is_recipe", "contains_meat_or_fish", "diet", "has_recipe_text", "title_en", "summary", "cuisine",
+      "is_recipe", "course", "contains_meat_or_fish", "diet", "has_recipe_text", "title_en", "summary", "cuisine",
       "region", "total_minutes", "servings", "ingredients", "steps", "confidence",
     ],
   },
@@ -177,6 +187,7 @@ export function normalize(x: Partial<Extraction>): Extraction {
   const ingredients = Array.isArray(x.ingredients) ? x.ingredients : [];
   return {
     is_recipe: x.is_recipe === true,
+    course: (COURSES as readonly string[]).includes(x.course as string) ? (x.course as Course) : null,
     // Missing or malformed answer about meat counts as meat: the strict side.
     contains_meat_or_fish: x.contains_meat_or_fish !== false,
     diet: x.diet === "egg" || x.diet === "vegan" ? x.diet : "vegetarian",

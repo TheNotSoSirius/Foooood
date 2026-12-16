@@ -1,0 +1,127 @@
+// M4 tests: Tonight's Top 3 ranking.
+import Database from "better-sqlite3";
+import { readFileSync } from "node:fs";
+import worker from "../src/index";
+import { guessCourse, topPicks } from "../src/rank";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+let failures = 0;
+const ok = (cond: unknown, msg: string) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${msg}`);
+  if (!cond) failures++;
+};
+
+// ---- Course guesses for recipes read before courses existed
+ok(guessCourse("Shadiyo Wala Gajar ka Halwa") === "dessert", "halwa → dessert");
+ok(guessCourse("5 Refreshing Mocktails for Christmas") === "drink", "mocktails → drink");
+ok(guessCourse("Instant Mixed Vegetable Pickle") === "condiment", "pickle → condiment");
+ok(guessCourse("Green Peas Matar Kachori") === "snack", "kachori → snack");
+ok(guessCourse("Gobhi Paratha") === "bread", "paratha → bread");
+ok(guessCourse("Kashmiri Dum Aloo") === null, "curry → no guess (eligible)");
+ok(guessCourse("Sweet Corn Sabzi") === null, "'sweet' alone isn't dessert");
+
+// ---- D1 stand-in
+const raw = new Database(":memory:");
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql"]) {
+  raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
+}
+const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
+const stmt = (sql: string, params: unknown[] = []): any => ({
+  bind: (...p: unknown[]) => stmt(sql, p),
+  run: async () => ({ meta: { changes: raw.prepare(sql).run(...args(sql, params)).changes } }),
+  all: async () => ({ results: raw.prepare(sql).all(...args(sql, params)) }),
+  first: async () => raw.prepare(sql).get(...args(sql, params)) ?? null,
+  _run: () => {
+    const s = raw.prepare(sql);
+    return s.reader ? { results: s.all(...args(sql, params)), meta: {} } : { meta: { changes: s.run(...args(sql, params)).changes } };
+  },
+});
+const DB = { prepare: (sql: string) => stmt(sql), batch: async (x: any[]) => raw.transaction(() => x.map((s) => s._run()))() } as unknown as D1Database;
+
+const YFL = "UCe2JAC5FUfbxLCfAvBWmNJA", SK = "UCmoX4QULJ9MB00xW4coMiOw", RB = "UCEHCDn_BBnk3uTK1M64ptyw", KK = "UCChqsCRFePrP2X897iQkyAA";
+const NAMES: Record<string, string> = { [YFL]: "Your Food Lab", [SK]: "Sanjeev Kapoor Khazana", [RB]: "Chef Ranveer Brar", [KK]: "Kabita's Kitchen" };
+for (const id of [YFL, SK, RB, KK]) {
+  raw.prepare(
+    `INSERT INTO channels (id, name, language, approved, enabled, seed_name, uploads_playlist_id, uploads_checked_at, expires_at)
+     VALUES (?, ?, 'hi', 1, 1, ?, 'UUx', datetime('now'), datetime('now', '+30 days'))`
+  ).run(id, NAMES[id], NAMES[id]);
+}
+let n = 0;
+const add = (ch: string, title: string, o: { views: number; days: number; course?: string | null; minutes?: number | null; watchOnly?: boolean }) => {
+  const id = `v${++n}`;
+  raw.prepare(
+    `INSERT INTO videos (id, channel_id, channel_title, title, duration_seconds, view_count, published_at, expires_at, extraction_status)
+     VALUES (?, ?, ?, ?, 600, ?, ?, ?, 'done')`
+  ).run(id, ch, NAMES[ch], title, o.views, new Date(Date.now() - o.days * 86400000).toISOString(), new Date(Date.now() + 86400000).toISOString());
+  raw.prepare(
+    `INSERT INTO recipes (video_id, title, diet, course, total_minutes, watch_only, steps_json) VALUES (?, ?, 'vegetarian', ?, ?, ?, '[]')`
+  ).run(id, title, o.course === undefined ? "main" : o.course, o.minutes ?? 40, o.watchOnly ? 1 : 0);
+  return id;
+};
+// Baselines: each channel has ordinary videos at ~10k views per 10 days.
+for (const ch of [YFL, SK, RB, KK]) for (let i = 0; i < 4; i++) add(ch, `Ordinary ${NAMES[ch]} Sabzi ${i}`, { views: 10000, days: 10 + i });
+
+const yflDessert = add(YFL, "Strawberry Biscoff Tiramisu", { views: 900000, days: 1, course: "dessert" });
+const yflHalwaUntagged = add(YFL, "Gajar ka Halwa", { views: 900000, days: 1, course: null });
+const yflMain = add(YFL, "Kashmiri Dum Aloo", { views: 30000, days: 3, minutes: 45 });
+const yflMain2 = add(YFL, "Paneer Lababdar", { views: 40000, days: 2 });
+const kkViral = add(KK, "Dhaba Dal Tadka", { views: 400000, days: 2, minutes: 30 });   // ~40× usual pace
+const skMain = add(SK, "Rajma Masala", { views: 25000, days: 4, minutes: 50 });
+const rbWatchOnly = add(RB, "Amritsari Chole", { views: 60000, days: 2, watchOnly: true });
+
+const main = async () => {
+  let picks = await topPicks(DB, { top: YFL, favorites: [YFL, SK], avoid: [] });
+  const ids = picks.map((p) => p.video.id);
+  ok(picks.length === 3, "three picks");
+  ok(![yflDessert, yflHalwaUntagged].some((x) => ids.includes(x)), "desserts never picked, even viral or untagged");
+  ok(YFL === picks[0].video.channel.id, `Your Food Lab is pick #1 (${picks[0].video.recipe?.title})`);
+  ok(new Set(picks.map((p) => p.video.channel.id)).size === 3, "three different channels");
+  ok(ids.includes(kkViral), "a non-favorite's breakout video can still make the top 3");
+  const kk = picks.find((p) => p.video.id === kkViral)!;
+  ok(/^10×\+ Kabita's Kitchen's usual views/.test(kk.video.pick_reason), `breakout reason: "${kk.video.pick_reason}"`);
+  ok(/^From Your Food Lab/.test(picks[0].video.pick_reason) && !/Your Food Lab's/.test(picks[0].video.pick_reason),
+     `YFL reason names the channel once: "${picks[0].video.pick_reason}"`);
+  ok(picks.every((p) => p.video.recipe && p.video.recipe.title), "picks carry their recipe");
+
+  // Written recipe beats watch-only: KK's written breakout over RB's watch-only Chole (neither a favorite).
+  ok(ids.includes(skMain) && !ids.includes(rbWatchOnly), "written recipe preferred over watch-only");
+  // But a favorite's watch-only video still beats a non-favorite: favorites matter to the owner.
+  const withRb = (await topPicks(DB, { top: YFL, favorites: [YFL, SK, RB], avoid: [] })).map((p) => p.video.id);
+  ok(withRb.includes(rbWatchOnly), "favorites outrank non-favorites even when watch-only");
+
+  // Avoid earlier days' picks.
+  picks = await topPicks(DB, { top: YFL, favorites: [YFL, SK], avoid: ids });
+  const ids2 = picks.map((p) => p.video.id);
+  ok(!ids2.some((x) => ids.includes(x)), `yesterday's picks skipped (${ids2})`);
+  ok(picks[0].video.channel.id === YFL, "still Your Food Lab first (its other dinner)");
+
+  // Avoiding everything would leave fewer than three: fall back rather than show nothing.
+  const allIds = (raw.prepare("SELECT id FROM videos").all() as any[]).map((r) => r.id);
+  picks = await topPicks(DB, { top: YFL, favorites: [], avoid: allIds });
+  ok(picks.length === 3, "falls back when everything was avoided");
+
+  // Stable: same data → same picks.
+  const a = (await topPicks(DB, { top: YFL, favorites: [SK], avoid: [] })).map((p) => p.video.id).join();
+  const b = (await topPicks(DB, { top: YFL, favorites: [SK], avoid: [] })).map((p) => p.video.id).join();
+  ok(a === b, "deterministic for the same inputs");
+
+  // Through the API: picks returned and not repeated in the list.
+  // Channels were "just checked", so no YouTube calls happen; the key only has to be present.
+  const env = { DB, YOUTUBE_API_KEY: "unused", ANTHROPIC_API_KEY: "", ADMIN_TOKEN: "t" };
+  const r = await worker.fetch(new Request(`https://w.test/v1/tonight?limit=50&top=${YFL}&favorites=${SK}&avoid=${yflMain2}`), env as any);
+  const body = (await r.json()) as any;
+  const pickIds = body.picks.map((p: any) => p.id);
+  ok(body.picks.length === 3 && typeof body.picks[0].pick_reason === "string", "API returns 3 picks with reasons");
+  ok(!body.results.some((v: any) => pickIds.includes(v.id)), "picks aren't repeated in the list");
+  ok(!pickIds.includes(yflMain2), "avoid parameter honoured");
+  ok(body.results.some((v: any) => v.id === yflDessert), "desserts still appear in the full list, just not as picks");
+
+  // Empty database → no picks, no crash.
+  raw.exec("DELETE FROM recipes; UPDATE videos SET extraction_status = 'pending';");
+  picks = await topPicks(DB, { top: YFL, favorites: [], avoid: [] });
+  ok(picks.length === 0, "no verified recipes → no picks");
+
+  console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
+  process.exit(failures ? 1 : 0);
+};
+main();

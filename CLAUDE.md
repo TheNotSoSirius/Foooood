@@ -178,6 +178,13 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   image cropped inside, never sizes the layout; trims YouTube's 4:3 letterbox bars). Recipe header capped at
   640 pt wide. Mac window: min 420×480, default 900×760, .windowResizability(.contentMinSize).
   Rule: never put a scaledToFill image directly under .aspectRatio; fill an overlay of a fixed-ratio shape.
+- 2026-12-16: M4 written + tested (6 suites incl. test/rank.test.ts). Tonight's Top 3 (src/rank.ts): dinners only
+  (recipes.course = main; untagged → title guess, desserts/drinks/pickles/snacks/breads excluded), score =
+  views-per-hour vs channel median pace (capped) + recency + written recipe (> watch-only) + weeknight time +
+  Your Food Lab (+3, so it's #1 when it has a dinner) / favorites (+1.2); greedy picks with a big same-channel
+  penalty so picks 2–3 come from other channels. Reason line per pick. App sends avoid= previous days' picks
+  (PickHistory, local-day keys, 7 days); today's picks stay. Claude schema now returns `course`; migration 0005;
+  cron back-fills course for pre-M4 recipes once (course "unknown" if Claude omits it → no re-read loop).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -206,7 +213,7 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - `backend/`: Cloudflare Worker (TypeScript). `src/index.ts` (router, admin auth, cron), `src/youtube.ts`
   (YouTube client; never log URLs, they hold the key), `src/quota.ts` (per-PT-day quota counter),
   `src/channels.ts` (M1 resolve/review), `src/videos.ts` (30-day video cache, API shape), `src/feed.ts`
-  (Tonight + Search), `src/claude.ts` (Claude call + recipe schema), `src/recipes.ts` (read/store/attach recipes,
+  (Tonight + Search), `src/rank.ts` (Top 3 picks), `src/claude.ts` (Claude call + recipe schema), `src/recipes.ts` (read/store/attach recipes,
   backlog), `src/match.ts` (search match check), `src/diet.ts` (meat filter), `src/purge.ts` (daily cleanup), `test/` (`npm test`: SQLite + fake YouTube), `migrations/` (D1 schema),
   `seed/channels.json` (approved channels), `wrangler.jsonc`, `README.md` (setup commands).
 - `app/Foooood/`: Xcode multiplatform SwiftUI app "Foooood" (`Foooood.xcodeproj`, sources in `Foooood/`).

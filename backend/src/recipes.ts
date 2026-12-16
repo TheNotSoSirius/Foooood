@@ -27,6 +27,8 @@ export type RecipeStatus = "ready" | "watch_only" | "pending" | "unavailable";
 
 export interface ApiRecipe {
   title: string;
+  /** main | bread | side | snack | breakfast | dessert | drink | condiment; null until tagged. */
+  course: string | null;
   summary: string | null;
   cuisine: string;
   region: string | null;
@@ -59,10 +61,12 @@ export async function extractVideos(
   db: D1Database,
   cfg: ClaudeConfig,
   rows: VideoRow[],
-  max = EXTRACT_PER_REQUEST
+  max = EXTRACT_PER_REQUEST,
+  /** Re-read these even if already read (course back-fill). */
+  force = false
 ): Promise<ExtractOutcome> {
   const statuses = new Map<string, string>();
-  const todo = rows.filter(needsExtraction);
+  const todo = force ? rows : rows.filter(needsExtraction);
   if (!todo.length) return { read: 0, unavailable: false, statuses };
   if (!cfg.key) return { read: 0, unavailable: true, reason: "no_key", statuses };
 
@@ -138,17 +142,18 @@ export async function storeExtraction(db: D1Database, videoId: string, x: Extrac
     db
       .prepare(
         `INSERT INTO recipes (video_id, title, cuisine, region, diet, total_minutes, servings, steps_json,
-                              watch_only, confidence, summary, model, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                              watch_only, confidence, summary, model, created_at, course)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT(video_id) DO UPDATE SET
            title = excluded.title, cuisine = excluded.cuisine, region = excluded.region, diet = excluded.diet,
            total_minutes = excluded.total_minutes, servings = excluded.servings, steps_json = excluded.steps_json,
            watch_only = excluded.watch_only, confidence = excluded.confidence, summary = excluded.summary,
-           model = excluded.model, created_at = excluded.created_at`
+           model = excluded.model, created_at = excluded.created_at, course = excluded.course`
       )
       .bind(
         videoId, x.title_en || "Recipe", x.cuisine, x.region, x.diet, x.total_minutes, x.servings,
-        JSON.stringify(x.steps), watchOnly ? 1 : 0, x.confidence, x.summary || null, model, now
+        // "unknown" (not NULL) when Claude gave no course, so the back-fill never re-reads the same recipe twice.
+        JSON.stringify(x.steps), watchOnly ? 1 : 0, x.confidence, x.summary || null, model, now, x.course ?? "unknown"
       ),
     db.prepare(`DELETE FROM recipe_ingredients WHERE recipe_id = ${recipeId}`).bind(videoId),
     ...x.ingredients.map((ing, i) =>
@@ -175,7 +180,7 @@ export async function loadRecipes(db: D1Database, videoIds: string[]): Promise<M
       .prepare(`SELECT * FROM recipes WHERE video_id IN (${marks})`)
       .bind(...part)
       .all<{
-        id: number; video_id: string; title: string; summary: string | null; cuisine: string; region: string | null;
+        id: number; video_id: string; title: string; summary: string | null; cuisine: string; region: string | null; course: string | null;
         diet: ApiRecipe["diet"]; total_minutes: number | null; servings: number | null; steps_json: string | null; watch_only: number;
       }>();
     if (!recipes.results.length) continue;
@@ -192,6 +197,7 @@ export async function loadRecipes(db: D1Database, videoIds: string[]): Promise<M
     for (const r of recipes.results) {
       out.set(r.video_id, {
         title: r.title,
+        course: r.course,
         summary: r.summary,
         cuisine: r.cuisine,
         region: r.region,
@@ -252,8 +258,11 @@ export async function withRecipes(
   return { results, claude };
 }
 
-/** Cron: read recent unread videos from approved channels so app requests don't have to wait. */
-export async function extractBacklog(db: D1Database, cfg: ClaudeConfig): Promise<Omit<ExtractOutcome, "statuses">> {
+/**
+ * Cron: read recent unread videos from approved channels so app requests don't have to wait.
+ * With room left, re-read recipes saved before M4 that have no course yet (one-time back-fill).
+ */
+export async function extractBacklog(db: D1Database, cfg: ClaudeConfig): Promise<Omit<ExtractOutcome, "statuses"> & { retagged: number }> {
   const rows = await db
     .prepare(
       `SELECT v.* FROM videos v JOIN channels c ON c.id = v.channel_id
@@ -263,8 +272,27 @@ export async function extractBacklog(db: D1Database, cfg: ClaudeConfig): Promise
     )
     .bind(new Date().toISOString(), isoAgo(60 * DAY), BACKLOG_PER_RUN)
     .all<VideoRow>();
-  const { statuses: _s, ...rest } = await extractVideos(db, cfg, rows.results, BACKLOG_PER_RUN);
-  return rest;
+  const first = await extractVideos(db, cfg, rows.results, BACKLOG_PER_RUN);
+  let retagged = 0;
+  const room = BACKLOG_PER_RUN - first.read;
+  if (!first.unavailable && room > 0) {
+    const untagged = await db
+      .prepare(
+        `SELECT v.* FROM videos v JOIN recipes r ON r.video_id = v.id JOIN channels c ON c.id = v.channel_id
+          WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.extraction_status = 'done'
+            AND r.course IS NULL AND v.published_at > ?2
+          ORDER BY v.published_at DESC LIMIT ?3`
+      )
+      .bind(new Date().toISOString(), isoAgo(60 * DAY), room)
+      .all<VideoRow>();
+    if (untagged.results.length) {
+      const second = await extractVideos(db, cfg, untagged.results, room, true);
+      retagged = second.read;
+      if (second.unavailable) return { read: first.read + second.read, unavailable: true, reason: second.reason, retagged };
+    }
+  }
+  const { statuses: _s, ...rest } = first;
+  return { ...rest, read: first.read + retagged, retagged };
 }
 
 /**

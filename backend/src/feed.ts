@@ -7,6 +7,7 @@ import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 import { matchesQuery } from "./match";
 import { Candidate, ClaudeConfig, withRecipes } from "./recipes";
+import { parseAvoid, topPicks } from "./rank";
 
 const UPLOADS_PER_CHANNEL = 10;
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
@@ -46,7 +47,8 @@ export async function tonight(
   limitRaw: string | null,
   favoritesRaw: string | null = null,
   topChannelRaw: string | null = null,
-  claude: ClaudeConfig = { key: "" }
+  claude: ClaudeConfig = { key: "" },
+  avoidRaw: string | null = null
 ) {
   const limit = clampLimit(limitRaw, 20);
   const favorites = parseFavorites(favoritesRaw);
@@ -109,11 +111,17 @@ export async function tonight(
     .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, top, ...favorites)
     .all<VideoRow>();
   const candidates: Candidate[] = rows.results.filter(isVegRow).map((row) => ({ row }));
-  const { results, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit);
+  const { results: listed, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit);
+
+  // M4: Tonight's Top 3, chosen from all verified recipes; they aren't repeated in the list below.
+  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw) })).map((p) => p.video);
+  const pickIds = new Set(picks.map((p) => p.id));
+  const results = listed.filter((v) => !pickIds.has(v.id));
 
   return {
     channels_checked: stale.length,
     channels_total: channels.length,
+    picks,
     results,
     warnings: claudeOutcome.unavailable
       ? [...warnings, "Recipes are paused (Claude unavailable: check API credits). Showing videos only."]

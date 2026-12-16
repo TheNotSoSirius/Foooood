@@ -26,9 +26,11 @@ struct APIClient: Sendable {
 
     /// Recent videos from the approved channels.
     /// The top channel's videos come first, then the other favorites', then the rest.
-    func tonight(limit: Int = 30, topChannel: String? = nil, favorites: [String] = []) async throws -> TonightResponse {
+    /// `avoid`: videos shown as Top 3 picks on earlier days, so they aren't picked again this week.
+    func tonight(limit: Int = 30, topChannel: String? = nil, favorites: [String] = [], avoid: [String] = []) async throws -> TonightResponse {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
+        if !avoid.isEmpty { query.append(URLQueryItem(name: "avoid", value: avoid.joined(separator: ","))) }
         if !favorites.isEmpty {
             query.append(URLQueryItem(name: "favorites", value: favorites.joined(separator: ",")))
         }

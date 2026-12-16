@@ -2,8 +2,8 @@
 //  TonightView.swift
 //  Foooood
 //
-//  Recent videos from the approved channels, favorite channels always on top.
-//  Recipes (M3) and the top-3 picks (M4) come later.
+//  Tonight's Top 3 dinner picks, then recent recipes from the approved channels (favorites first).
+//  Picks shown on earlier days are sent as `avoid` so they aren't repeated for a week (PickHistory).
 //
 
 import SwiftUI
@@ -14,6 +14,9 @@ struct TonightView: View {
     @State private var phase: LoadPhase<[FeedVideo]>
     @State private var showingFavorites = false
     @State private var warnings: [String] = []
+    /// Tonight's Top 3 (server-ranked; not repeated in the list).
+    @State private var picks: [FeedVideo] = []
+    private let history = PickHistory()
 
     private var footerText: String {
         var lines = ["Swipe right on a video, or press and hold it, to add its channel to Favorites."]
@@ -77,7 +80,7 @@ struct TonightView: View {
                 Button("Try Again") { Task { await load() } }
                     .buttonStyle(.borderedProminent)
             }
-        case .loaded(let videos) where videos.isEmpty:
+        case .loaded(let videos) where videos.isEmpty && picks.isEmpty:
             ContentUnavailableView(
                 "No New Videos",
                 systemImage: "fork.knife",
@@ -90,6 +93,18 @@ struct TonightView: View {
             let favoriteVideos = videos.filter(isTop) + videos.filter { !isTop($0) && favorites.contains($0.channel.id) }
             let otherVideos = videos.filter { !isTop($0) && !favorites.contains($0.channel.id) }
             List {
+                if !picks.isEmpty {
+                    Section {
+                        ForEach(picks) { video in
+                            NavigationLink(value: video) {
+                                PickRow(video: video)
+                            }
+                            .favoriteChannelActions(for: video)
+                        }
+                    } header: {
+                        Label("Tonight's Top 3", systemImage: "sparkles")
+                    }
+                }
                 if !favoriteVideos.isEmpty {
                     Section {
                         rows(favoriteVideos)
@@ -101,7 +116,7 @@ struct TonightView: View {
                     Section {
                         rows(otherVideos)
                     } header: {
-                        Text(favoriteVideos.isEmpty ? "Your Channels" : "More From Your Channels")
+                        Text(favoriteVideos.isEmpty && picks.isEmpty ? "Your Channels" : "More From Your Channels")
                     } footer: {
                         Text(footerText)
                     }
@@ -130,8 +145,14 @@ struct TonightView: View {
         let favoriteIDs = favorites.sortedIDs
         if case .loaded = previous {} else { phase = .loading }
         do {
-            let response = try await api.tonight(topChannel: FavoritesStore.topChannelID, favorites: favoriteIDs)
+            let response = try await api.tonight(
+                topChannel: FavoritesStore.topChannelID,
+                favorites: favoriteIDs,
+                avoid: history.avoidList()
+            )
             warnings = response.warnings
+            picks = response.picks ?? []
+            history.record(picks.map(\.id))
             phase = .loaded(response.results)
             loadedFavorites = favoriteIDs
         } catch let error where error.isCancellation {
@@ -143,9 +164,43 @@ struct TonightView: View {
     }
 }
 
+/// A Top 3 pick: big picture, dish name, and why it was picked.
+struct PickRow: View {
+    let video: FeedVideo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ThumbnailView(url: video.thumbnailUrl, cornerRadius: 10)
+                .frame(maxWidth: 560, alignment: .leading)
+                .accessibilityHidden(true)
+            Text(video.displayTitle)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            if let reason = video.pickReason {
+                Label(reason, systemImage: "sparkles")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            if video.recipe?.watchOnly == true {
+                Label("Recipe in the video", systemImage: "play.circle")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 #Preview("Loaded") {
     TonightView(api: APIClient(), initialPhase: .loaded(FeedVideo.samples))
         .environment(FavoritesStore())
+}
+
+#Preview("Pick row") {
+    var video = FeedVideo.samples[0]
+    video.pickReason = "From Your Food Lab · 2.1× its usual views · 45 min"
+    return List { PickRow(video: video) }
 }
 
 #Preview("Empty") {

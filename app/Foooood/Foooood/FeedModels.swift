@@ -30,6 +30,8 @@ struct FeedVideo: Codable, Identifiable, Hashable, Sendable {
     var recipe: Recipe? = nil
     /// "ready", "watch_only", "pending" or "unavailable".
     var recipeStatus: String? = nil
+    /// Tonight's Top 3 only: why it was picked, e.g. "From Your Food Lab · 2.1× its usual views · 35 min".
+    var pickReason: String? = nil
 
     /// English dish name when the recipe has been read, otherwise the video's title.
     var displayTitle: String { recipe?.title ?? title }
@@ -56,6 +58,8 @@ struct Recipe: Codable, Hashable, Sendable {
     let watchOnly: Bool
     let ingredients: [Ingredient]
     let steps: [String]
+    /// main, bread, side, snack, breakfast, dessert, drink, condiment, unknown, or nil.
+    var course: String? = nil
 
     /// Only egg vs vegetarian: Claude's "vegan" guesses aren't reliable (ghee and curd are often unlisted).
     var dietLabel: String { diet == "egg" ? "Contains egg" : "Vegetarian" }
@@ -66,6 +70,8 @@ struct RecipeResponse: Decodable, Sendable {
 }
 
 struct TonightResponse: Decodable, Sendable {
+    /// Tonight's Top 3 (not repeated in `results`).
+    var picks: [FeedVideo]? = nil
     let results: [FeedVideo]
     let warnings: [String]
 }
