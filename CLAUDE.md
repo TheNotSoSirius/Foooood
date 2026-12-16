@@ -140,6 +140,8 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   FeedModels.swift, APIClient.swift, VideoRow.swift, TonightView.swift, SearchView.swift, ContentView.swift
   (TabView: Tonight + Search tab). Searches run on submit only (quota). Template Item/SwiftData kept for later.
   macOS needs App Sandbox → Outgoing Connections (Client) enabled by the owner in Xcode.
+- 2026-12-16: App runs on the Mac with real data (Outgoing Connections enabled). Owner saw a chicken recipe in
+  Tonight → added the diet filter (src/diet.ts, test/diet.test.ts: 44 real/tricky titles; `npm test` runs all).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -148,6 +150,10 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
 - 2026-12-14: First cuisine = Indian.
 - 2026-12-14: Backend = Cloudflare Workers + D1 + Cron (owner had no preference).
 - 2026-12-14: Diet = vegetarian + eggs. Exclude meat/fish/seafood recipes (and gelatin) at extraction time.
+- 2026-12-16: Diet is a HARD rule: the owner absolutely never wants chicken, meat, fish or seafood shown
+  (eggs are fine). Enforced in two layers: (1) src/diet.ts keyword filter (English, Hinglish, Devanagari;
+  veg phrases like "soya keema" allowed; link lines in descriptions ignored) marks videos non_veg on save AND
+  re-checks every row before serving; (2) M3: Claude checks the actual ingredient list. Err on hiding.
 - 2026-12-14: Hindi-language channels are in; recipes are translated to English.
 - 2026-12-14: Seed channel list approved as written (verify IDs in M1).
 - 2026-12-14: Minimum OS = iOS 26 / macOS 26 (current minus one).
