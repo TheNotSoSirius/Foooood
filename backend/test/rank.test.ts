@@ -19,6 +19,12 @@ ok(guessCourse("Green Peas Matar Kachori") === "snack", "kachori → snack");
 ok(guessCourse("Gobhi Paratha") === "bread", "paratha → bread");
 ok(guessCourse("Kashmiri Dum Aloo") === null, "curry → no guess (eligible)");
 ok(guessCourse("Sweet Corn Sabzi") === null, "'sweet' alone isn't dessert");
+// Real titles that slipped into the live Top 3 before courses were tagged:
+ok(guessCourse("Khatta Meetha Amla Candy (Amla Papad)") === "dessert", "amla candy → dessert");
+ok(guessCourse("Street-Style Spicy Korean Momos") === "snack", "momos → snack");
+ok(guessCourse("Instant Moong Dal Appe (Masala Paniyaram)") === "snack", "appe → snack");
+ok(guessCourse("Super Soft and Moist Banana Bread") === "dessert", "banana bread → dessert");
+ok(guessCourse("Veg Tehri (Tahari Rice)") === null && guessCourse("Corn Capsicum Masala") === null, "real dinners still eligible");
 
 // ---- D1 stand-in
 const raw = new Database(":memory:");

@@ -26,10 +26,10 @@ interface PoolRow extends VideoRow {
   region: string | null;
 }
 
-const DESSERT = /\b(halwa|ladoo|laddoo|laddu|barfi|burfi|kheer|payasam|gulab jamun|rasgulla|rasmalai|jalebi|cake|cookies?|brownies?|dessert|desserts|mousse|tiramisu|ice cream|kulfi|pudding|sheera|shrikhand|modak|peda|mithai|chikki|pancakes?)\b/i;
+const DESSERT = /\b(halwa|ladoo|laddoo|laddu|barfi|burfi|kheer|payasam|gulab jamun|rasgulla|rasmalai|jalebi|cake|cookies?|brownies?|dessert|desserts|mousse|tiramisu|ice cream|kulfi|pudding|sheera|shrikhand|modak|peda|mithai|chikki|pancakes?|candy|candies|toffee|fudge|murabba|jam|banana bread|muffins?|donuts?|doughnuts?)\b/i;
 const DRINK = /\b(mocktails?|shots?|chai|tea|coffee|lassi|juice|smoothie|kanji|sharbat|shake|drink|drinks|kadha)\b/i;
 const CONDIMENT = /\b(chutney|achar|achaar|pickle|masala powder|sauce|dip)\b/i;
-const SNACK = /\b(pakora|pakoda|bhajiya|samosa|chaat|tikki|cutlet|vada|kachori|sandwich|nuggets?|fries|namkeen|mathri|snack)\b/i;
+const SNACK = /\b(pakora|pakoda|bhajiya|samosa|chaat|tikki|cutlet|vada|kachori|sandwich|nuggets?|fries|namkeen|mathri|snack|papad|momos?|appe|paniyaram|dhokla|khandvi|spring rolls?)\b/i;
 const BREAD = /\b(paratha|parantha|roti|naan|kulcha|puri|poori|bhatura|thepla|chapati)\b/i;
 const BREAKFAST = /\b(poha|upma|idli|breakfast|cheela|chilla)\b/i;
 
