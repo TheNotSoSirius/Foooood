@@ -7,6 +7,7 @@ import SwiftUI
 
 struct ContentView: View {
     private let api = APIClient()
+    @State private var favorites = FavoritesStore()
 
     var body: some View {
         TabView {
@@ -17,6 +18,7 @@ struct ContentView: View {
                 SearchView(api: api)
             }
         }
+        .environment(favorites)
     }
 }
 

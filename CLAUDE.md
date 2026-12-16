@@ -142,6 +142,11 @@ Later phases add Store/Price (Shopping) and PantryItem(ingredient, qty, expiresO
   macOS needs App Sandbox → Outgoing Connections (Client) enabled by the owner in Xcode.
 - 2026-12-16: App runs on the Mac with real data (Outgoing Connections enabled). Owner saw a chicken recipe in
   Tonight → added the diet filter (src/diet.ts, test/diet.test.ts: 44 real/tricky titles; `npm test` runs all).
+- 2026-12-16: Favorite channels. Owner's favorites: Your Food Lab, Sanjeev Kapoor Khazana, Ranveer Brar; their
+  videos must ALWAYS be at the top of Tonight. App keeps the list (Favorites.swift, UserDefaults, per device until
+  iCloud) and sends it as /v1/tonight?favorites=UC…; server orders favorites first, app also groups them into a
+  "Favorites" section so changes show instantly. Toggle: swipe right / long-press / right-click a video, or the
+  ★ toolbar button (FavoritesSheet). Search keeps relevance order but shows ★ on favorite channels.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

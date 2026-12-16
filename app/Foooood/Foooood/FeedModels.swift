@@ -37,6 +37,18 @@ struct SearchResponse: Decodable, Sendable {
     let results: [FeedVideo]
 }
 
+struct ChannelInfo: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let subscriberCount: Int?
+    let approved: Int
+    let enabled: Int
+}
+
+struct ChannelsResponse: Decodable, Sendable {
+    let channels: [ChannelInfo]
+}
+
 /// Loading state shared by the feed screens.
 enum LoadPhase<Value> {
     case idle

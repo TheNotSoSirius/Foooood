@@ -11,6 +11,7 @@ import SwiftUI
 struct VideoRow: View {
     let video: FeedVideo
     @Environment(\.openURL) private var openURL
+    @Environment(FavoritesStore.self) private var favorites
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var thumbWidth: CGFloat = 128
 
@@ -76,7 +77,11 @@ struct VideoRow: View {
 
             HStack(spacing: 4) {
                 Text(video.channel.title ?? "YouTube")
-                if video.channel.approved {
+                if favorites.contains(video.channel.id) {
+                    Image(systemName: "star.fill")
+                        .foregroundStyle(.yellow)
+                        .accessibilityLabel("Favorite channel")
+                } else if video.channel.approved {
                     Image(systemName: "checkmark.seal.fill")
                         .foregroundStyle(.tint)
                         .accessibilityLabel("One of your channels")
@@ -105,11 +110,37 @@ struct VideoRow: View {
     }
 }
 
+/// Swipe (iPhone) and right-click / long-press actions to favorite a video's channel.
+struct FavoriteChannelActions: ViewModifier {
+    let video: FeedVideo
+    @Environment(FavoritesStore.self) private var favorites
+
+    func body(content: Content) -> some View {
+        let isFavorite = favorites.contains(video.channel.id)
+        let name = video.channel.title ?? "this channel"
+        let title = isFavorite ? "Remove \(name) from Favorites" : "Add \(name) to Favorites"
+        let button = Button(title, systemImage: isFavorite ? "star.slash" : "star") {
+            withAnimation { favorites.toggle(video.channel.id) }
+        }
+        return content
+            .swipeActions(edge: .leading) { button.tint(.yellow) }
+            .contextMenu { button }
+    }
+}
+
+extension View {
+    func favoriteChannelActions(for video: FeedVideo) -> some View {
+        modifier(FavoriteChannelActions(video: video))
+    }
+}
+
 #Preview("Rows") {
     List(FeedVideo.samples) { VideoRow(video: $0) }
+        .environment(FavoritesStore())
 }
 
 #Preview("Rows · largest text") {
     List(FeedVideo.samples) { VideoRow(video: $0) }
         .dynamicTypeSize(.accessibility5)
+        .environment(FavoritesStore())
 }

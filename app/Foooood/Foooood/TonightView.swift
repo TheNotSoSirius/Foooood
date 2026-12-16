@@ -2,14 +2,17 @@
 //  TonightView.swift
 //  Foooood
 //
-//  Recent videos from the approved channels. Recipes (M3) and the top-3 picks (M4) come later.
+//  Recent videos from the approved channels, favorite channels always on top.
+//  Recipes (M3) and the top-3 picks (M4) come later.
 //
 
 import SwiftUI
 
 struct TonightView: View {
     let api: APIClient
+    @Environment(FavoritesStore.self) private var favorites
     @State private var phase: LoadPhase<[FeedVideo]>
+    @State private var showingFavorites = false
 
     init(api: APIClient, initialPhase: LoadPhase<[FeedVideo]> = .idle) {
         self.api = api
@@ -22,16 +25,30 @@ struct TonightView: View {
                 .navigationTitle("Tonight")
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
+                        Button("Favorites", systemImage: "star") { showingFavorites = true }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
                         Button("Refresh", systemImage: "arrow.clockwise") {
                             Task { await load() }
                         }
                         .disabled(isLoading)
                     }
                 }
+                .sheet(isPresented: $showingFavorites) {
+                    FavoritesSheet(api: api)
+                }
         }
-        .task {
-            if case .idle = phase { await load() }
+        // Runs on first appearance and again whenever the favorites change,
+        // so a newly starred channel's videos are fetched to the top.
+        .task(id: favorites.sortedIDs) {
+            if case .loaded = phase, !favoritesChangedSinceLoad { return }
+            await load()
         }
+    }
+
+    @State private var loadedFavorites: [String]?
+    private var favoritesChangedSinceLoad: Bool {
+        loadedFavorites != nil && loadedFavorites != favorites.sortedIDs
     }
 
     @ViewBuilder
@@ -56,14 +73,35 @@ struct TonightView: View {
                 description: Text("Your channels haven't posted a recipe video in the last 60 days.")
             )
         case .loaded(let videos):
+            // Grouped here as well as on the server, so starring a channel moves it up instantly.
+            let favoriteVideos = videos.filter { favorites.contains($0.channel.id) }
+            let otherVideos = videos.filter { !favorites.contains($0.channel.id) }
             List {
-                Section {
-                    ForEach(videos) { VideoRow(video: $0) }
-                } footer: {
-                    Text("Latest from your \(Set(videos.map(\.channel.id)).count) channels. Recipes and tonight's top 3 picks are coming next.")
+                if !favoriteVideos.isEmpty {
+                    Section {
+                        rows(favoriteVideos)
+                    } header: {
+                        Label("Favorites", systemImage: "star.fill")
+                    }
+                }
+                if !otherVideos.isEmpty {
+                    Section {
+                        rows(otherVideos)
+                    } header: {
+                        Text(favoriteVideos.isEmpty ? "Your Channels" : "More From Your Channels")
+                    } footer: {
+                        Text("Swipe right on a video, or press and hold it, to add its channel to Favorites. Recipes and tonight's top 3 picks are coming next.")
+                    }
                 }
             }
             .refreshable { await load() }
+            .animation(.default, value: favorites.sortedIDs)
+        }
+    }
+
+    private func rows(_ videos: [FeedVideo]) -> some View {
+        ForEach(videos) { video in
+            VideoRow(video: video).favoriteChannelActions(for: video)
         }
     }
 
@@ -73,9 +111,11 @@ struct TonightView: View {
 
     private func load() async {
         let previous = phase
+        let favoriteIDs = favorites.sortedIDs
         if case .loaded = previous {} else { phase = .loading }
         do {
-            phase = .loaded(try await api.tonight().results)
+            phase = .loaded(try await api.tonight(favorites: favoriteIDs).results)
+            loadedFavorites = favoriteIDs
         } catch let error where error.isCancellation {
             phase = previous
         } catch {
@@ -87,16 +127,15 @@ struct TonightView: View {
 
 #Preview("Loaded") {
     TonightView(api: APIClient(), initialPhase: .loaded(FeedVideo.samples))
+        .environment(FavoritesStore())
 }
 
 #Preview("Empty") {
     TonightView(api: APIClient(), initialPhase: .loaded([]))
+        .environment(FavoritesStore())
 }
 
 #Preview("Error") {
     TonightView(api: APIClient(), initialPhase: .failed("The Internet connection appears to be offline."))
-}
-
-#Preview("Loading") {
-    TonightView(api: APIClient(), initialPhase: .loading)
+        .environment(FavoritesStore())
 }

@@ -31,8 +31,16 @@ interface ChannelRef {
   stale: number;
 }
 
-export async function tonight(db: D1Database, key: string, limitRaw: string | null) {
+/** Parse ?favorites=UC…,UC… (the app keeps the list; the server only uses it for ordering). */
+export function parseFavorites(raw: string | null): string[] {
+  if (!raw) return [];
+  const ids = raw.split(",").map((s) => s.trim()).filter((s) => /^UC[\w-]{22}$/.test(s));
+  return [...new Set(ids)].slice(0, 50);
+}
+
+export async function tonight(db: D1Database, key: string, limitRaw: string | null, favoritesRaw: string | null = null) {
   const limit = clampLimit(limitRaw, 20);
+  const favorites = parseFavorites(favoritesRaw);
   const channels = (
     await db
       .prepare(
@@ -75,15 +83,18 @@ export async function tonight(db: D1Database, key: string, limitRaw: string | nu
     }
   }
 
+  // Favorite channels' videos always come first, then everything else; newest first within each group.
+  const favMarks = favorites.map((_, i) => `?${i + 4}`).join(",");
+  const favFirst = favorites.length ? `(v.channel_id IN (${favMarks})) DESC, ` : "";
   const rows = await db
     .prepare(
       `SELECT v.*, 1 AS approved_channel
          FROM videos v JOIN channels c ON c.id = v.channel_id
         WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.published_at > ?2
-        ORDER BY v.published_at DESC
+        ORDER BY ${favFirst}v.published_at DESC
         LIMIT ?3`
     )
-    .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3)
+    .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, ...favorites)
     .all<VideoRow>();
   const veg = rows.results.filter(isVegRow).slice(0, limit);
 

@@ -57,7 +57,9 @@ struct SearchView: View {
         case .loaded(let response):
             List {
                 Section {
-                    ForEach(response.results) { VideoRow(video: $0) }
+                    ForEach(response.results) { video in
+                        VideoRow(video: video).favoriteChannelActions(for: video)
+                    }
                 } footer: {
                     let mine = response.results.filter(\.channel.approved).count
                     Text(mine == 0
@@ -88,10 +90,12 @@ struct SearchView: View {
         query: "paneer",
         initialPhase: .loaded(SearchResponse(query: "paneer", cached: true, results: FeedVideo.samples))
     )
+    .environment(FavoritesStore())
 }
 
 #Preview("Start") {
     SearchView(api: APIClient())
+        .environment(FavoritesStore())
 }
 
 #Preview("No results") {
@@ -100,6 +104,7 @@ struct SearchView: View {
         query: "zzzz",
         initialPhase: .loaded(SearchResponse(query: "zzzz", cached: false, results: []))
     )
+    .environment(FavoritesStore())
 }
 
 #Preview("Quota used up") {
@@ -108,4 +113,5 @@ struct SearchView: View {
         query: "dal",
         initialPhase: .failed("Foooood has used today's YouTube searches. Tonight's picks still work; searching resets at midnight Pacific time.")
     )
+    .environment(FavoritesStore())
 }

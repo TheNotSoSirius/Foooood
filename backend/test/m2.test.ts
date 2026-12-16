@@ -144,6 +144,16 @@ const main = async () => {
 
   r = await get("/v1/tonight?limit=1");
   ok(r.body.results.length === 1, "limit clamps results");
+  // Favorites: b1 (UCb, older) moves above a1 (UCa, newer) when UCb is a favorite.
+  const FAV_B = "UCb" + "x".repeat(21);
+  raw.prepare("UPDATE channels SET id = ? WHERE id = 'UCb'").run(FAV_B);
+  raw.prepare("UPDATE videos SET channel_id = ? WHERE channel_id = 'UCb'").run(FAV_B);
+  r = await get(`/v1/tonight?favorites=${FAV_B},bogus,${FAV_B}`);
+  ok(JSON.stringify(r.body.results.map((v: any) => v.id)) === JSON.stringify(["b1", "a1"]), "favorite channel's videos first, even when older");
+  r = await get("/v1/tonight");
+  ok(r.body.results[0].id === "a1", "without favorites: newest first");
+  raw.prepare("UPDATE videos SET channel_id = 'UCb' WHERE channel_id = ?").run(FAV_B);
+  raw.prepare("UPDATE channels SET id = 'UCb' WHERE id = ?").run(FAV_B);
 
   // stats older than 24h get refreshed
   raw.prepare("UPDATE videos SET fetched_at = ? WHERE id = 'a1'").run(daysAgo(2));

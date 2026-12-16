@@ -1,5 +1,5 @@
 // Foooood API.
-// Public (read-only): /health, /v1/channels, /v1/tonight, /v1/search?q=, /v1/suggestions (M4)
+// Public (read-only): /health, /v1/channels, /v1/tonight?favorites=UC…, /v1/search?q=, /v1/suggestions (M4)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, POST /admin/channels/review, POST /admin/purge
 // Cron: daily purge of expired YouTube data + channel refresh (30-day policy)
 
@@ -87,7 +87,9 @@ export default {
       switch (url.pathname) {
         case "/v1/tonight":
           if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
-          return json(await tonight(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("limit")));
+          return json(
+            await tonight(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("limit"), url.searchParams.get("favorites"))
+          );
         case "/v1/search":
           if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
           return json(

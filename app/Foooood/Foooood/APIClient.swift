@@ -25,8 +25,19 @@ struct APIClient: Sendable {
     var session: URLSession = .shared
 
     /// Recent videos from the approved channels.
-    func tonight(limit: Int = 30) async throws -> TonightResponse {
-        try await get("v1/tonight", [URLQueryItem(name: "limit", value: String(limit))])
+    /// Favorite channels' videos come first.
+    func tonight(limit: Int = 30, favorites: [String] = []) async throws -> TonightResponse {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if !favorites.isEmpty {
+            query.append(URLQueryItem(name: "favorites", value: favorites.joined(separator: ",")))
+        }
+        return try await get("v1/tonight", query)
+    }
+
+    /// The owner's channels (approved list).
+    func channels() async throws -> [ChannelInfo] {
+        let response: ChannelsResponse = try await get("v1/channels", [])
+        return response.channels.filter { $0.approved == 1 && $0.enabled == 1 }
     }
 
     /// YouTube search for a dish or ingredient. Each new query uses one of the day's searches.
