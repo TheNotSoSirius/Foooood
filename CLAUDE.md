@@ -302,6 +302,21 @@ Progress:
   admin endpoint -> Claude (vision, forced tool call) extracts name/size/sale price/deal dates -> stored as
   deals that expire at the deal end date. Unclear prices are skipped; empty flyer = error. Regular Patel
   prices come from receipts (Phase 3). Waiting on a capture of the deals page to tune the prompt.
+- 2026-12-16 P3 Patel BUILT (needs migration 0007 + deploy + live check):
+  * Page: https://www.patelbros.com/store-promotions. Each region is a `store-promo-list-item` listing its stores
+    (`promo-location-name`) + images. Chicagoland = Devon, Niles, Naperville, Schaumburg; 2 images: the sale flyer
+    (1400x4922 AVIF, produce + grocery, dates printed e.g. 12/10-12/15/26, Wed-Mon) and a WhatsApp ad (no prices).
+  * store_ref for patel = "Schaumburg" (store name match). Collector opens each image in a blank tab, screenshots
+    overlapping 1600 px pieces (700 px overlap > one card), POSTs each to /admin/collect/flyer/read (Claude vision,
+    forced tool save_flyer_items, counts against CLAUDE_DAILY_CAP), merges/dedupes, sends deals + flyers with results.
+  * Backend: tables flyers (every image read, ads too -> skipped next run via jobs.known_flyers) and deals
+    (price for `quantity` of `per` lb|kg|each|bunch|pack, was_price, unit_price, valid_to). /v1/prices?term= includes
+    running deals (match.ts spellings: coriander->cilantro, baingan->eggplant); GET /v1/deals?store=patel.
+    'ok' with flyers read but 0 deals -> error. Deals/flyers purged after 180 days.
+  * Reference flyer read by hand (expected output): Cilantro 3/$1; red onion 59c/lb; long eggplant $1/4 lb; green onion
+    39c ea; jumbo avocado 79c ea; opo 99c/lb; turiya, jalapeno $1.29/lb; cauliflower $1.79/lb; flat valor $1.99/lb;
+    parval $2.99/lb; Swad khakhra 200 g 2/$3; Swad khichiya 500 g $2.49 (was 3.49); Swad Sona Masoori 20 lb $15.99
+    (was 17.99); Amul paneer 200 g $3.49 (was 3.99); Amul butter 500 g $5.99 (was 6.99); Amul paneer 1 kg $10.99 (was 12.99).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

@@ -21,7 +21,8 @@ security add-generic-password -s foooood-admin -a foooood -w
 
 npm test                                 # stop rules + a full run against a stand-in backend
 npm run capture -- aldi                  # pick your local Aldi + search 2 items (saves pages for building the adapter)
-npm run set-store -- aldi 20764 "Aldi Bloomingdale"   # your store's location id: other locations are refused
+npm run set-store -- aldi 20764:<shop> "Aldi Bloomingdale (in store)"   # location:shop from the dry run; others are refused
+npm run set-store -- patel Schaumburg "Patel Brothers Schaumburg"      # your store's name as on the promotions page
 npm run dry-run                          # real backend, sends nothing
 npm run install-schedule                 # Mondays + Thursdays, 5:00 am
 ```
@@ -30,6 +31,7 @@ npm run install-schedule                 # Mondays + Thursdays, 5:00 am
 - `npm start`: collect now and send prices
 - `npm run dry-run`: collect and print only
 - `npm start -- --store aldi --term "toor dal" --headed`: one store, one item, with the browser visible (for building adapters)
+- `npm run dry-run -- --store patel --reread`: read this week's Patel flyer again and print the deals (costs a few Claude reads)
 - Log: `~/Library/Logs/Foooood/collector.log`
 - `npm run uninstall-schedule`: stop the schedule
 
@@ -44,8 +46,8 @@ npm run watch -- remove onion                  # remove
 ## Stores
 | Store | Source | Adapter |
 |---|---|---|
-| Aldi | collector | done (P2): searches like a person, reads the Items data the page loads |
-| Patel Brothers | collector | P3 |
+| Aldi | collector | done (P2): in-store (shelf) prices at Bloomingdale; searches like a person, reads the Items data the page loads |
+| Patel Brothers | collector (flyer) | done (P3): no catalog online, so the region's weekly flyer images are cut into pieces and read by Claude in the Worker; deals expire with the sale |
 | Jewel-Osco | collector | P3 |
 | Walmart | collector | P3 (strongest bot protection; may end up receipts-only) |
 | Costco | receipts only | none: Costco.com shows delivered prices, not warehouse prices |

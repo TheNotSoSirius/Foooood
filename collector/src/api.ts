@@ -1,7 +1,7 @@
 // Talks to the Foooood Worker's collector endpoints.
 
 import { API_BASE, adminToken } from "./config";
-import type { Jobs, StoreResult } from "./types";
+import type { FlyerPiece, Jobs, StoreResult } from "./types";
 
 async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -25,4 +25,8 @@ export const updateStore = (change: { id: string; store_ref?: string; location_l
   call<Record<string, unknown>>("POST", "/admin/stores", change);
 
 export const postResults = (result: StoreResult) =>
-  call<{ store_id: string; status: string; accepted: number; rejected: string[] }>("POST", "/admin/collect/results", result);
+  call<{ store_id: string; status: string; accepted: number; deals?: number; rejected: string[] }>("POST", "/admin/collect/results", result);
+
+/** Claude (in the Worker) reads one piece of a flyer image. Stores nothing. */
+export const readFlyer = (storeId: string, piece: { media_type: string; data: string }) =>
+  call<FlyerPiece>("POST", "/admin/collect/flyer/read", { store_id: storeId, ...piece });

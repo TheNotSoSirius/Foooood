@@ -1,0 +1,171 @@
+// Phase 2 / P3 tests: flyer pieces read by Claude (fake), deals stored with end dates, deals in /v1/prices.
+import Database from "better-sqlite3";
+import { readFileSync } from "node:fs";
+import worker from "../src/index";
+import { chicagoDay, dealUnitPrice, normalizeItem, normalizePiece } from "../src/flyer";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+let failures = 0;
+const ok = (cond: unknown, msg: string) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${msg}`);
+  if (!cond) failures++;
+};
+
+// ---- Cleaning Claude's answer
+ok(normalizeItem({ name: " Cilantro ", price: 1, quantity: 3, per: "bunch", category: "produce" })?.quantity === 3, "3/$1 keeps quantity 3");
+ok(normalizeItem({ name: "x", price: "1.29" }) === null && normalizeItem({ price: 2 }) === null, "no number price / no name → dropped");
+ok(normalizeItem({ name: "Amul Paneer", size_text: "200 g", price: 3.49, was_price: 3.99 })?.per === "pack", "packaged item without per → pack");
+ok(normalizeItem({ name: "Onion", price: 0.59, was_price: 0.5 })?.was_price === null, "was price below sale price ignored");
+ok(normalizeItem({ name: "Onion", price: 0.59, quantity: 0 })?.quantity === 1, "bad quantity → 1");
+const piece = normalizePiece({ is_price_flyer: false, valid_from: "2026-12-10", valid_to: "12/15/26", items: [{ name: "Opo", price: 0.99, per: "lb" }] });
+ok(piece.is_price_flyer && piece.valid_from === "2026-12-10" && piece.valid_to === null, "items mean it's a price flyer; non-ISO date dropped");
+
+// ---- Unit prices for deals
+const u = (d: any) => dealUnitPrice({ quantity: 1, size_text: null, name: "x", ...d });
+ok(u({ price: 1, quantity: 4, per: "lb" }).unit_price === 0.55 && u({ price: 1, quantity: 4, per: "lb" }).unit_basis === "kg", "$1 for 4 lb = $0.55/kg");
+ok(u({ price: 0.59, per: "lb" }).unit_price === 1.3, "59¢/lb = $1.30/kg");
+ok(u({ price: 1, quantity: 3, per: "bunch" }).unit_price === 0.33 && u({ price: 1, quantity: 3, per: "bunch" }).unit_basis === "each", "3 bunches for $1 = $0.33 each");
+ok(u({ price: 15.99, per: "pack", size_text: "20 lb" }).unit_price === 1.76, "20 lb rice at $15.99 = $1.76/kg");
+ok(u({ price: 3, quantity: 2, per: "pack", size_text: "200 g" }).unit_price === 7.5, "2 for $3, 200 g each = $7.50/kg");
+ok(u({ price: 2.49, per: "pack" }).unit_basis === "each", "pack without a size → per each");
+
+// ---- D1 stand-in
+const raw = new Database(":memory:");
+raw.pragma("foreign_keys = ON");
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql"]) {
+  raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
+}
+const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
+const stmt = (sql: string, params: unknown[] = []): any => ({
+  bind: (...p: unknown[]) => stmt(sql, p),
+  run: async () => ({ meta: { changes: raw.prepare(sql).run(...args(sql, params)).changes } }),
+  all: async () => ({ results: raw.prepare(sql).all(...args(sql, params)) }),
+  first: async () => raw.prepare(sql).get(...args(sql, params)) ?? null,
+  _run: () => {
+    const s = raw.prepare(sql);
+    return s.reader ? { results: s.all(...args(sql, params)), meta: {} } : { meta: { changes: s.run(...args(sql, params)).changes } };
+  },
+});
+const DB = { prepare: (sql: string) => stmt(sql), batch: async (x: any[]) => raw.transaction(() => x.map((s) => s._run()))() } as unknown as D1Database;
+(crypto.subtle as any).timingSafeEqual = (a: Uint8Array, b: Uint8Array) => a.byteLength === b.byteLength && a.every((v, i) => v === b[i]);
+
+const env: any = { DB, YOUTUBE_API_KEY: "", ANTHROPIC_API_KEY: "sk-test", ADMIN_TOKEN: "tok", CLAUDE_DAILY_CAP: "3" };
+const call = async (method: string, path: string, body?: unknown, token = "tok") => {
+  const r = await worker.fetch(
+    new Request("https://w.test" + path, { method, headers: { authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) }),
+    env
+  );
+  return { status: r.status, body: (await r.json()) as any };
+};
+
+// ---- Fake Claude
+let claudeRequests: any[] = [];
+let claudeAnswer: any = null;
+let claudeStatus = 200;
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = typeof input === "string" ? input : input.url;
+  if (url.startsWith("https://api.anthropic.com/")) {
+    claudeRequests.push({ headers: init.headers, body: JSON.parse(init.body) });
+    if (claudeStatus !== 200) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: claudeStatus });
+    return new Response(JSON.stringify({ content: [{ type: "tool_use", name: "save_flyer_items", input: claudeAnswer }] }), { status: 200 });
+  }
+  return realFetch(input, init);
+}) as typeof fetch;
+
+const IMG = "A".repeat(2000); // stands in for a base64 JPEG
+
+const main = async () => {
+  // Reading a piece
+  ok((await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/jpeg", data: IMG }, "nope")).status === 401, "flyer read needs the admin token");
+  ok((await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/avif", data: IMG })).status === 400, "only JPEG/PNG pieces");
+  ok((await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/jpeg", data: "A".repeat(4_600_000) })).status === 413, "oversized piece refused");
+  ok(claudeRequests.length === 0, "bad requests never reach Claude");
+
+  claudeAnswer = {
+    is_price_flyer: true, valid_from: "2026-12-10", valid_to: "2099-12-15",
+    items: [
+      { name: "Cilantro", variants: null, size_text: null, price: 1, quantity: 3, per: "bunch", was_price: null, category: "produce" },
+      { name: "Loose Red Onion", variants: null, size_text: null, price: 0.59, quantity: 1, per: "lb", was_price: null, category: "produce" },
+      { name: "", price: 1 },
+    ],
+  };
+  let r = await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/jpeg", data: IMG });
+  ok(r.status === 200 && r.body.items.length === 2 && r.body.valid_to === "2099-12-15", `piece read: 2 items + dates (${r.status})`);
+  const req = claudeRequests[0];
+  ok(req.body.messages[0].content[0].type === "image" && req.body.messages[0].content[0].source.media_type === "image/jpeg", "image sent to Claude as base64");
+  ok(req.body.tool_choice.name === "save_flyer_items" && req.body.temperature === undefined, "forced tool call, no sampling settings");
+  ok(req.headers["x-api-key"] === "sk-test", "key comes from the Worker secret");
+
+  claudeStatus = 529;
+  r = await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/jpeg", data: IMG });
+  ok(r.status === 502 && /529/.test(r.body.message), "Claude error reported as 502");
+  claudeStatus = 200;
+  await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/jpeg", data: IMG });
+  const before = claudeRequests.length;
+  r = await call("POST", "/admin/collect/flyer/read", { store_id: "patel", media_type: "image/jpeg", data: IMG });
+  ok(r.status === 429 && claudeRequests.length === before, "daily Claude cap respected (shared with recipes)");
+
+  // Storing a run's deals
+  const FLYER = "https://cdn.example/merged-18-2.avif";
+  const AD = "https://cdn.example/whatsapp.avif";
+  const deal = (d: any) => ({ flyer_url: FLYER, valid_from: "2026-12-10", valid_to: "2099-12-15", quantity: 1, variants: null, was_price: null, ...d });
+  r = await call("POST", "/admin/collect/results", {
+    run_id: "run-1", store_id: "patel", status: "ok", items: [],
+    flyers: [{ url: FLYER, region: "Chicagoland Weekly Sale", valid_from: "2026-12-10", valid_to: "2099-12-15", items: 5 }, { url: AD, region: "Chicagoland Weekly Sale", items: 0 }],
+    deals: [
+      deal({ name: "Cilantro", price: 1, quantity: 3, per: "bunch", category: "produce" }),
+      deal({ name: "Loose Red Onion", price: 0.59, per: "lb", category: "produce" }),
+      deal({ name: "Long Eggplant", price: 1, quantity: 4, per: "lb", category: "produce" }),
+      deal({ name: "Swad Sona Masoori Rice", size_text: "20 lb", price: 15.99, was_price: 17.99, per: "pack", category: "grocery" }),
+      deal({ name: "Swad Khakhra", size_text: "200 g", variants: "Methi, Masala, Plain", price: 3, quantity: 2, per: "pack", category: "grocery" }),
+      deal({ name: "Old Sale", price: 2, per: "each", valid_to: "2020-01-01" }),
+      deal({ name: "No price", price: 0 }),
+    ],
+  });
+  ok(r.status === 200 && r.body.status === "ok" && r.body.deals === 6 && r.body.rejected.length === 1, `6 deals stored, 1 rejected (${JSON.stringify(r.body)})`);
+  const rice = raw.prepare("SELECT * FROM deals WHERE name = 'Swad Sona Masoori Rice'").get() as any;
+  ok(rice.unit_price === 1.76 && rice.unit_basis === "kg" && rice.was_price === 17.99 && rice.valid_to === "2099-12-15", "rice deal: $1.76/kg, was $17.99, ends 2099-12-15");
+
+  // Same flyer sent again: no duplicates.
+  await call("POST", "/admin/collect/results", { run_id: "run-2", store_id: "patel", status: "ok", flyers: [{ url: FLYER, items: 1 }], deals: [deal({ name: "Cilantro", price: 1, quantity: 3, per: "bunch" })] });
+  ok((raw.prepare("SELECT COUNT(*) n FROM deals WHERE name = 'Cilantro'").get() as any).n === 1, "same deal from the same flyer isn't duplicated");
+
+  // Flyers read but nothing came out → error (a broken reader shouldn't look healthy).
+  r = await call("POST", "/admin/collect/results", { store_id: "patel", status: "ok", flyers: [{ url: "https://cdn.example/new.avif", items: 0 }], deals: [] });
+  ok(r.body.status === "error" && /no deals/.test(raw.prepare("SELECT last_error e FROM stores WHERE id='patel'").get().e), "flyers with zero deals → error");
+  // Nothing new to read (all flyers known) → ok.
+  r = await call("POST", "/admin/collect/results", { store_id: "patel", status: "ok", flyers: [], deals: [] });
+  ok(r.body.status === "ok", "no new flyers this run → still ok");
+
+  // Jobs tell the collector which flyers are already read.
+  r = await call("GET", "/admin/collect/jobs");
+  const patel = r.body.stores.find((s: any) => s.id === "patel");
+  ok(patel.known_flyers.includes(FLYER) && patel.known_flyers.includes(AD), "jobs list flyers already read (ads too)");
+  ok(r.body.stores.find((s: any) => s.id === "aldi").known_flyers.length === 0, "other stores have none");
+
+  // Public: deals in /v1/prices (matching spellings), expired ones hidden.
+  const prices = async (term: string) => (await (await worker.fetch(new Request(`https://w.test/v1/prices?term=${encodeURIComponent(term)}`), env)).json()) as any;
+  let p = await prices("onion");
+  const patelOnion = p.stores.find((s: any) => s.store_id === "patel");
+  ok(patelOnion?.items[0]?.name === "Loose Red Onion" && patelOnion.items[0].source === "flyer" && patelOnion.items[0].deal.per === "lb", "onion → Patel's red onion deal");
+  p = await prices("coriander");
+  ok(p.stores.find((s: any) => s.store_id === "patel")?.items[0]?.name === "Cilantro", "coriander finds cilantro");
+  p = await prices("baingan");
+  ok(p.stores.find((s: any) => s.store_id === "patel")?.items[0]?.unit_price === 0.55, "baingan finds the eggplant deal at $0.55/kg");
+  p = await prices("methi khakhra");
+  ok(p.stores.find((s: any) => s.store_id === "patel")?.items[0]?.deal.variants.includes("Methi"), "variants are searchable");
+  p = await prices("old sale");
+  ok(!p.stores.some((s: any) => s.store_id === "patel"), "ended deals aren't shown");
+  p = await prices("basmati rice");
+  ok(!p.stores.some((s: any) => s.store_id === "patel"), "sona masoori isn't basmati");
+
+  const d = (await (await worker.fetch(new Request("https://w.test/v1/deals?store=patel"), env)).json()) as any;
+  ok(d.today === chicagoDay() && d.deals.length === 5 && d.deals[0].deal.category === "grocery", `/v1/deals lists current deals (${d.deals.length})`);
+  const st = (await (await worker.fetch(new Request("https://w.test/v1/stores"), env)).json()) as any;
+  ok(st.stores.find((s: any) => s.id === "patel").current_deals === 5, "stores status counts current deals");
+
+  console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
+  process.exit(failures ? 1 : 0);
+};
+main();
