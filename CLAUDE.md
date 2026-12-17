@@ -334,6 +334,16 @@ Progress:
   New route: Jewel-Osco's storefront ON INSTACART (not Jewel's protected site; same GraphQL family as aldi.us,
   which works). Online prices may be marked up (Jewel FAQ: online prices may differ) -> check Instacart's pricing-
   policy note, calibrate with receipts. Backup for sale prices: Flipp (weekly ads by ZIP). Waiting on a capture.
+- 2026-12-16 Instacart (instacart.com/store/jewel-osco) showed a CAPTCHA in the collector's browser -> out (rule: never
+  solve/bypass, and don't have the owner solve one to keep automation running). Jewel = Instacart store id 21939.
+  FLIPP WORKS (no challenge): flipp.com in the collector's browser loads
+    https://dam.flippenterprise.net/api/flipp/data?locale=en&postal_code=60188   -> flyers near the ZIP (id, merchant,
+      name, valid_from/to). Jewel's "Weekly Ad" = id 8268479 (12/16-12/24, Wed-Thu this holiday week).
+    https://dam.flippenterprise.net/api/flipp/flyers/<id>/flyer_items?locale=en  -> 444 structured items: name,
+      price ("0.29", "" for multi-buy/% deals), valid_from/to, cutout_image_url. NO unit text (per lb vs each) at
+      list level; names often hold several products ("Hass Avocados, Green Kiwi, Lemons or Cucumbers").
+  Flipp also lists ALDI, Walmart, Costco, Mariano's, Meijer, Target... for 60188 (Walmart sale items via Flipp later).
+  Fixtures: collector/fixtures/jewel/002-api.json (data), 003-api.json (flyer_items).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
