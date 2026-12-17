@@ -33,7 +33,7 @@ page.on("response", async (res) => {
     const type = res.headers()["content-type"] ?? "";
     if (!type.includes("json")) return;
     const body = await res.text();
-    if (body.length > MAX_FILE || !/"(price|regularPrice|salePrice|currentPrice|priceInfo)"/i.test(body)) return;
+    if (body.length > MAX_FILE || !/"[a-z_]*price[a-z_]*"/i.test(body)) return;
     const file = name("api", "json");
     writeFileSync(join(outDir, file), JSON.stringify({ url: res.url(), status: res.status(), body: JSON.parse(body) }, null, 1));
     console.log(`saved ${file}  ← ${res.url().slice(0, 120)}`);
