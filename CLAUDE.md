@@ -320,6 +320,10 @@ Progress:
 - 2026-12-16 Patel LIVE CHECK PASSED: dry run on the deployed Worker read all 17 items exactly (prices, sizes, multi-buys,
   was-prices, dates). Flyer reads have their own cap FLYER_DAILY_CAP=40 (quota kind 'flyer'), since recipes had used
   the shared 150. Sizes in brackets are stripped from names ("Swad Khakhra (200 G)").
+- 2026-12-16 Jewel-Osco: BLOCKED. In the collector's browser, products never load (search spins forever) even after
+  picking the store; in the owner's normal browser they load instantly. = the site withholds data from automated
+  browsers (bot protection). Per the rules we do NOT work around it: Jewel becomes source 'receipt' (Phase 3 receipt
+  scanning). Possible later: Jewel's weekly ad read like Patel's flyer, if it's published somewhere reachable.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

@@ -48,7 +48,7 @@ npm run watch -- remove onion                  # remove
 |---|---|---|
 | Aldi | collector | done (P2): in-store (shelf) prices at Bloomingdale; searches like a person, reads the Items data the page loads |
 | Patel Brothers | collector (flyer) | done (P3): no catalog online, so the region's weekly flyer images are cut into pieces and read by Claude in the Worker; deals expire with the sale |
-| Jewel-Osco | collector | P3 |
+| Jewel-Osco | receipts | blocked: the site withholds products from automated browsers, so prices come from receipts (Phase 3) |
 | Walmart | collector | P3 (strongest bot protection; may end up receipts-only) |
 | Costco | receipts only | none: Costco.com shows delivered prices, not warehouse prices |
 
