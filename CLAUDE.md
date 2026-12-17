@@ -330,6 +330,10 @@ Progress:
   No public Albertsons/Jewel API (developer portal = retail media only). Paid scrapers exist (~$1.20/1000 prices)
   but would be paying someone to do what Jewel blocks; skipped. Options offered: receipts + Jewel-Osco for U digital
   receipts (Phase 3); owner saves the weekly ad from his normal browser weekly and Claude reads it like Patel's.
+- 2026-12-16 Owner rejected manual/receipt-only for Jewel: wants automated prices. Owner's Jewel = CAROL STREAM.
+  New route: Jewel-Osco's storefront ON INSTACART (not Jewel's protected site; same GraphQL family as aldi.us,
+  which works). Online prices may be marked up (Jewel FAQ: online prices may differ) -> check Instacart's pricing-
+  policy note, calibrate with receipts. Backup for sale prices: Flipp (weekly ads by ZIP). Waiting on a capture.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
