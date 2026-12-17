@@ -324,6 +324,12 @@ Progress:
   picking the store; in the owner's normal browser they load instantly. = the site withholds data from automated
   browsers (bot protection). Per the rules we do NOT work around it: Jewel becomes source 'receipt' (Phase 3 receipt
   scanning). Possible later: Jewel's weekly ad read like Patel's flyer, if it's published somewhere reachable.
+- 2026-12-16 Jewel follow-up: weekly ad page (jewelosco.com/weeklyad) times out in the collector's browser too.
+  The home page's content service (/abs/int/xapi/cswebhome/contentServiceWebHome/getZone) DOES load: ~14 featured
+  digital deals (brand, size, "ecomDescription": "$0.99 each", start/end dates). Too few to matter alone.
+  No public Albertsons/Jewel API (developer portal = retail media only). Paid scrapers exist (~$1.20/1000 prices)
+  but would be paying someone to do what Jewel blocks; skipped. Options offered: receipts + Jewel-Osco for U digital
+  receipts (Phase 3); owner saves the weekly ad from his normal browser weekly and Claude reads it like Patel's.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
