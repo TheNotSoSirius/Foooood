@@ -1,7 +1,8 @@
 // Jewel-Osco: its own site and its Instacart storefront both block automated browsers, so the collector does NOT use
 // them. Instead it reads Jewel's weekly ad from Flipp, the weekly-ad app that publishes it for the owner's ZIP:
-//   1. Open flipp.com once (like a visitor), then ask Flipp's web API for the ads near the ZIP, the same requests
-//      the Flipp page makes: /api/flipp/data?postal_code=… lists the flyers, /flyers/<id>/flyer_items lists items.
+//   1. Open flipp.com like a visitor and read the answers the page itself gets from Flipp's web API:
+//      /api/flipp/data?postal_code=… lists the ads near the ZIP (the ZIP is remembered in this store's browser
+//      profile, set once with `npm run capture -- jewel`), /flyers/<id>/flyer_items lists one ad's items.
 //   2. Pick Jewel-Osco's current "Weekly Ad"; skip it if an earlier run already read it (unless --reread).
 //   3. Items list a name and a price but not the terms (per lb? 10 for $10? card only?), so the backend has Claude
 //      read each item's ad tile (by its URL on Flipp's image server), 10 tiles per request. Meat and non-food
@@ -11,7 +12,7 @@
 import type { Page } from "playwright";
 import type { AdapterContext, AdapterOutput, DealItem, FlippTile, StoreAdapter, TileDeal } from "../types";
 
-export const FLIPP_HOME = "https://flipp.com/en-us";
+export const FLIPP_HOME = "https://flipp.com/";
 export const flippData = (zip: string) => `https://dam.flippenterprise.net/api/flipp/data?locale=en&postal_code=${encodeURIComponent(zip)}`;
 export const flippItems = (flyerId: number | string) => `https://dam.flippenterprise.net/api/flipp/flyers/${flyerId}/flyer_items?locale=en`;
 export const TILES_PER_READ = 10;
@@ -65,12 +66,15 @@ export function toDeals(flyerUrl: string, flyer: FlippFlyer, read: TileDeal[]): 
 
 const chicagoToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
 
-async function getJson(page: Page, ctx: AdapterContext, url: string): Promise<unknown> {
-  const res = await page.request.get(url, { headers: { accept: "application/json" }, timeout: 60_000 });
-  if (res.status() === 403 || res.status() === 429) await ctx.checkBlocked(res.status());
-  if (!res.ok()) throw new Error(`Flipp answered ${res.status()} for ${url.split("?")[0]}`);
-  return res.json();
+/** Do `action` (a navigation) and return the JSON of the first OK response whose URL passes `test`. */
+async function jsonFrom(page: Page, ctx: AdapterContext, test: (url: string) => boolean, action: () => Promise<number | undefined>) {
+  const waiting = page.waitForResponse((r) => test(r.url()) && r.status() === 200, { timeout: 60_000 });
+  waiting.catch(() => {}); // handled below; avoid an unhandled rejection if the navigation throws first
+  await ctx.checkBlocked(await action());
+  return (await waiting).json() as Promise<unknown>;
 }
+
+const PAGE_TIMEOUT = 60_000;
 
 export const jewelAdapter: StoreAdapter = {
   id: "jewel",
@@ -78,12 +82,23 @@ export const jewelAdapter: StoreAdapter = {
   async collect(ctx: AdapterContext): Promise<AdapterOutput> {
     const merchant = ctx.store.store_ref || "Jewel-Osco";
     const zip = ctx.store.zip || "60188";
+    const page = ctx.page;
     await ctx.pause();
-    const res = await ctx.page.goto(FLIPP_HOME, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await ctx.checkBlocked(res?.status());
-
-    await ctx.pause();
-    const flyer = pickWeeklyAd(await getJson(ctx.page, ctx, flippData(zip)), merchant, chicagoToday());
+    let data: unknown;
+    try {
+      data = await jsonFrom(
+        page,
+        ctx,
+        (u) => u.includes("/api/flipp/data?") && u.includes(`postal_code=${zip}`),
+        async () => (await page.goto(FLIPP_HOME, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT }))?.status()
+      );
+    } catch (e) {
+      if ((e as Error).name === "BlockedError") throw e;
+      throw new Error(
+        `Flipp didn't load the ads for ${zip}. Run \`npm run capture -- jewel\`, go to flipp.com, enter ${zip}, then close the window.`
+      );
+    }
+    const flyer = pickWeeklyAd(data, merchant, chicagoToday());
     if (!flyer) throw new Error(`no current ${merchant} weekly ad on Flipp for ${zip}`);
     const url = flippItems(flyer.id);
     const dates = `${day(flyer.valid_from)} → ${day(flyer.valid_to)}`;
@@ -92,8 +107,19 @@ export const jewelAdapter: StoreAdapter = {
       return { items: [], deals: [], flyers: [] };
     }
 
+    // Open the ad the way a visitor would (its link on the page) and read the item list the page loads.
     await ctx.pause();
-    const tiles = tilesFrom(await getJson(ctx.page, ctx, url));
+    const href = await page
+      .locator(`a[href*="/weekly_ad/${flyer.id}"]`)
+      .first()
+      .getAttribute("href", { timeout: 15_000 })
+      .catch(() => null);
+    const adUrl = href ? new URL(href, page.url()).toString() : `https://flipp.com/en-us/weekly_ad/${flyer.id}?postal_code=${zip}`;
+    const tiles = tilesFrom(
+      await jsonFrom(page, ctx, (u) => u.includes(`/flyers/${flyer.id}/flyer_items`), async () =>
+        (await page.goto(adUrl, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT }))?.status()
+      )
+    );
     ctx.log(`weekly ad ${dates}: ${tiles.length} priced item(s); reading their tiles…`);
     if (!tiles.length) throw new Error("the weekly ad on Flipp has no priced items (did Flipp change?)");
 
