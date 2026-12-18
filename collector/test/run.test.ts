@@ -20,7 +20,7 @@ const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/admin/collect/jobs") {
     res.end(JSON.stringify({
       run_id: "run-1",
-      stores: [{ id: "costco", name: "Costco", store_ref: null, location_label: null, zip: "60188" }, { id: "walmart", name: "Walmart", store_ref: null, location_label: null, zip: "60188" }],
+      stores: [{ id: "costco", name: "Costco", store_ref: null, location_label: null, zip: "60188" }, { id: "target", name: "Target", store_ref: null, location_label: null, zip: "60188" }],
       terms: ["basmati rice", "toor dal"],
     }));
     return;
@@ -57,7 +57,7 @@ server.listen(0, async () => {
   ok(/adapter not built yet/.test(r.out), "log explains why");
 
   posted.length = 0;
-  r = await run(["--dry-run", "--store", "walmart"]);
+  r = await run(["--dry-run", "--store", "target"]);
   ok(r.code === 0 && posted.length === 0 && /dry run/.test(r.out), "dry run sends nothing");
   ok(/1 store\(s\)/.test(r.out), "--store limits to one store");
 

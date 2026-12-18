@@ -49,7 +49,7 @@ npm run watch -- remove onion                  # remove
 | Aldi | collector | done (P2): in-store (shelf) prices at Bloomingdale; searches like a person, reads the Items data the page loads |
 | Patel Brothers | collector (flyer) | done (P3): no catalog online, so the region's weekly flyer images are cut into pieces and read by Claude in the Worker; deals expire with the sale |
 | Jewel-Osco | collector (Flipp) | weekly-ad SALE prices from Flipp (Jewel's own site and Instacart block automated browsers; regular prices from receipts in Phase 3). Claude reads each ad tile for the terms (per lb, 10 for $10, card-only) |
-| Walmart | collector | P3 (strongest bot protection; may end up receipts-only) |
+| Walmart | collector (Flipp) | flyer prices from Flipp (walmart.com shows a "Robot or human" check); small flyer, ~13 grocery items; regular prices from receipts |
 | Costco | receipts only | none: Costco.com shows delivered prices, not warehouse prices |
 
 Each store has its own browser profile in `~/Library/Application Support/Foooood/profiles/<store>`; it remembers

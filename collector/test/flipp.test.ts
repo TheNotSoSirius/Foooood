@@ -2,7 +2,7 @@
 // Inline samples always run; Flipp responses saved by `npm run capture -- jewel` (collector/fixtures/jewel/, git-ignored)
 // are checked when present.
 import { existsSync, readFileSync } from "node:fs";
-import { chunks, isRateLimit, readPaced, flippAdsPage, flippData, flippItems, pickWeeklyAd, tilesFrom, toDeals } from "../src/adapters/jewel";
+import { chunks, isRateLimit, readPaced, flippAdsPage, flippData, flippItems, pickWeeklyAd, tilesFrom, toDeals } from "../src/adapters/flipp";
 
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -71,6 +71,18 @@ if (existsSync(dataFile) && existsSync(itemsFile)) {
   ok(t.length > 300 && t.every((x) => x.image_url.startsWith("https://f.wishabi.net/")), `fixture: ${t.length} priced tiles`);
 } else {
   console.log("SKIP  fixture checks (no collector/fixtures/jewel/002-api.json + 003-api.json)");
+}
+
+const wData = new URL("../fixtures/walmart/002-api.json", import.meta.url).pathname;
+const wItems = new URL("../fixtures/walmart/004-api.json", import.meta.url).pathname;
+if (existsSync(wData) && existsSync(wItems)) {
+  const d = JSON.parse(readFileSync(wData, "utf8")).body;
+  ok(pickWeeklyAd(d, "Walmart", "2026-12-17", /flyer|weekly ad/i)?.id === 8278048, "fixture: Walmart's Flipp flyer");
+  ok(pickWeeklyAd(d, "Costco", "2026-12-17", /^flyer$/i)?.id === 8281247, "merchant names match despite Flipp's trailing spaces ('Costco ')");
+  const t = tilesFrom(JSON.parse(readFileSync(wItems, "utf8")).body);
+  ok(t.length >= 10 && t.length <= 16 && new Set(t.map((x) => x.name)).size === t.length, `fixture: Walmart items repeated across pages read once (${t.length})`);
+} else {
+  console.log("SKIP  Walmart fixture checks");
 }
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");

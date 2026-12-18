@@ -357,6 +357,15 @@ Progress:
   * deals.note (migration 0008) holds conditions ("with Jewel-Osco for U", "when you buy 4", "limit 2").
   * FLYER_DAILY_CAP 100 (Jewel ~30 batches/week; a dry run reads again). match.ts now accepts plurals (onion→onions).
   * Expect ~296 tiles read of 381 priced (64 meat + ~21 non-food skipped in the 12/16 ad).
+- 2026-12-17 Jewel dry run OK (deals, multi-buys, for-U conditions right). Fixes: Claude's category 'other' (alcohol,
+  household, flowers, toys, pet) is dropped; wider NON_FOOD pre-filter. Claude's URL image fetching is limited to
+  100 images/min per org -> reads are sequential, >=7 s apart, wait 65 s + retry on 429.
+- 2026-12-17 WALMART: walmart.com shows "Robot or human" -> out. Flipp has a small Walmart "Flyer" (38 items, ~13
+  distinct grocery). Generic Flipp adapter: collector/src/adapters/flipp.ts (flippAdapter(id, merchant, adName));
+  jewel = /weekly ad/, walmart = /flyer|weekly ad/; store_ref overrides the Flipp merchant name. Items repeated on
+  several pages are read once (same name + price).
+  COSTCO on Flipp = Costco.com online deals ("Flyer", "CP Grocery": gift sets, trees, sofas), NOT warehouse prices ->
+  Costco stays receipts-only.
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

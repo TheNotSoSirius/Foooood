@@ -1,5 +1,6 @@
-// Jewel-Osco: its own site and its Instacart storefront both block automated browsers, so the collector does NOT use
-// them. Instead it reads Jewel's weekly ad from Flipp, the weekly-ad app that publishes it for the owner's ZIP:
+// Stores whose own sites block automated browsers (Jewel-Osco: its site and Instacart; Walmart: "Robot or human"),
+// so the collector does NOT use them. Instead it reads the store's ad from Flipp, the weekly-ad app that publishes
+// it for the owner's ZIP (Jewel: "Weekly Ad"; Walmart: "Flyer"):
 //   1. Open Flipp's weekly-ads page for the ZIP (where entering a ZIP on flipp.com leads) like a visitor, and read
 //      the answers the page itself gets from Flipp's web API: /api/flipp/data?postal_code=… lists the ads near the
 //      ZIP; then open the Jewel ad's link, whose page loads /flyers/<id>/flyer_items (the ad's items).
@@ -7,7 +8,7 @@
 //   3. Items list a name and a price but not the terms (per lb? 10 for $10? card only?), so the backend has Claude
 //      read each item's ad tile (by its URL on Flipp's image server), 10 tiles per request. Meat and non-food
 //      items are skipped by the backend before anything is read.
-// Sale prices only: Jewel's regular prices come from receipts (Phase 3).
+// Ad prices only: these stores' regular prices come from receipts (Phase 3).
 
 import type { Page } from "playwright";
 import type { AdapterContext, AdapterOutput, DealItem, FlippTile, StoreAdapter, TileDeal } from "../types";
@@ -55,19 +56,20 @@ export interface FlippFlyer {
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const day = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : null);
 
-/** The merchant's weekly ad running on `today` (YYYY-MM-DD); the newest if two overlap. Specialty flyers are ignored. */
-export function pickWeeklyAd(data: unknown, merchant: string, today: string): FlippFlyer | null {
+/** The merchant's ad running on `today` (YYYY-MM-DD) whose name matches; the newest if two overlap. */
+export function pickWeeklyAd(data: unknown, merchant: string, today: string, adName: RegExp = /weekly ad/i): FlippFlyer | null {
   const flyers = ((data as { flyers?: FlippFlyer[] })?.flyers ?? []).filter(
     (f) =>
       norm(f.merchant ?? "") === norm(merchant) &&
-      /weekly ad/i.test(f.name ?? "") &&
+      adName.test(f.name ?? "") &&
       (day(f.valid_from) ?? "9999") <= today &&
       today <= (day(f.valid_to) ?? "0000")
   );
   return flyers.sort((a, b) => b.valid_from.localeCompare(a.valid_from))[0] ?? null;
 }
 
-/** Items with a plain listed price and a tile image. (Price-less items are BOGO / % off deals.) */
+/** Items with a plain listed price and a tile image, once each (ads repeat items on several pages).
+ *  (Price-less items are BOGO / % off deals.) */
 export function tilesFrom(items: unknown): FlippTile[] {
   const list = Array.isArray(items) ? items : [];
   const out: FlippTile[] = [];
@@ -76,8 +78,10 @@ export function tilesFrom(items: unknown): FlippTile[] {
     const price = Number(it?.price);
     if (!it?.id || !it.name?.trim() || !(price > 0) || !it.cutout_image_url?.startsWith("https://f.wishabi.net/")) continue;
     const id = String(it.id);
-    if (seen.has(id)) continue;
+    const same = `${norm(it.name)}|${price}`;
+    if (seen.has(id) || seen.has(same)) continue;
     seen.add(id);
+    seen.add(same);
     out.push({ id, name: it.name.trim().replace(/\s+/g, " "), price: String(it.price), image_url: it.cutout_image_url });
   }
   return out;
@@ -102,11 +106,20 @@ async function jsonFrom(page: Page, ctx: AdapterContext, test: (url: string) => 
 
 const PAGE_TIMEOUT = 60_000;
 
-export const jewelAdapter: StoreAdapter = {
-  id: "jewel",
-  needsTerms: false,
-  async collect(ctx: AdapterContext): Promise<AdapterOutput> {
-    const merchant = ctx.store.store_ref || "Jewel-Osco";
+/** An adapter that reads one merchant's ad from Flipp. store_ref (if set) overrides the Flipp merchant name. */
+export function flippAdapter(id: string, defaultMerchant: string, adName: RegExp): StoreAdapter {
+  return {
+    id,
+    needsTerms: false,
+    collect: (ctx) => collectFlipp(ctx, ctx.store.store_ref || defaultMerchant, adName),
+  };
+}
+
+export const jewelAdapter = flippAdapter("jewel", "Jewel-Osco", /weekly ad/i);
+export const walmartAdapter = flippAdapter("walmart", "Walmart", /flyer|weekly ad/i);
+
+async function collectFlipp(ctx: AdapterContext, merchant: string, adName: RegExp): Promise<AdapterOutput> {
+  {
     const zip = ctx.store.zip || "60188";
     const page = ctx.page;
     await ctx.pause();
@@ -122,12 +135,12 @@ export const jewelAdapter: StoreAdapter = {
       if ((e as Error).name === "BlockedError") throw e;
       throw new Error(`Flipp's weekly-ads page didn't load the ads for ${zip} (did Flipp change?)`);
     }
-    const flyer = pickWeeklyAd(data, merchant, chicagoToday());
-    if (!flyer) throw new Error(`no current ${merchant} weekly ad on Flipp for ${zip}`);
+    const flyer = pickWeeklyAd(data, merchant, chicagoToday(), adName);
+    if (!flyer) throw new Error(`no current ${merchant} ad on Flipp for ${zip}`);
     const url = flippItems(flyer.id);
     const dates = `${day(flyer.valid_from)} → ${day(flyer.valid_to)}`;
     if (!ctx.reread && (ctx.store.known_flyers ?? []).includes(url)) {
-      ctx.log(`weekly ad ${dates} already read`);
+      ctx.log(`${flyer.name} ${dates} already read`);
       return { items: [], deals: [], flyers: [] };
     }
 
@@ -144,8 +157,8 @@ export const jewelAdapter: StoreAdapter = {
         (await page.goto(adUrl, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT }))?.status()
       )
     );
-    ctx.log(`weekly ad ${dates}: ${tiles.length} priced item(s); reading their tiles…`);
-    if (!tiles.length) throw new Error("the weekly ad on Flipp has no priced items (did Flipp change?)");
+    ctx.log(`${flyer.name} ${dates}: ${tiles.length} priced item(s); reading their tiles…`);
+    if (!tiles.length) throw new Error(`the ${merchant} ad on Flipp has no priced items (did Flipp change?)`);
 
     const read: TileDeal[] = [];
     const skipped = new Map<string, number>();
@@ -162,5 +175,5 @@ export const jewelAdapter: StoreAdapter = {
       deals,
       flyers: [{ url, region: `Flipp ${zip}: ${flyer.merchant} ${flyer.name}`, valid_from: day(flyer.valid_from), valid_to: day(flyer.valid_to), items: deals.length }],
     };
-  },
-};
+  }
+}
