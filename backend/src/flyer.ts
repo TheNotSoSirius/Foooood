@@ -2,6 +2,8 @@
 //   POST /admin/collect/flyer/read  ← one piece of a flyer image (base64 JPEG/PNG) → the sale items Claude reads
 //                                     (stores nothing; the collector merges the pieces and sends them as deals)
 //   deals arrive with POST /admin/collect/results ({ deals, flyers }) and are stored in `deals` / `flyers`
+//   POST /admin/collect/flyer/tiles ← up to 10 item tiles of a Flipp weekly ad (Jewel-Osco): name, listed price and
+//                                     the tile image URL on Flipp's image server → the deal terms Claude reads
 //   GET  /v1/deals?store=patel       → current deals
 // The Claude key stays in the Worker. Never log the request: it carries the key in a header.
 
@@ -9,10 +11,12 @@ import { ClaudeError, DEFAULT_MODEL } from "./claude";
 import { addQuota, quotaToday } from "./quota";
 import { parseSize, unitPrice } from "./units";
 import { matchesQuery } from "./match";
+import { isNonVeg } from "./diet";
 
 const API = "https://api.anthropic.com/v1/messages";
-// Flyer pieces have their own daily allowance, so recipe reading can never starve the weekly flyer (or the reverse).
-const DEFAULT_DAILY_CAP = 40;
+// Flyer reads have their own daily allowance, so recipe reading can never starve the weekly flyers (or the reverse).
+// A week: Patel ~6 pieces + Jewel ~30 tile batches (a dry run reads them again).
+const DEFAULT_DAILY_CAP = 100;
 const MAX_IMAGE_BYTES = 4_500_000; // base64 length; Claude's limit is 5 MB per image
 const MAX_ITEMS_PER_PIECE = 80;
 
@@ -29,6 +33,8 @@ export interface FlyerItem {
   per: Per;
   was_price: number | null;
   category: (typeof CATEGORIES)[number];
+  /** Conditions printed with the deal: "with Jewel-Osco for U", "when you buy 4", "limit 2". */
+  note?: string | null;
 }
 
 export interface FlyerPiece {
@@ -113,6 +119,20 @@ export async function readFlyerPiece(
   if ((await quotaToday(db)).flyer >= capOf(cfg.dailyCap)) throw new FlyerError(429, "daily flyer-reading cap (FLYER_DAILY_CAP) reached; try tomorrow");
 
   await addQuota(db, "flyer");
+  const input = await callTool(cfg, SYSTEM, TOOL, [
+    { type: "image", source: { type: "base64", media_type: mediaType, data: body.data } },
+    { type: "text", text: "Read the sale items in this piece of the flyer." },
+  ]);
+  return normalizePiece(input);
+}
+
+/** One forced tool call to Claude; returns the tool input. */
+async function callTool(
+  cfg: { key: string; model?: string },
+  system: string,
+  tool: { name: string },
+  content: unknown[]
+): Promise<Record<string, unknown>> {
   const res = await fetch(API, {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01" },
@@ -120,18 +140,10 @@ export async function readFlyerPiece(
       model: cfg.model || DEFAULT_MODEL,
       max_tokens: 4000,
       // No temperature/top_p/top_k: newer Claude models reject non-default sampling settings with a 400.
-      system: SYSTEM,
-      tools: [TOOL],
-      tool_choice: { type: "tool", name: TOOL.name },
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image", source: { type: "base64", media_type: mediaType, data: body.data } },
-            { type: "text", text: "Read the sale items in this piece of the flyer." },
-          ],
-        },
-      ],
+      system,
+      tools: [tool],
+      tool_choice: { type: "tool", name: tool.name },
+      messages: [{ role: "user", content }],
     }),
   });
   if (!res.ok) {
@@ -142,9 +154,122 @@ export async function readFlyerPiece(
     throw new FlyerError(502, new ClaudeError(res.status, `Claude ${res.status}: ${message}`, false).message);
   }
   const out = (await res.json()) as { content?: { type: string; name?: string; input?: unknown }[] };
-  const call = out.content?.find((c) => c.type === "tool_use" && c.name === TOOL.name);
-  if (!call?.input || typeof call.input !== "object") throw new FlyerError(502, "Claude returned no flyer items");
-  return normalizePiece(call.input as Record<string, unknown>);
+  const call = out.content?.find((c) => c.type === "tool_use" && c.name === tool.name);
+  if (!call?.input || typeof call.input !== "object") throw new FlyerError(502, "Claude returned no answer");
+  return call.input as Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------- Flipp weekly-ad tiles (Jewel-Osco)
+
+const MAX_TILES = 10;
+const TILE_URL = /^https:\/\/f\.wishabi\.net\/[\w./-]+\.(jpe?g|png)$/;
+// Not food (or not for this household): skipped before paying Claude to read them.
+const NON_FOOD =
+  /\b(beer|wine|wines|spirits|liquor|vodka|whiskey|bourbon|tequila|rum|seltzers?|hard cider|coors|budweiser|miller|modelo|corona|bath tissue|paper towels?|napkins|aluminum foil|foil|trash bags|detergent|dish soap|diapers|wipes|batteries|gingerbread house kit|pet food|dog food|cat food|dog treats|cat treats|cards|gift card|shampoo|conditioner|toothpaste|soap|lotion|razors?|deodorant|haircare|body wash|cocktails?|750 ?ml|poinsettias?|arrangements|bouquets?|flowers|plush|toys?|ziploc|storage bags|freezer bags)\b/i;
+// Store-ad meat words the recipe diet filter (tuned for video titles) doesn't cover.
+const AD_MEAT = /\b(hams?|turkeys?|lunch ?meats?|jerky|deli trays?|hot ?dogs?|mini dogs|pretzel dogs|salami|prosciutto|bologna|kielbasa|bratwursts?|brats)\b/i;
+
+export interface TileIn {
+  id?: unknown;
+  name?: unknown;
+  price?: unknown;
+  image_url?: unknown;
+}
+export interface TileDeal extends FlyerItem {
+  tile_id: string;
+}
+
+const TILE_TOOL = {
+  name: "save_tile_deals",
+  description: "Save the deal printed on each weekly-ad tile.",
+  input_schema: {
+    type: "object",
+    properties: {
+      items: {
+        type: "array",
+        description: "One entry per tile, in the order given.",
+        items: {
+          type: "object",
+          properties: {
+            tile_id: { type: "string", description: "The id given before the tile's image." },
+            readable: { type: "boolean", description: "False if the tile has no plain price you can read (e.g. Buy 1 Get 1 Free, 25% off, $1 off, no price shown)." },
+            price: { type: "number", description: "Sale price in dollars for `quantity` units, as printed on the tile ('10/$10' → 10; '2 for $5' → 5; '$2.99 lb' → 2.99)." },
+            quantity: { type: "number", description: "Units that price buys: '10/$10' → 10; '2 for $5' → 2; otherwise 1." },
+            per: { type: "string", enum: [...PER], description: "lb or kg when priced by weight ('lb.'); each for single produce items ('ea.'); pack for packaged products." },
+            size_text: { type: ["string", "null"], description: "Package size if printed: '14.5-15.25 oz.', '5 lb.', '12 ct.'. Else null." },
+            was_price: { type: ["number", "null"], description: "Regular price for the same quantity if printed as a price ('Reg. $3.99'). Else null; don't compute it from 'Save $X'." },
+            note: { type: ["string", "null"], description: "Conditions printed with the deal, short: 'with Jewel-Osco for U', 'digital coupon', 'when you buy 4', 'limit 2', 'mix & match'. Else null." },
+            category: { type: "string", enum: [...CATEGORIES], description: "produce = fresh fruit, vegetables, herbs; grocery = other food and non-alcoholic drink; other = anything else (alcohol, household, personal care, flowers, toys, pet items)." },
+          },
+          required: ["tile_id", "readable", "price", "quantity", "per", "size_text", "was_price", "note", "category"],
+        },
+      },
+    },
+    required: ["items"],
+  },
+};
+
+const TILE_SYSTEM = `You read item tiles from a US grocery store's weekly ad. Each tile is a small image of one deal; before it you get the tile id, the product listing name and the price the ad listing shows.
+Read the tile for the exact deal terms: per lb vs each vs package, multi-buy quantity ('10/$10', '2 for $5'), package size, a printed regular price, and printed conditions (loyalty card, digital coupon, must buy N, limit).
+If the tile's big price differs from the listed price, trust the tile. Large prices often have small raised cents ('$2⁹⁹' is $2.99, '99¢' is $0.99).
+When several products share one tile, the same terms apply to all of them.
+If there is no plain price (Buy 1 Get 1 Free, percent off, dollars off), set readable to false. Never guess.
+Always answer by calling save_tile_deals with one entry per tile.`;
+
+/** Read up to 10 Flipp weekly-ad tiles. Meat and non-food items are skipped without calling Claude. */
+export async function readFlyerTiles(
+  db: D1Database,
+  body: { store_id?: unknown; tiles?: unknown },
+  cfg: { key: string; model?: string; dailyCap?: string | number }
+): Promise<{ items: TileDeal[]; skipped: { tile_id: string; reason: string }[] }> {
+  const store = await db.prepare("SELECT id FROM stores WHERE id = ?1").bind(String(body.store_id ?? "")).first();
+  if (!store) throw new FlyerError(400, "unknown store_id");
+  if (!Array.isArray(body.tiles) || body.tiles.length === 0 || body.tiles.length > MAX_TILES) {
+    throw new FlyerError(400, `tiles must be 1-${MAX_TILES} items`);
+  }
+  const skipped: { tile_id: string; reason: string }[] = [];
+  const toRead: { id: string; name: string; price: string; image_url: string }[] = [];
+  for (const t of body.tiles as TileIn[]) {
+    const id = String(t?.id ?? "").slice(0, 40);
+    const name = text(t?.name, 300);
+    const url = typeof t?.image_url === "string" && TILE_URL.test(t.image_url) ? t.image_url : null;
+    if (!id || !name || !url) throw new FlyerError(400, "each tile needs id, name and an f.wishabi.net image_url");
+    if (isNonVeg(name) || AD_MEAT.test(name)) skipped.push({ tile_id: id, reason: "meat/fish" });
+    else if (NON_FOOD.test(name)) skipped.push({ tile_id: id, reason: "not food" });
+    else toRead.push({ id, name, price: String(t.price ?? "").slice(0, 20), image_url: url });
+  }
+  if (!toRead.length) return { items: [], skipped };
+  if (!cfg.key) throw new FlyerError(503, "Claude isn't configured (ANTHROPIC_API_KEY)");
+  if ((await quotaToday(db)).flyer >= capOf(cfg.dailyCap)) throw new FlyerError(429, "daily flyer-reading cap (FLYER_DAILY_CAP) reached; try tomorrow");
+
+  await addQuota(db, "flyer");
+  const content: unknown[] = [];
+  for (const t of toRead) {
+    content.push({ type: "text", text: `Tile ${t.id}: listed as "${t.name}", listed price ${t.price ? "$" + t.price : "none"}` });
+    content.push({ type: "image", source: { type: "url", url: t.image_url } });
+  }
+  content.push({ type: "text", text: "Read the deal on each tile." });
+  const input = await callTool(cfg, TILE_SYSTEM, TILE_TOOL, content);
+
+  const byId = new Map(toRead.map((t) => [t.id, t]));
+  const items: TileDeal[] = [];
+  const answered = new Set<string>();
+  for (const raw of Array.isArray(input.items) ? (input.items as Record<string, unknown>[]) : []) {
+    const tile = byId.get(String(raw?.tile_id ?? ""));
+    if (!tile || answered.has(tile.id)) continue;
+    answered.add(tile.id);
+    if (raw.readable === false) {
+      skipped.push({ tile_id: tile.id, reason: "no plain price" });
+      continue;
+    }
+    // The name comes from the listing (it names every product the deal covers), never from Claude.
+    const item = normalizeItem({ ...raw, name: tile.name, variants: null });
+    if (!item) skipped.push({ tile_id: tile.id, reason: "unreadable" });
+    else if (item.category === "other") skipped.push({ tile_id: tile.id, reason: "not food" }); // alcohol, household, flowers…
+    else items.push({ ...item, tile_id: tile.id });
+  }
+  for (const t of toRead) if (!answered.has(t.id)) skipped.push({ tile_id: t.id, reason: "not answered" });
+  return { items, skipped };
 }
 
 const money = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 10000 ? Math.round(v * 100) / 100 : null);
@@ -170,6 +295,7 @@ export function normalizeItem(x: Record<string, unknown>): FlyerItem | null {
     per,
     was_price: was !== null && was > price ? was : null,
     category: (CATEGORIES as readonly string[]).includes(x.category as string) ? (x.category as FlyerItem["category"]) : "other",
+    note: text(x.note, 200),
   };
 }
 
@@ -245,16 +371,16 @@ export function dealStatements(db: D1Database, storeId: string, runId: string | 
       db
         .prepare(
           `INSERT INTO deals (store_id, flyer_url, name, variants, size_text, price, quantity, per, was_price, unit_price, unit_basis,
-                              category, valid_from, valid_to, run_id, observed_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                              category, valid_from, valid_to, run_id, observed_at, note)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
            ON CONFLICT(store_id, flyer_url, name, size_text, price, quantity) DO UPDATE SET
              variants = excluded.variants, per = excluded.per, was_price = excluded.was_price, unit_price = excluded.unit_price,
              unit_basis = excluded.unit_basis, category = excluded.category, valid_from = excluded.valid_from,
-             valid_to = excluded.valid_to, run_id = excluded.run_id, observed_at = excluded.observed_at`
+             valid_to = excluded.valid_to, run_id = excluded.run_id, observed_at = excluded.observed_at, note = excluded.note`
         )
         .bind(
           storeId, flyerUrl, item.name, item.variants, item.size_text ?? "", item.price, item.quantity, item.per, item.was_price,
-          up?.unit_price ?? null, up?.unit_basis ?? null, item.category, isoDay(d.valid_from), validTo, runId, now
+          up?.unit_price ?? null, up?.unit_basis ?? null, item.category, isoDay(d.valid_from), validTo, runId, now, item.note ?? null
         )
     );
     accepted++;
@@ -287,6 +413,7 @@ export interface DealRow {
   valid_to: string;
   flyer_url: string;
   observed_at: string;
+  note: string | null;
 }
 
 /** Deals still running today (Chicago time). */
@@ -295,7 +422,7 @@ export async function currentDeals(db: D1Database, storeId?: string | null): Pro
   const rows = await db
     .prepare(
       `SELECT store_id, name, variants, size_text, price, quantity, per, was_price, unit_price, unit_basis, category,
-              valid_from, valid_to, flyer_url, observed_at
+              valid_from, valid_to, flyer_url, observed_at, note
          FROM deals WHERE valid_to >= ?1 AND (?2 IS NULL OR store_id = ?2)
         ORDER BY store_id, category, name`
     )
@@ -323,7 +450,7 @@ export const apiDeal = (d: DealRow) => ({
   in_stock: null,
   source: "flyer",
   observed_at: d.observed_at,
-  deal: { quantity: d.quantity, per: d.per, variants: d.variants, category: d.category, valid_from: d.valid_from, valid_to: d.valid_to },
+  deal: { quantity: d.quantity, per: d.per, variants: d.variants, note: d.note, category: d.category, valid_from: d.valid_from, valid_to: d.valid_to },
 });
 
 /** Current deals that match a shopping term ("onion" → "Loose Red Onion"; "coriander" → "Cilantro"). */

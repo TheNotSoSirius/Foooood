@@ -16,8 +16,8 @@
 		// Claude model for reading recipes, and the most videos it may read per day (cost cap).
 		"CLAUDE_MODEL": "claude-haiku-5-5",
 		"CLAUDE_DAILY_CAP": "150",
-		// Flyer pieces Claude may read per day (Patel Brothers' weekly flyer is ~6), separate from recipes.
-		"FLYER_DAILY_CAP": "40"
+		// Flyer reads Claude may do per day (a week: Patel ~6 pieces + Jewel ~30 tile batches; a dry run reads them again), separate from recipes.
+		"FLYER_DAILY_CAP": "100"
 	},
 	"d1_databases": [
 		{

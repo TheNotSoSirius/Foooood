@@ -20,7 +20,7 @@ const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/admin/collect/jobs") {
     res.end(JSON.stringify({
       run_id: "run-1",
-      stores: [{ id: "jewel", name: "Jewel-Osco", store_ref: null, location_label: null, zip: "60188" }, { id: "walmart", name: "Walmart", store_ref: null, location_label: null, zip: "60188" }],
+      stores: [{ id: "costco", name: "Costco", store_ref: null, location_label: null, zip: "60188" }, { id: "walmart", name: "Walmart", store_ref: null, location_label: null, zip: "60188" }],
       terms: ["basmati rice", "toor dal"],
     }));
     return;

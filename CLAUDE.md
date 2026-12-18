@@ -320,6 +320,43 @@ Progress:
 - 2026-12-16 Patel LIVE CHECK PASSED: dry run on the deployed Worker read all 17 items exactly (prices, sizes, multi-buys,
   was-prices, dates). Flyer reads have their own cap FLYER_DAILY_CAP=40 (quota kind 'flyer'), since recipes had used
   the shared 150. Sizes in brackets are stripped from names ("Swad Khakhra (200 G)").
+- 2026-12-16 Jewel-Osco: BLOCKED. In the collector's browser, products never load (search spins forever) even after
+  picking the store; in the owner's normal browser they load instantly. = the site withholds data from automated
+  browsers (bot protection). Per the rules we do NOT work around it: Jewel becomes source 'receipt' (Phase 3 receipt
+  scanning). Possible later: Jewel's weekly ad read like Patel's flyer, if it's published somewhere reachable.
+- 2026-12-16 Jewel follow-up: weekly ad page (jewelosco.com/weeklyad) times out in the collector's browser too.
+  The home page's content service (/abs/int/xapi/cswebhome/contentServiceWebHome/getZone) DOES load: ~14 featured
+  digital deals (brand, size, "ecomDescription": "$0.99 each", start/end dates). Too few to matter alone.
+  No public Albertsons/Jewel API (developer portal = retail media only). Paid scrapers exist (~$1.20/1000 prices)
+  but would be paying someone to do what Jewel blocks; skipped. Options offered: receipts + Jewel-Osco for U digital
+  receipts (Phase 3); owner saves the weekly ad from his normal browser weekly and Claude reads it like Patel's.
+- 2026-12-16 Owner rejected manual/receipt-only for Jewel: wants automated prices. Owner's Jewel = CAROL STREAM.
+  New route: Jewel-Osco's storefront ON INSTACART (not Jewel's protected site; same GraphQL family as aldi.us,
+  which works). Online prices may be marked up (Jewel FAQ: online prices may differ) -> check Instacart's pricing-
+  policy note, calibrate with receipts. Backup for sale prices: Flipp (weekly ads by ZIP). Waiting on a capture.
+- 2026-12-16 Instacart (instacart.com/store/jewel-osco) showed a CAPTCHA in the collector's browser -> out (rule: never
+  solve/bypass, and don't have the owner solve one to keep automation running). Jewel = Instacart store id 21939.
+  FLIPP WORKS (no challenge): flipp.com in the collector's browser loads
+    https://dam.flippenterprise.net/api/flipp/data?locale=en&postal_code=60188   -> flyers near the ZIP (id, merchant,
+      name, valid_from/to). Jewel's "Weekly Ad" = id 8268479 (12/16-12/24, Wed-Thu this holiday week).
+    https://dam.flippenterprise.net/api/flipp/flyers/<id>/flyer_items?locale=en  -> 444 structured items: name,
+      price ("0.29", "" for multi-buy/% deals), valid_from/to, cutout_image_url. NO unit text (per lb vs each) at
+      list level; names often hold several products ("Hass Avocados, Green Kiwi, Lemons or Cucumbers").
+  Flipp also lists ALDI, Walmart, Costco, Mariano's, Meijer, Target... for 60188 (Walmart sale items via Flipp later).
+  Fixtures: collector/fixtures/jewel/002-api.json (data), 003-api.json (flyer_items).
+- 2026-12-17 Owner asked for Selenium + undetected-chromedriver, then to change the rule. Claude declined: building
+  tools to disguise automation and get past a site's bot protection is a limit of Claude's, not just a project rule.
+  Owner asked about realdataapi.com (managed scraping, sales-quoted, budgets from "under $500"/mo) -> chose Flipp.
+- 2026-12-17 Jewel via FLIPP BUILT (needs migration 0008 + deploy + jewel store row back to source 'collector'):
+  * collector/src/adapters/jewel.ts: open flipp.com, GET Flipp's data API for the store zip, pick merchant
+    store_ref ("Jewel-Osco") "Weekly Ad" running today (Chicago), skip if known, GET flyer_items, keep priced items
+    with an f.wishabi.net tile image, send tiles 10 per request (3 in parallel) to /admin/collect/flyer/tiles.
+  * Worker: skips meat (diet.ts + AD_MEAT: ham, turkey, lunchmeat, jerky, dogs...) and non-food (alcohol, paper,
+    shampoo...) without calling Claude; Claude reads tiles BY URL (image source type url) with listing name + price;
+    name always kept from the listing (covers every product of a multi-product deal); readable=false for BOGO/%/$ off.
+  * deals.note (migration 0008) holds conditions ("with Jewel-Osco for U", "when you buy 4", "limit 2").
+  * FLYER_DAILY_CAP 100 (Jewel ~30 batches/week; a dry run reads again). match.ts now accepts plurals (onion→onions).
+  * Expect ~296 tiles read of 381 priced (64 meat + ~21 non-food skipped in the 12/16 ad).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

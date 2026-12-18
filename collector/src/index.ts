@@ -7,7 +7,7 @@
 
 import { chromium } from "playwright";
 import { adapters } from "./adapters/index";
-import { getJobs, postResults, readFlyer } from "./api";
+import { getJobs, postResults, readFlyer, readTiles } from "./api";
 import { BlockedError, checkPage, politePause } from "./guard";
 import { existsSync, readFileSync } from "node:fs";
 import { BROWSER_OPTIONS, cookieFile, profileDir } from "./stores";
@@ -73,6 +73,7 @@ async function main() {
         pause: politePause,
         checkBlocked: (status) => checkPage(page, status),
         readFlyer: (piece) => readFlyer(store.id, piece),
+        readTiles: (tiles) => readTiles(store.id, tiles),
         reread: REREAD,
       });
       const out = Array.isArray(got) ? { items: got } : got;
@@ -103,7 +104,9 @@ async function main() {
         // "$1 for 4 lb", "3 for $1 (bunch)", "$0.59 per lb", "2 for $3 (pack)"
         const deal =
           d.quantity === 1 ? `$${d.price} per ${d.per}` : d.per === "lb" || d.per === "kg" ? `$${d.price} for ${d.quantity} ${d.per}` : `${d.quantity} for $${d.price} (${d.per})`;
-        log(`   deal: ${d.name}${d.size_text ? ` ${d.size_text}` : ""}${d.variants ? ` [${d.variants}]` : ""}: ${deal}${was}, until ${d.valid_to ?? "?"}`);
+        const note = d.note ? ` (${d.note})` : "";
+        const size = d.size_text && !d.name.toLowerCase().includes(d.size_text.toLowerCase()) ? ` ${d.size_text}` : "";
+        log(`   deal: ${d.name}${size}${d.variants ? ` [${d.variants}]` : ""}: ${deal}${was}${note}, until ${d.valid_to ?? "?"}`);
       }
       continue;
     }

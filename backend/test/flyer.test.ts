@@ -34,7 +34,7 @@ ok(u({ price: 2.49, per: "pack" }).unit_basis === "each", "pack without a size â
 // ---- D1 stand-in
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -70,7 +70,8 @@ globalThis.fetch = (async (input: any, init?: any) => {
   if (url.startsWith("https://api.anthropic.com/")) {
     claudeRequests.push({ headers: init.headers, body: JSON.parse(init.body) });
     if (claudeStatus !== 200) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: claudeStatus });
-    return new Response(JSON.stringify({ content: [{ type: "tool_use", name: "save_flyer_items", input: claudeAnswer }] }), { status: 200 });
+    const tool = JSON.parse(init.body).tool_choice.name;
+    return new Response(JSON.stringify({ content: [{ type: "tool_use", name: tool, input: claudeAnswer }] }), { status: 200 });
   }
   return realFetch(input, init);
 }) as typeof fetch;
@@ -168,6 +169,54 @@ const main = async () => {
   ok(d.today === chicagoDay() && d.deals.length === 5 && d.deals[0].deal.category === "grocery", `/v1/deals lists current deals (${d.deals.length})`);
   const st = (await (await worker.fetch(new Request("https://w.test/v1/stores"), env)).json()) as any;
   ok(st.stores.find((s: any) => s.id === "patel").current_deals === 5, "stores status counts current deals");
+
+  // ---- Flipp weekly-ad tiles (Jewel-Osco)
+  raw.exec("DELETE FROM quota_log");
+  const TILE = (id: string, name: string, price = "1.99") => ({ id, name, price, image_url: `https://f.wishabi.net/page_items/1/${id}/extra_large.jpg` });
+  ok((await call("POST", "/admin/collect/flyer/tiles", { store_id: "jewel", tiles: [] })).status === 400, "tiles: empty batch refused");
+  ok((await call("POST", "/admin/collect/flyer/tiles", { store_id: "jewel", tiles: Array.from({ length: 11 }, (_, i) => TILE(String(i), "Onion")) })).status === 400, "tiles: more than 10 refused");
+  ok((await call("POST", "/admin/collect/flyer/tiles", { store_id: "jewel", tiles: [{ ...TILE("1", "Onion"), image_url: "https://evil.example/x.jpg" }] })).status === 400, "tiles: only Flipp's image server");
+  let before2 = claudeRequests.length;
+  r = await call("POST", "/admin/collect/flyer/tiles", {
+    store_id: "jewel",
+    tiles: [TILE("1", "Oscar Mayer Premium Bacon"), TILE("2", "Cook's Spiral Sliced Half Ham"), TILE("3", "Miller, Coors or Budweiser 24pk."), TILE("4", "Head and Shoulders Shampoo")],
+  });
+  ok(r.status === 200 && r.body.items.length === 0 && r.body.skipped.length === 4 && claudeRequests.length === before2, "meat, ham, beer, shampoo skipped without calling Claude");
+  claudeAnswer = {
+    items: [
+      { tile_id: "10", readable: true, price: 0.29, quantity: 1, per: "each", size_text: null, was_price: null, note: "with Jewel-Osco for U", category: "produce" },
+      { tile_id: "11", readable: true, price: 10, quantity: 10, per: "pack", size_text: "6 oz.", was_price: null, note: null, category: "grocery" },
+      { tile_id: "12", readable: false, price: 0, quantity: 1, per: "each", size_text: null, was_price: null, note: null, category: "grocery" },
+      { tile_id: "999", readable: true, price: 1, quantity: 1, per: "each", size_text: null, was_price: null, note: null, category: "grocery" },
+      { tile_id: "15", readable: true, price: 9.99, quantity: 1, per: "each", size_text: "750 ml", was_price: null, note: null, category: "other" },
+    ],
+  };
+  r = await call("POST", "/admin/collect/flyer/tiles", {
+    store_id: "jewel",
+    tiles: [TILE("10", "Hass Avocados, Green Kiwi, Lemons or Cucumbers", "0.29"), TILE("11", "Hunt's Tomato Paste or Sauce", "5.0"), TILE("12", "Lay's Chips"), TILE("13", "Minute Rice", "2.49"), TILE("14", "Bacon Bits"), TILE("15", "Kendall-Jackson Vintner's Reserve")],
+  });
+  const req2 = claudeRequests.at(-1)!.body;
+  const imgs = req2.messages[0].content.filter((c: any) => c.type === "image");
+  ok(imgs.length === 5 && imgs[0].source.type === "url" && imgs[0].source.url.startsWith("https://f.wishabi.net/"), "tiles sent to Claude by URL (4 of 5; bacon skipped)");
+  ok(req2.tool_choice.name === "save_tile_deals" && /listed price \$0\.29/.test(req2.messages[0].content[0].text), "listing name + price given with each tile");
+  const av = r.body.items.find((i: any) => i.tile_id === "10");
+  ok(av?.name === "Hass Avocados, Green Kiwi, Lemons or Cucumbers" && av.price === 0.29 && av.note === "with Jewel-Osco for U", "name kept from the listing; note kept");
+  ok(r.body.items.find((i: any) => i.tile_id === "11")?.quantity === 10, "10/$10 read from the tile, not the listed 5.0");
+  const reasons = Object.fromEntries(r.body.skipped.map((x: any) => [x.tile_id, x.reason]));
+  ok(reasons["12"] === "no plain price" && reasons["13"] === "not answered" && reasons["14"] === "meat/fish" && reasons["15"] === "not food" && !r.body.items.some((i: any) => i.tile_id === "999"), `skips explained (${JSON.stringify(reasons)})`);
+  r = await call("POST", "/admin/collect/flyer/tiles", { store_id: "jewel", tiles: [TILE("20", "Native Haircare or Body Wash"), TILE("21", "Festive Poinsettias"), TILE("22", "Cutwater Cocktails 4 pk."), TILE("23", "Three Dog Bakery Dog Treats")] });
+  ok(r.body.skipped.every((x: any) => x.reason === "not food") && r.body.skipped.length === 4, "haircare, poinsettias, cocktails, dog treats skipped before reading");
+  ok((raw.prepare("SELECT count FROM quota_log WHERE kind = 'flyer'").get() as any).count === 1, "one batch = one flyer read");
+
+  // Deals with notes stored and shown.
+  await call("POST", "/admin/collect/results", {
+    store_id: "jewel", status: "ok",
+    flyers: [{ url: "https://dam.flippenterprise.net/api/flipp/flyers/8268479/flyer_items", region: "Flipp 60188", items: 1 }],
+    deals: [{ flyer_url: "https://dam.flippenterprise.net/api/flipp/flyers/8268479/flyer_items", valid_to: "2099-12-24", ...av }],
+  });
+  p = await prices("cucumber");
+  const jw = p.stores.find((s: any) => s.store_id === "jewel");
+  ok(jw?.items[0]?.deal.note === "with Jewel-Osco for U" && jw.items[0].unit_price === 0.29, "Jewel deal found by 'cucumber', with its condition");
 
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);

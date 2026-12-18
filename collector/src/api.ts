@@ -1,7 +1,7 @@
 // Talks to the Foooood Worker's collector endpoints.
 
 import { API_BASE, adminToken } from "./config";
-import type { FlyerPiece, Jobs, StoreResult } from "./types";
+import type { FlippTile, FlyerPiece, Jobs, StoreResult, TileRead } from "./types";
 
 async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -26,6 +26,9 @@ export const updateStore = (change: { id: string; store_ref?: string; location_l
 
 export const postResults = (result: StoreResult) =>
   call<{ store_id: string; status: string; accepted: number; deals?: number; rejected: string[] }>("POST", "/admin/collect/results", result);
+
+/** Claude (in the Worker) reads up to 10 Flipp weekly-ad tiles. Stores nothing. */
+export const readTiles = (storeId: string, tiles: FlippTile[]) => call<TileRead>("POST", "/admin/collect/flyer/tiles", { store_id: storeId, tiles });
 
 /** Claude (in the Worker) reads one piece of a flyer image. Stores nothing. */
 export const readFlyer = (storeId: string, piece: { media_type: string; data: string }) =>
