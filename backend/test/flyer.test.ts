@@ -188,21 +188,24 @@ const main = async () => {
       { tile_id: "11", readable: true, price: 10, quantity: 10, per: "pack", size_text: "6 oz.", was_price: null, note: null, category: "grocery" },
       { tile_id: "12", readable: false, price: 0, quantity: 1, per: "each", size_text: null, was_price: null, note: null, category: "grocery" },
       { tile_id: "999", readable: true, price: 1, quantity: 1, per: "each", size_text: null, was_price: null, note: null, category: "grocery" },
+      { tile_id: "15", readable: true, price: 9.99, quantity: 1, per: "each", size_text: "750 ml", was_price: null, note: null, category: "other" },
     ],
   };
   r = await call("POST", "/admin/collect/flyer/tiles", {
     store_id: "jewel",
-    tiles: [TILE("10", "Hass Avocados, Green Kiwi, Lemons or Cucumbers", "0.29"), TILE("11", "Hunt's Tomato Paste or Sauce", "5.0"), TILE("12", "Lay's Chips"), TILE("13", "Minute Rice", "2.49"), TILE("14", "Bacon Bits")],
+    tiles: [TILE("10", "Hass Avocados, Green Kiwi, Lemons or Cucumbers", "0.29"), TILE("11", "Hunt's Tomato Paste or Sauce", "5.0"), TILE("12", "Lay's Chips"), TILE("13", "Minute Rice", "2.49"), TILE("14", "Bacon Bits"), TILE("15", "Kendall-Jackson Vintner's Reserve")],
   });
   const req2 = claudeRequests.at(-1)!.body;
   const imgs = req2.messages[0].content.filter((c: any) => c.type === "image");
-  ok(imgs.length === 4 && imgs[0].source.type === "url" && imgs[0].source.url.startsWith("https://f.wishabi.net/"), "tiles sent to Claude by URL (4 of 5; bacon skipped)");
+  ok(imgs.length === 5 && imgs[0].source.type === "url" && imgs[0].source.url.startsWith("https://f.wishabi.net/"), "tiles sent to Claude by URL (4 of 5; bacon skipped)");
   ok(req2.tool_choice.name === "save_tile_deals" && /listed price \$0\.29/.test(req2.messages[0].content[0].text), "listing name + price given with each tile");
   const av = r.body.items.find((i: any) => i.tile_id === "10");
   ok(av?.name === "Hass Avocados, Green Kiwi, Lemons or Cucumbers" && av.price === 0.29 && av.note === "with Jewel-Osco for U", "name kept from the listing; note kept");
   ok(r.body.items.find((i: any) => i.tile_id === "11")?.quantity === 10, "10/$10 read from the tile, not the listed 5.0");
   const reasons = Object.fromEntries(r.body.skipped.map((x: any) => [x.tile_id, x.reason]));
-  ok(reasons["12"] === "no plain price" && reasons["13"] === "not answered" && reasons["14"] === "meat/fish" && !r.body.items.some((i: any) => i.tile_id === "999"), `skips explained (${JSON.stringify(reasons)})`);
+  ok(reasons["12"] === "no plain price" && reasons["13"] === "not answered" && reasons["14"] === "meat/fish" && reasons["15"] === "not food" && !r.body.items.some((i: any) => i.tile_id === "999"), `skips explained (${JSON.stringify(reasons)})`);
+  r = await call("POST", "/admin/collect/flyer/tiles", { store_id: "jewel", tiles: [TILE("20", "Native Haircare or Body Wash"), TILE("21", "Festive Poinsettias"), TILE("22", "Cutwater Cocktails 4 pk."), TILE("23", "Three Dog Bakery Dog Treats")] });
+  ok(r.body.skipped.every((x: any) => x.reason === "not food") && r.body.skipped.length === 4, "haircare, poinsettias, cocktails, dog treats skipped before reading");
   ok((raw.prepare("SELECT count FROM quota_log WHERE kind = 'flyer'").get() as any).count === 1, "one batch = one flyer read");
 
   // Deals with notes stored and shown.

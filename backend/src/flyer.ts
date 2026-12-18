@@ -165,7 +165,7 @@ const MAX_TILES = 10;
 const TILE_URL = /^https:\/\/f\.wishabi\.net\/[\w./-]+\.(jpe?g|png)$/;
 // Not food (or not for this household): skipped before paying Claude to read them.
 const NON_FOOD =
-  /\b(beer|wine|wines|spirits|liquor|vodka|whiskey|bourbon|tequila|rum|seltzers?|hard cider|coors|budweiser|miller|modelo|corona|bath tissue|paper towels?|napkins|aluminum foil|foil|trash bags|detergent|dish soap|diapers|wipes|batteries|gingerbread house kit|pet food|dog food|cat food|cards|gift card|shampoo|conditioner|toothpaste|soap|lotion|razors?|deodorant)\b/i;
+  /\b(beer|wine|wines|spirits|liquor|vodka|whiskey|bourbon|tequila|rum|seltzers?|hard cider|coors|budweiser|miller|modelo|corona|bath tissue|paper towels?|napkins|aluminum foil|foil|trash bags|detergent|dish soap|diapers|wipes|batteries|gingerbread house kit|pet food|dog food|cat food|dog treats|cat treats|cards|gift card|shampoo|conditioner|toothpaste|soap|lotion|razors?|deodorant|haircare|body wash|cocktails?|750 ?ml|poinsettias?|arrangements|bouquets?|flowers|plush|toys?|ziploc|storage bags|freezer bags)\b/i;
 // Store-ad meat words the recipe diet filter (tuned for video titles) doesn't cover.
 const AD_MEAT = /\b(hams?|turkeys?|lunch ?meats?|jerky|deli trays?|hot ?dogs?|mini dogs|pretzel dogs|salami|prosciutto|bologna|kielbasa|bratwursts?|brats)\b/i;
 
@@ -199,7 +199,7 @@ const TILE_TOOL = {
             size_text: { type: ["string", "null"], description: "Package size if printed: '14.5-15.25 oz.', '5 lb.', '12 ct.'. Else null." },
             was_price: { type: ["number", "null"], description: "Regular price for the same quantity if printed as a price ('Reg. $3.99'). Else null; don't compute it from 'Save $X'." },
             note: { type: ["string", "null"], description: "Conditions printed with the deal, short: 'with Jewel-Osco for U', 'digital coupon', 'when you buy 4', 'limit 2', 'mix & match'. Else null." },
-            category: { type: "string", enum: [...CATEGORIES], description: "produce = fresh fruit, vegetables, herbs; grocery = other food and drink; other = not food." },
+            category: { type: "string", enum: [...CATEGORIES], description: "produce = fresh fruit, vegetables, herbs; grocery = other food and non-alcoholic drink; other = anything else (alcohol, household, personal care, flowers, toys, pet items)." },
           },
           required: ["tile_id", "readable", "price", "quantity", "per", "size_text", "was_price", "note", "category"],
         },
@@ -264,8 +264,9 @@ export async function readFlyerTiles(
     }
     // The name comes from the listing (it names every product the deal covers), never from Claude.
     const item = normalizeItem({ ...raw, name: tile.name, variants: null });
-    if (item) items.push({ ...item, tile_id: tile.id });
-    else skipped.push({ tile_id: tile.id, reason: "unreadable" });
+    if (!item) skipped.push({ tile_id: tile.id, reason: "unreadable" });
+    else if (item.category === "other") skipped.push({ tile_id: tile.id, reason: "not food" }); // alcohol, household, flowers…
+    else items.push({ ...item, tile_id: tile.id });
   }
   for (const t of toRead) if (!answered.has(t.id)) skipped.push({ tile_id: t.id, reason: "not answered" });
   return { items, skipped };

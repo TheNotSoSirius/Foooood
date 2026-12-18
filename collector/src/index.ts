@@ -105,7 +105,8 @@ async function main() {
         const deal =
           d.quantity === 1 ? `$${d.price} per ${d.per}` : d.per === "lb" || d.per === "kg" ? `$${d.price} for ${d.quantity} ${d.per}` : `${d.quantity} for $${d.price} (${d.per})`;
         const note = d.note ? ` (${d.note})` : "";
-        log(`   deal: ${d.name}${d.size_text ? ` ${d.size_text}` : ""}${d.variants ? ` [${d.variants}]` : ""}: ${deal}${was}${note}, until ${d.valid_to ?? "?"}`);
+        const size = d.size_text && !d.name.toLowerCase().includes(d.size_text.toLowerCase()) ? ` ${d.size_text}` : "";
+        log(`   deal: ${d.name}${size}${d.variants ? ` [${d.variants}]` : ""}: ${deal}${was}${note}, until ${d.valid_to ?? "?"}`);
       }
       continue;
     }
