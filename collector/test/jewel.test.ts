@@ -2,7 +2,7 @@
 // Inline samples always run; Flipp responses saved by `npm run capture -- jewel` (collector/fixtures/jewel/, git-ignored)
 // are checked when present.
 import { existsSync, readFileSync } from "node:fs";
-import { chunks, flippData, flippItems, pickWeeklyAd, tilesFrom, toDeals } from "../src/adapters/jewel";
+import { chunks, flippAdsPage, flippData, flippItems, pickWeeklyAd, tilesFrom, toDeals } from "../src/adapters/jewel";
 
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -25,7 +25,7 @@ const data = {
 ok(pickWeeklyAd(data, "Jewel-Osco", "2026-12-17")?.id === 3, "current weekly ad picked (not specialty, old, other store, or preview)");
 ok(pickWeeklyAd(data, "jewel osco", "2026-12-24")?.id === 5, "overlap → the newest running ad; merchant match ignores punctuation/case");
 ok(pickWeeklyAd(data, "Jewel-Osco", "2027-02-01") === null && pickWeeklyAd({}, "Jewel-Osco", "2026-12-17") === null, "nothing running → null");
-ok(flippData("60188").endsWith("postal_code=60188") && flippItems(8268479).includes("/flyers/8268479/flyer_items"), "Flipp URLs");
+ok(flippAdsPage("60188") === "https://flipp.com/en-us/weekly_ads?postal_code=60188" && flippData("60188").endsWith("postal_code=60188") && flippItems(8268479).includes("/flyers/8268479/flyer_items"), "Flipp URLs");
 
 const items = [
   { id: 10, name: "Hass Avocados,  Green Kiwi", price: "0.29", cutout_image_url: "https://f.wishabi.net/page_items/1/10/extra_large.jpg" },

@@ -1,8 +1,8 @@
 // Jewel-Osco: its own site and its Instacart storefront both block automated browsers, so the collector does NOT use
 // them. Instead it reads Jewel's weekly ad from Flipp, the weekly-ad app that publishes it for the owner's ZIP:
-//   1. Open flipp.com like a visitor and read the answers the page itself gets from Flipp's web API:
-//      /api/flipp/data?postal_code=… lists the ads near the ZIP (the ZIP is remembered in this store's browser
-//      profile, set once with `npm run capture -- jewel`), /flyers/<id>/flyer_items lists one ad's items.
+//   1. Open Flipp's weekly-ads page for the ZIP (where entering a ZIP on flipp.com leads) like a visitor, and read
+//      the answers the page itself gets from Flipp's web API: /api/flipp/data?postal_code=… lists the ads near the
+//      ZIP; then open the Jewel ad's link, whose page loads /flyers/<id>/flyer_items (the ad's items).
 //   2. Pick Jewel-Osco's current "Weekly Ad"; skip it if an earlier run already read it (unless --reread).
 //   3. Items list a name and a price but not the terms (per lb? 10 for $10? card only?), so the backend has Claude
 //      read each item's ad tile (by its URL on Flipp's image server), 10 tiles per request. Meat and non-food
@@ -12,7 +12,7 @@
 import type { Page } from "playwright";
 import type { AdapterContext, AdapterOutput, DealItem, FlippTile, StoreAdapter, TileDeal } from "../types";
 
-export const FLIPP_HOME = "https://flipp.com/";
+export const flippAdsPage = (zip: string) => `https://flipp.com/en-us/weekly_ads?postal_code=${encodeURIComponent(zip)}`;
 export const flippData = (zip: string) => `https://dam.flippenterprise.net/api/flipp/data?locale=en&postal_code=${encodeURIComponent(zip)}`;
 export const flippItems = (flyerId: number | string) => `https://dam.flippenterprise.net/api/flipp/flyers/${flyerId}/flyer_items?locale=en`;
 export const TILES_PER_READ = 10;
@@ -90,13 +90,11 @@ export const jewelAdapter: StoreAdapter = {
         page,
         ctx,
         (u) => u.includes("/api/flipp/data?") && u.includes(`postal_code=${zip}`),
-        async () => (await page.goto(FLIPP_HOME, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT }))?.status()
+        async () => (await page.goto(flippAdsPage(zip), { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT }))?.status()
       );
     } catch (e) {
       if ((e as Error).name === "BlockedError") throw e;
-      throw new Error(
-        `Flipp didn't load the ads for ${zip}. Run \`npm run capture -- jewel\`, go to flipp.com, enter ${zip}, then close the window.`
-      );
+      throw new Error(`Flipp's weekly-ads page didn't load the ads for ${zip} (did Flipp change?)`);
     }
     const flyer = pickWeeklyAd(data, merchant, chicagoToday());
     if (!flyer) throw new Error(`no current ${merchant} weekly ad on Flipp for ${zip}`);
