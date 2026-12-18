@@ -2,7 +2,7 @@
 // Inline samples always run; Flipp responses saved by `npm run capture -- jewel` (collector/fixtures/jewel/, git-ignored)
 // are checked when present.
 import { existsSync, readFileSync } from "node:fs";
-import { chunks, flippAdsPage, flippData, flippItems, pickWeeklyAd, tilesFrom, toDeals } from "../src/adapters/jewel";
+import { chunks, isRateLimit, readPaced, flippAdsPage, flippData, flippItems, pickWeeklyAd, tilesFrom, toDeals } from "../src/adapters/jewel";
 
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -42,6 +42,25 @@ const deals = toDeals("https://x/flyers/3/flyer_items", data.flyers[2] as any, [
   { tile_id: "10", name: "Hass Avocados, Green Kiwi", variants: null, size_text: null, price: 0.29, quantity: 1, per: "each", was_price: null, category: "produce", note: "with Jewel-Osco for U" },
 ]);
 ok(deals[0].valid_from === "2026-12-16" && deals[0].valid_to === "2026-12-24" && deals[0].flyer_url.endsWith("/flyer_items") && !("tile_id" in deals[0]), "deals get the ad's dates and url");
+
+// Pacing: rate-limit errors wait and retry the same batch; other errors stop the run.
+ok(isRateLimit(new Error("Claude 429: This request would exceed your organization's rate limit")) && !isRateLimit(new Error("Claude 400")), "rate limit recognised");
+const pacing = async () => {
+  let calls = 0;
+  const got = await readPaced([1, 2, 3], async (b) => {
+    calls++;
+    if (b === 2 && calls === 2) throw new Error("Claude 429: rate limit");
+    return b * 10;
+  }, 5, 5);
+  ok(JSON.stringify(got) === "[10,20,30]" && calls === 4, `429 → wait, same batch retried (${calls} calls)`);
+  let failed = false;
+  await readPaced([1], async () => { throw new Error("Claude 400: bad"); }, 1, 1).catch(() => (failed = true));
+  ok(failed, "other errors aren't retried");
+  const t0 = Date.now();
+  await readPaced([1, 2, 3], async (b) => b, 40, 1);
+  ok(Date.now() - t0 >= 75, `reads spaced out (${Date.now() - t0} ms for 3 reads at 40 ms)`);
+};
+await pacing();
 
 const dataFile = new URL("../fixtures/jewel/002-api.json", import.meta.url).pathname;
 const itemsFile = new URL("../fixtures/jewel/003-api.json", import.meta.url).pathname;

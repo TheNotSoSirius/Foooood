@@ -16,7 +16,33 @@ export const flippAdsPage = (zip: string) => `https://flipp.com/en-us/weekly_ads
 export const flippData = (zip: string) => `https://dam.flippenterprise.net/api/flipp/data?locale=en&postal_code=${encodeURIComponent(zip)}`;
 export const flippItems = (flyerId: number | string) => `https://dam.flippenterprise.net/api/flipp/flyers/${flyerId}/flyer_items?locale=en`;
 export const TILES_PER_READ = 10;
-const PARALLEL_READS = 3;
+// Claude fetches the tile images itself, and its URL fetching is limited to 100 images a minute: one read of
+// 10 tiles at a time, started at least 7 s apart (≤ ~86 images a minute), and a wait + retry if it's hit anyway.
+export const READ_SPACING_MS = 7_000;
+const RATE_LIMIT_WAIT_MS = 65_000;
+const RATE_LIMIT_RETRIES = 3;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const isRateLimit = (e: unknown) => /\b429\b|rate limit/i.test(String((e as Error)?.message ?? e));
+
+/** Read batches one by one, spaced out; on Claude's rate limit, wait a minute and retry the same batch. */
+export async function readPaced<B, R>(batches: B[], read: (b: B) => Promise<R>, spacingMs = READ_SPACING_MS, waitMs = RATE_LIMIT_WAIT_MS, log = (_: string) => {}) {
+  const out: R[] = [];
+  for (const [i, b] of batches.entries()) {
+    const started = Date.now();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        out.push(await read(b));
+        break;
+      } catch (e) {
+        if (!isRateLimit(e) || attempt >= RATE_LIMIT_RETRIES) throw e;
+        log(`Claude's rate limit reached at read ${i + 1}/${batches.length}; waiting ${Math.round(waitMs / 1000)} s`);
+        await sleep(waitMs);
+      }
+    }
+    if (i < batches.length - 1) await sleep(Math.max(0, spacingMs - (Date.now() - started)));
+  }
+  return out;
+}
 
 export interface FlippFlyer {
   id: number;
@@ -124,11 +150,9 @@ export const jewelAdapter: StoreAdapter = {
     const read: TileDeal[] = [];
     const skipped = new Map<string, number>();
     const batches = chunks(tiles, TILES_PER_READ);
-    for (const group of chunks(batches, PARALLEL_READS)) {
-      for (const r of await Promise.all(group.map((b) => ctx.readTiles(b)))) {
-        read.push(...r.items);
-        for (const s of r.skipped) skipped.set(s.reason, (skipped.get(s.reason) ?? 0) + 1);
-      }
+    for (const r of await readPaced(batches, (b) => ctx.readTiles(b), READ_SPACING_MS, RATE_LIMIT_WAIT_MS, ctx.log)) {
+      read.push(...r.items);
+      for (const s of r.skipped) skipped.set(s.reason, (skipped.get(s.reason) ?? 0) + 1);
     }
     const deals = toDeals(url, flyer, read);
     const why = [...skipped.entries()].map(([k, v]) => `${v} ${k}`).join(", ");
