@@ -73,7 +73,18 @@ page.on("load", () => void saveCookies());
 
 console.log(`Opening ${STORE_SITES[storeId]} … pick your local store, search 2 items, then close the window.`);
 await page.goto(STORE_SITES[storeId]);
-await new Promise<void>((resolve) => context.on("close", () => resolve()));
+// On a Mac, closing the last window leaves the browser running (no Cmd+Q), so finish when no tab is left too.
+await new Promise<void>((resolve) => {
+  context.on("close", () => resolve());
+  context.on("page", (p) => p.on("close", lastTabClosed));
+  page.on("close", lastTabClosed);
+  async function lastTabClosed() {
+    if (context.pages().length > 0) return;
+    await saveCookies();
+    await context.close().catch(() => {});
+    resolve();
+  }
+});
 clearInterval(timer);
 await saving.catch(() => {});
 console.log(`Done. Files are in collector/fixtures/${storeId}/`);
