@@ -10,7 +10,7 @@
     "capture": "tsx src/capture.ts",
     "watch": "tsx src/watch.ts",
     "set-store": "tsx src/set-store.ts",
-    "test": "tsx test/guard.test.ts && tsx test/run.test.ts && tsx test/aldi.test.ts && tsx test/patel.test.ts",
+    "test": "tsx test/guard.test.ts && tsx test/run.test.ts && tsx test/aldi.test.ts && tsx test/patel.test.ts && tsx test/jewel.test.ts",
     "typecheck": "tsc --noEmit",
     "install-schedule": "zsh scripts/install-launchd.sh",
     "uninstall-schedule": "zsh scripts/uninstall-launchd.sh"

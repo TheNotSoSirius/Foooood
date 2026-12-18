@@ -40,6 +40,7 @@ export interface FlyerItem {
   per: "lb" | "kg" | "each" | "bunch" | "pack";
   was_price: number | null;
   category: "produce" | "grocery" | "other";
+  note?: string | null;
 }
 
 /** What Claude read from one piece of a flyer image. */
@@ -48,6 +49,21 @@ export interface FlyerPiece {
   valid_from: string | null;
   valid_to: string | null;
   items: FlyerItem[];
+}
+
+/** One item of a Flipp weekly ad, sent to the backend so Claude can read its ad tile. */
+export interface FlippTile {
+  id: string;
+  name: string;
+  price: string;
+  image_url: string;
+}
+export interface TileDeal extends FlyerItem {
+  tile_id: string;
+}
+export interface TileRead {
+  items: TileDeal[];
+  skipped: { tile_id: string; reason: string }[];
 }
 
 export interface DealItem extends FlyerItem {
@@ -95,6 +111,8 @@ export interface AdapterContext {
   checkBlocked: (status?: number) => Promise<void>;
   /** Flyer stores: have the backend (Claude) read one piece of a flyer image. Nothing is stored by this call. */
   readFlyer: (piece: { media_type: "image/jpeg" | "image/png"; data: string }) => Promise<FlyerPiece>;
+  /** Flipp stores: have the backend (Claude) read up to 10 weekly-ad tiles. Nothing is stored by this call. */
+  readTiles: (tiles: FlippTile[]) => Promise<TileRead>;
   /** Read flyers again even if a previous run already read them (--reread). */
   reread: boolean;
 }

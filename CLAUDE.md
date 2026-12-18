@@ -344,6 +344,19 @@ Progress:
       list level; names often hold several products ("Hass Avocados, Green Kiwi, Lemons or Cucumbers").
   Flipp also lists ALDI, Walmart, Costco, Mariano's, Meijer, Target... for 60188 (Walmart sale items via Flipp later).
   Fixtures: collector/fixtures/jewel/002-api.json (data), 003-api.json (flyer_items).
+- 2026-12-17 Owner asked for Selenium + undetected-chromedriver, then to change the rule. Claude declined: building
+  tools to disguise automation and get past a site's bot protection is a limit of Claude's, not just a project rule.
+  Owner asked about realdataapi.com (managed scraping, sales-quoted, budgets from "under $500"/mo) -> chose Flipp.
+- 2026-12-17 Jewel via FLIPP BUILT (needs migration 0008 + deploy + jewel store row back to source 'collector'):
+  * collector/src/adapters/jewel.ts: open flipp.com, GET Flipp's data API for the store zip, pick merchant
+    store_ref ("Jewel-Osco") "Weekly Ad" running today (Chicago), skip if known, GET flyer_items, keep priced items
+    with an f.wishabi.net tile image, send tiles 10 per request (3 in parallel) to /admin/collect/flyer/tiles.
+  * Worker: skips meat (diet.ts + AD_MEAT: ham, turkey, lunchmeat, jerky, dogs...) and non-food (alcohol, paper,
+    shampoo...) without calling Claude; Claude reads tiles BY URL (image source type url) with listing name + price;
+    name always kept from the listing (covers every product of a multi-product deal); readable=false for BOGO/%/$ off.
+  * deals.note (migration 0008) holds conditions ("with Jewel-Osco for U", "when you buy 4", "limit 2").
+  * FLYER_DAILY_CAP 100 (Jewel ~30 batches/week; a dry run reads again). match.ts now accepts plurals (onion→onions).
+  * Expect ~296 tiles read of 381 priced (64 meat + ~21 non-food skipped in the 12/16 ad).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 

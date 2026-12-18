@@ -5,6 +5,7 @@
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
 // Price collector (Phase 2): GET /admin/collect/jobs, POST /admin/collect/results, GET+POST /admin/watch, POST /admin/stores
 // Flyers (P3): POST /admin/collect/flyer/read (one image piece → sale items, via Claude)
+//              POST /admin/collect/flyer/tiles (Flipp weekly-ad tiles → deal terms, via Claude)
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
 
@@ -17,7 +18,7 @@ import { parsePrefs } from "./prefs";
 import {
   CollectError, getJobs, ingestResults, latestPrices, listWatch, purgePrices, ResultsBody, storesStatus, updateStore, updateWatch,
 } from "./collect";
-import { FlyerError, listDeals, readFlyerPiece } from "./flyer";
+import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
 
 export interface Env {
   DB: D1Database;
@@ -111,6 +112,13 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     case "/admin/collect/flyer/read":
       try {
         return json(await readFlyerPiece(env.DB, body, { ...claudeConfig(env), dailyCap: env.FLYER_DAILY_CAP }));
+      } catch (e) {
+        if (e instanceof FlyerError) return json({ error: "flyer_read_failed", message: e.message }, e.status);
+        throw e;
+      }
+    case "/admin/collect/flyer/tiles":
+      try {
+        return json(await readFlyerTiles(env.DB, body, { ...claudeConfig(env), dailyCap: env.FLYER_DAILY_CAP }));
       } catch (e) {
         if (e instanceof FlyerError) return json({ error: "flyer_read_failed", message: e.message }, e.status);
         throw e;

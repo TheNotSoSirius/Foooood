@@ -4,10 +4,11 @@
 import type { StoreAdapter } from "../types";
 import { aldiAdapter } from "./aldi";
 import { patelAdapter } from "./patel";
+import { jewelAdapter } from "./jewel";
 
 export const adapters: Record<string, StoreAdapter> = {
   aldi: aldiAdapter, //       P2 (done)
   patel: patelAdapter, //     P3: weekly flyer images, read by Claude in the Worker
-  // jewel: jewelAdapter,     ← P3
+  jewel: jewelAdapter, //     P3: weekly ad via Flipp (Jewel's own site and Instacart block automated browsers)
   // walmart: walmartAdapter, ← P3
 };
