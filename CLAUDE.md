@@ -447,6 +447,25 @@ S4 BUILT 2026-12-18 (deploy only, no migration):
   buy, cost, source, note, estimate}]}], missing, single_store, savings, estimates, capped.
   App: PlanView.swift ("Where to Buy" button on the list -> sheet: total + summary, threshold stepper
   (@AppStorage extraStopThreshold, default $5), sections per store with subtotals, missing items, ≈ estimates).
+  OWNER VERIFIED S4 RUNS (2026-12-18); merged to main (ae23d49).
+2026-12-18 "S5 freshness" MISUNDERSTOOD: owner meant INVENTORY USE-BY REMINDERS, not price age. Price-age labels
+  were built then reverted (owner: remove them). Owner expects live, current prices per item (Aldi twice a week, can
+  go daily; flyers weekly; Jewel/Walmart regular prices only via receipts, S3 tabled).
+INVENTORY (Phase 4, brought forward) BUILT 2026-12-18 (needs migration 0010 + deploy):
+  Owner answers: reminders BOTH 9 am the day before AND 9 am on the use-by day; items checked off on the shopping list
+  go into Inventory AUTOMATICALLY.
+  Backend src/shelf.ts: POST /v1/shelf-life {items:[{key,name}]} -> {items:[{key, days 1-730, storage counter|fridge|
+  freezer|pantry, tip}], capped}; Claude suggests once per item (forced tool save_shelf_life, SHELF_DAILY_CAP=20,
+  quota kind 'shelf'), kept in shelf_life table for good.
+  App: InventoryItem.swift (SwiftData: key, name, boughtAt, useWithinDays (nil = assume 7 until known), storage, tip;
+  useBy = start of bought day + days; daysLeft; useSoon <= 2; ShelfLifeMemory = owner's days per key in
+  UserDefaults, wins; addToInventory (one row per purchase); removeInventoryBoughtToday (uncheck = undo)),
+  UseByReminders.swift (UNUserNotificationCenter; rebuilt from the whole inventory on every change; items due the
+  same day share one notification; permission asked when the first item goes in), InventoryView.swift (Inventory
+  tab: add field "bought today", Use soon / Later sections sorted by use-by, colors, swipe Used Up / Tossed, tap to
+  edit bought date + "Good for N days" (remembered)). ShoppingListView: checking an item = addToInventory.
+  ContentView: Inventory tab (badge = use-soon count), fills shelf life from the server, reschedules reminders.
+  Schema = [KeptRecipe, ShoppingItem, InventoryItem].
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
