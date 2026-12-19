@@ -28,7 +28,7 @@ ok(kg("Dozen", 3.6)!.unit_price === 0.3 && kg("Dozen", 3.6)!.unit_basis === "eac
 // ---- D1 stand-in
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
