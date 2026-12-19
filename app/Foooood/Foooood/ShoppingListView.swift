@@ -3,7 +3,7 @@
 //  Foooood
 //
 //  Phase 3 / S1: the List tab. Type an item to add it, or add a recipe's ingredients from the recipe screen.
-//  Tap the circle when an item is in the cart. Swipe for "Have it" (stays on the list, not bought) or Delete.
+//  Tap the circle when an item is in the cart. Swipe right for "Have It" (moves it to At Home) or left to Delete.
 //  S2: each item to buy shows its best price; tap it for every matching product (and "Not This").
 //  "Buy what from where" comes later (S4).
 //
@@ -23,7 +23,8 @@ struct ShoppingListView: View {
     @FocusState private var addFieldFocused: Bool
 
     private var toBuy: [ShoppingItem] { items.filter { !$0.haveIt && !$0.bought } }
-    private var atHome: [ShoppingItem] { items.filter { $0.haveIt && !$0.bought } }
+    /// Marked "Have It" before that moved items to At Home; tidied up on open.
+    private var leftoverHaveIt: [ShoppingItem] { items.filter { $0.haveIt && !$0.bought } }
     private var inCart: [ShoppingItem] { items.filter(\.bought) }
     private var toBuyKeys: [String] { toBuy.map(\.key).sorted() }
 
@@ -61,7 +62,7 @@ struct ShoppingListView: View {
                                 row(item, prices: prices[item.key] ?? (prices.isEmpty ? nil : ItemMatches(key: item.key, matches: [], maybe: [])))
                             }
                                 .swipeActions(edge: .leading) {
-                                    Button("Have It", systemImage: "house") { setHaveIt(item, true) }
+                                    Button("Have It", systemImage: "house") { haveIt(item) }
                                         .tint(.teal)
                                 }
                                 .swipeActions(edge: .trailing) { deleteButton(item) }
@@ -74,23 +75,6 @@ struct ShoppingListView: View {
                         } else if !prices.isEmpty {
                             Text("Each store's best price, cheapest in green. Tap an item for every product and to correct matches.")
                         }
-                    }
-                }
-
-                if !atHome.isEmpty {
-                    Section {
-                        ForEach(atHome) { item in
-                            row(item)
-                                .swipeActions(edge: .leading) {
-                                    Button("Need It", systemImage: "cart") { setHaveIt(item, false) }
-                                        .tint(.orange)
-                                }
-                                .swipeActions(edge: .trailing) { deleteButton(item) }
-                        }
-                    } header: {
-                        SectionHeading(title: "Have at Home", count: atHome.count, color: .teal)
-                    } footer: {
-                        Text("Also in At Home. Swipe right on an item to move it back to To buy.")
                     }
                 }
 
@@ -129,6 +113,7 @@ struct ShoppingListView: View {
                     feedback: { candKey, verdict in await sendFeedback(itemKey: key, candKey: candKey, verdict: verdict) }
                 )
             }
+            .task { for item in leftoverHaveIt { haveIt(item) } }
             .task(id: toBuyKeys) {
                 // Wait a moment so typing several items asks once.
                 try? await Task.sleep(for: .milliseconds(700))
@@ -168,7 +153,7 @@ struct ShoppingListView: View {
                     withAnimation { for item in items { context.delete(item) } }
                 }
             } message: {
-                Text("Removes all \(items.count) items. Items you marked Have It are remembered for next time.")
+                Text("Removes all \(items.count) items. Things you swiped Have It on stay remembered for next time.")
             }
         }
     }
@@ -225,19 +210,15 @@ struct ShoppingListView: View {
         }
     }
 
-    /// "Have It" also puts the item in At Home (once; tap it there to set when it was bought).
-    /// "Need It" takes back an At Home entry added today.
-    private func setHaveIt(_ item: ShoppingItem, _ haveIt: Bool) {
-        withAnimation { item.haveIt = haveIt }
-        PantryMemory.set(item.key, haveIt: haveIt)
-        if haveIt {
-            if !context.hasInventory(key: item.key) {
-                context.addToInventory(name: item.name, key: item.key)
-                Task { await UseByReminders.requestPermissionIfNeeded() }
-            }
-        } else {
-            context.removeInventoryBoughtToday(key: item.key)
+    /// "Have It": off the list and into At Home (once; tap it there to set when it was bought).
+    /// Remembered, so it starts unticked next time a recipe's ingredients are added.
+    private func haveIt(_ item: ShoppingItem) {
+        PantryMemory.set(item.key, haveIt: true)
+        if !context.hasInventory(key: item.key) {
+            context.addToInventory(name: item.name, key: item.key)
+            Task { await UseByReminders.requestPermissionIfNeeded() }
         }
+        withAnimation { context.delete(item) }
     }
 
     /// Checked off = bought today: it goes into the Inventory (with a use-by reminder). Unchecked = undo.

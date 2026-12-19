@@ -494,6 +494,9 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) (sidebar on Mac).
   iOS only: .tabBarMinimizeBehavior(.onScrollDown) and a tabViewBottomAccessory strip ("Use today: spinach…" →
   Kitchen/At Home, else "N to buy · Where to Buy" → Kitchen/List; hidden when nothing, iOS 26.1+).
+2026-12-19 Tonight: Back/Next arrows removed (owner: redundant; swipe + dots). List: no "Have at home" section
+  any more (owner: one place only). Swipe "Have It" = PantryMemory + add to At Home (unless already there) + delete
+  from the list; leftover haveIt rows are moved the same way when the list opens.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
