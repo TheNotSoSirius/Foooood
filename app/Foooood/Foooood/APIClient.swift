@@ -91,6 +91,11 @@ struct APIClient: Sendable {
         try await post("v1/plan", PlanBody(items: items, threshold: threshold))
     }
 
+    /// Inventory: how many days each item stays good after buying (suggested once per item, then remembered).
+    func shelfLife(_ items: [MatchRequestItem]) async throws -> ShelfLifeResponse {
+        try await post("v1/shelf-life", MatchBody(items: items))
+    }
+
     private struct PlanBody: Encodable { let items: [PlanRequestItem]; let threshold: Double }
     private struct MatchBody: Encodable { let items: [MatchRequestItem] }
     private struct FeedbackBody: Encodable { let itemKey: String; let candKey: String; let verdict: String }
@@ -141,4 +146,15 @@ extension Error {
     var isCancellation: Bool {
         self is CancellationError || (self as? URLError)?.code == .cancelled
     }
+}
+
+struct ShelfLifeResponse: Decodable, Sendable {
+    struct Item: Decodable, Sendable {
+        let key: String
+        let days: Int
+        let storage: String
+        let tip: String?
+    }
+    let items: [Item]
+    let capped: Bool
 }

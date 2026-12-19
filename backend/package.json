@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "db:migrate:local": "wrangler d1 migrations apply foooood --local",
     "db:migrate:remote": "wrangler d1 migrations apply foooood --remote",
-    "test": "tsx test/diet.test.ts && tsx test/m1.test.ts && tsx test/m2.test.ts && tsx test/search.test.ts && tsx test/m3.test.ts && tsx test/rank.test.ts && tsx test/prefs.test.ts && tsx test/collect.test.ts && tsx test/flyer.test.ts && tsx test/shop.test.ts && tsx test/plan.test.ts"
+    "test": "tsx test/diet.test.ts && tsx test/m1.test.ts && tsx test/m2.test.ts && tsx test/search.test.ts && tsx test/m3.test.ts && tsx test/rank.test.ts && tsx test/prefs.test.ts && tsx test/collect.test.ts && tsx test/flyer.test.ts && tsx test/shop.test.ts && tsx test/plan.test.ts && tsx test/shelf.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",

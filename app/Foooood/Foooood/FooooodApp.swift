@@ -13,7 +13,7 @@ struct FooooodApp: App {
     @State private var prefs = PreferencesStore()
 
     var sharedModelContainer: ModelContainer = {
-        let schema = Schema([KeptRecipe.self, ShoppingItem.self])
+        let schema = Schema([KeptRecipe.self, ShoppingItem.self, InventoryItem.self])
         // A store of its own ("Foooood"), so the template's old Item store never needs migrating.
         let configuration = ModelConfiguration("Foooood", schema: schema, isStoredInMemoryOnly: false)
         do {

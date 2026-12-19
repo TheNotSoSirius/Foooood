@@ -165,7 +165,7 @@ struct ShoppingListView: View {
     private func row(_ item: ShoppingItem, prices matches: ItemMatches? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button {
-                withAnimation { item.bought.toggle() }
+                toggleBought(item)
             } label: {
                 Image(systemName: item.bought ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(item.bought ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
@@ -217,6 +217,17 @@ struct ShoppingListView: View {
         PantryMemory.set(item.key, haveIt: haveIt)
     }
 
+    /// Checked off = bought today: it goes into the Inventory (with a use-by reminder). Unchecked = undo.
+    private func toggleBought(_ item: ShoppingItem) {
+        withAnimation { item.bought.toggle() }
+        if item.bought {
+            context.addToInventory(name: item.name, key: item.key)
+            Task { await UseByReminders.requestPermissionIfNeeded() }
+        } else {
+            context.removeInventoryBoughtToday(key: item.key)
+        }
+    }
+
     private func loadPrices() async {
         let wanted = toBuy.map { MatchRequestItem(key: $0.key, name: $0.name) }
         guard !wanted.isEmpty else { return }
@@ -252,7 +263,7 @@ struct ShoppingListView: View {
 }
 
 #Preview("With items") {
-    let container = try! ModelContainer(for: ShoppingItem.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let container = try! ModelContainer(for: ShoppingItem.self, InventoryItem.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     let context = container.mainContext
     context.addToShoppingList(name: "potato", quantity: 500, unit: "g", recipe: "Dum Aloo")
     context.addToShoppingList(name: "potato", quantity: 1, unit: "kg", recipe: "Aloo Gobi")
@@ -264,5 +275,5 @@ struct ShoppingListView: View {
 
 #Preview("Empty") {
     ShoppingListView()
-        .modelContainer(for: ShoppingItem.self, inMemory: true)
+        .modelContainer(for: [ShoppingItem.self, InventoryItem.self], inMemory: true)
 }

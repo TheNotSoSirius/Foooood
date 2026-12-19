@@ -1,0 +1,214 @@
+//
+//  InventoryView.swift
+//  Foooood
+//
+//  The Inventory tab: what's at home, soonest to go bad first. Items checked off on the shopping list appear here
+//  automatically; add others by typing. Swipe right when used up, left when tossed. Tap to change the bought date or
+//  how many days it stays good (remembered for next time).
+//
+
+import SwiftData
+import SwiftUI
+
+struct InventoryView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \InventoryItem.boughtAt) private var items: [InventoryItem]
+    @State private var newItem = ""
+    @State private var editing: InventoryItem?
+    @State private var remindersDenied = false
+    @FocusState private var addFieldFocused: Bool
+
+    private var sorted: [InventoryItem] { items.sorted { $0.useBy < $1.useBy } }
+    private var soon: [InventoryItem] { sorted.filter(\.useSoon) }
+    private var later: [InventoryItem] { sorted.filter { !$0.useSoon } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    TextField("Add something you bought today", text: $newItem)
+                        .focused($addFieldFocused)
+                        .submitLabel(.done)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .onSubmit(addTyped)
+                } footer: {
+                    if remindersDenied {
+                        Text("Reminders are off. Turn on notifications for Foooood in Settings to get them.")
+                    } else if !items.isEmpty {
+                        Text("Reminders at 9 am the day before and the morning of each use-by day.")
+                    }
+                }
+
+                if !soon.isEmpty {
+                    Section("Use soon (\(soon.count))") {
+                        ForEach(soon) { row($0) }
+                    }
+                }
+                if !later.isEmpty {
+                    Section("Later (\(later.count))") {
+                        ForEach(later) { row($0) }
+                    }
+                }
+            }
+            .overlay {
+                if items.isEmpty {
+                    ContentUnavailableView {
+                        Label("Nothing here yet", systemImage: "refrigerator")
+                    } description: {
+                        Text("Items you check off on your shopping list show up here, with a reminder before they go bad.")
+                    }
+                    .allowsHitTesting(false)
+                    .padding(.top, 120)
+                }
+            }
+            .navigationTitle("Inventory")
+            .sheet(item: $editing) { item in
+                NavigationStack {
+                    InventoryEditView(item: item)
+                }
+                #if os(macOS)
+                .frame(minWidth: 380, minHeight: 320)
+                #endif
+            }
+            .task(id: items.count) { remindersDenied = await UseByReminders.isDenied() }
+        }
+    }
+
+    private func row(_ item: InventoryItem) -> some View {
+        Button {
+            editing = item
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(item.name.capitalized(with: .current))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Text(leftText(item))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(color(item))
+                }
+                Text(detailText(item))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let tip = item.tip {
+                    Text(tip)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .italic()
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .leading) {
+            Button("Used Up", systemImage: "checkmark") { remove(item) }
+                .tint(.green)
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Tossed", systemImage: "trash", role: .destructive) { remove(item) }
+        }
+        .contextMenu {
+            Button("Used Up", systemImage: "checkmark") { remove(item) }
+            Button("Tossed", systemImage: "trash", role: .destructive) { remove(item) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens details. Swipe right when used up, left when tossed.")
+    }
+
+    private func leftText(_ item: InventoryItem) -> String {
+        switch item.daysLeft {
+        case ..<0: "Past use-by"
+        case 0: "Use today"
+        case 1: "1 day left"
+        default: "\(item.daysLeft) days left"
+        }
+    }
+
+    private func color(_ item: InventoryItem) -> Color {
+        switch item.daysLeft {
+        case ...0: .red
+        case 1...2: .orange
+        default: .secondary
+        }
+    }
+
+    private func detailText(_ item: InventoryItem) -> String {
+        let bought = item.boughtAt.formatted(.dateTime.month(.abbreviated).day())
+        let useBy = item.useBy.formatted(.dateTime.month(.abbreviated).day())
+        var parts = ["Bought \(bought)", "use by \(useBy)\(item.useWithinDays == nil ? " (about a week, checking…)" : "")"]
+        if let storage = item.storage { parts.append(storage) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func remove(_ item: InventoryItem) {
+        withAnimation { context.delete(item) }
+    }
+
+    private func addTyped() {
+        let text = newItem.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        withAnimation { _ = context.addToInventory(name: text) }
+        newItem = ""
+        addFieldFocused = true
+        Task { await UseByReminders.requestPermissionIfNeeded() }
+    }
+}
+
+/// Change when it was bought and how long it stays good. The number of days is remembered for this item.
+struct InventoryEditView: View {
+    @Bindable var item: InventoryItem
+    @Environment(\.dismiss) private var dismiss
+
+    private var days: Binding<Int> {
+        Binding(
+            get: { item.useWithinDays ?? InventoryItem.assumedDays },
+            set: { value in
+                item.useWithinDays = value
+                ShelfLifeMemory.set(value, for: item.key)
+            }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                DatePicker("Bought", selection: $item.boughtAt, in: ...Date.now, displayedComponents: .date)
+                Stepper(value: days, in: 1...365) {
+                    Text("Good for \(days.wrappedValue) day\(days.wrappedValue == 1 ? "" : "s")")
+                }
+            } footer: {
+                Text("Use by \(item.useBy.formatted(date: .complete, time: .omitted)). The number of days is remembered for the next time you buy \(item.name).")
+            }
+            if let tip = item.tip {
+                Section("Tip") {
+                    Text(tip)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(item.name.capitalized(with: .current))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+    }
+}
+
+#Preview {
+    let container = try! ModelContainer(for: InventoryItem.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let context = container.mainContext
+    let avocado = InventoryItem(key: "avocado", name: "avocado", boughtAt: .now.addingTimeInterval(-3 * 86_400), useWithinDays: 4)
+    avocado.storage = "counter"
+    avocado.tip = "Ripen on the counter, then refrigerate."
+    context.insert(avocado)
+    context.insert(InventoryItem(key: "cilantro", name: "cilantro", useWithinDays: 7))
+    context.insert(InventoryItem(key: "rice", name: "basmati rice", useWithinDays: 365))
+    return InventoryView().modelContainer(container)
+}
