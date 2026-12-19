@@ -22,6 +22,7 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
 @main
 struct FooooodApp: App {
     @State private var prefs = PreferencesStore()
+    @State private var router = AppRouter()
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
@@ -42,8 +43,27 @@ struct FooooodApp: App {
         WindowGroup {
             ContentView()
                 .environment(prefs)
+                .environment(router)
         }
         .modelContainer(sharedModelContainer)
+        // Menu bar on the Mac, and keyboard shortcuts on an iPad with a keyboard.
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New List Item") {
+                    router.openKitchen(.list)
+                    router.addItemRequest += 1
+                }
+                .keyboardShortcut("n")
+            }
+            CommandMenu("Go") {
+                Button("Tonight") { router.tab = .tonight }.keyboardShortcut("1")
+                Button("Kitchen") { router.openKitchen(.list) }.keyboardShortcut("2")
+                Button("At Home") { router.openKitchen(.pantry) }.keyboardShortcut("2", modifiers: [.command, .shift])
+                Button("Recipes") { router.tab = .recipes }.keyboardShortcut("3")
+                Divider()
+                Button("Find a Recipe") { router.tab = .recipes }.keyboardShortcut("f")
+            }
+        }
         #if os(iOS)
         .backgroundTask(.appRefresh(PriceWatch.taskID)) { [container = sharedModelContainer] in
             await PriceWatch.backgroundRun(container: container)

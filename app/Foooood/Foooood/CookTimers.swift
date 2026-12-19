@@ -19,12 +19,17 @@ final class CookTimers {
         let id: UUID
         let label: String
         let ends: Date
+        /// The Live Activity showing it on the Lock Screen (iPhone), if one started.
+        var activityID: String? = nil
     }
 
     private(set) var running: [Running] = []
 
-    func start(_ label: String, seconds: Int) {
-        let timer = Running(id: UUID(), label: label, ends: .now.addingTimeInterval(TimeInterval(seconds)))
+    func start(_ label: String, seconds: Int, dish: String = "Foooood") {
+        var timer = Running(id: UUID(), label: label, ends: .now.addingTimeInterval(TimeInterval(seconds)))
+        #if os(iOS)
+        timer.activityID = CookActivity.start(dish: dish, label: label, ends: timer.ends)
+        #endif
         running.append(timer)
         let content = UNMutableNotificationContent()
         content.title = "Timer done"
@@ -40,6 +45,9 @@ final class CookTimers {
 
     func cancel(_ timer: Running) {
         running.removeAll { $0.id == timer.id }
+        #if os(iOS)
+        CookActivity.end(timer.activityID)
+        #endif
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.idPrefix + timer.id.uuidString])
     }
 }

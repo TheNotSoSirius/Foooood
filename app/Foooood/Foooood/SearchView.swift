@@ -23,7 +23,7 @@ struct SearchView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        AdaptiveNavigation(placeholder: "Pick a Recipe") {
             content
                 .navigationTitle("Recipes")
                 .searchable(text: $query, prompt: "Dish or ingredient, like paneer")

@@ -23,6 +23,8 @@ struct ShoppingListView: View {
     /// "Shopping now": group the list by store section.
     @AppStorage("listByAisle") private var byAisle = false
     @State private var showingReceipt = false
+    /// Optional so previews work without it.
+    @Environment(AppRouter.self) private var router: AppRouter?
     @State private var showingSpending = false
     @State private var sectionByKey: [String: StoreSection] = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
     private let api = APIClient()
@@ -106,13 +108,10 @@ struct ShoppingListView: View {
             }
             .overlay {
                 if items.isEmpty {
-                    ContentUnavailableView {
-                        Label("Your list is empty", systemImage: "cart")
-                    } description: {
-                        Text("Type an item above, or open a recipe and tap Add to List.")
-                    }
-                    .allowsHitTesting(false)
-                    .padding(.top, 120)
+                    EmptyState(art: "EmptyBasket", title: "Your List Is Empty",
+                               message: "Type an item above, open a recipe and tap Add to List, or plan the week and Shop for the Week.")
+                        .allowsHitTesting(false)
+                        .padding(.top, 120)
                 }
             }
             .themedList()
@@ -127,6 +126,7 @@ struct ShoppingListView: View {
             }
             .task { for item in leftoverHaveIt { haveIt(item) } }
             .task(id: toBuyKeys + [byAisle ? "aisle" : ""]) { await loadSections() }
+            .onChange(of: router?.addItemRequest) { addFieldFocused = true }
             .task(id: toBuyKeys) {
                 // Wait a moment so typing several items asks once.
                 try? await Task.sleep(for: .milliseconds(700))

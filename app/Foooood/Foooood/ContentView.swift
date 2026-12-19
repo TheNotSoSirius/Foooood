@@ -6,17 +6,40 @@
 import SwiftData
 import SwiftUI
 
+/// Which tab is showing, shared with the menu bar commands (⌘1–3, ⌘N, ⌘F) and widget links (foooood://…).
+@Observable
+final class AppRouter {
+    enum Tab: Hashable { case tonight, kitchen, recipes }
+    var tab: Tab = .tonight
+    /// Bumped by ⌘N: the shopping list focuses its add field.
+    var addItemRequest = 0
+
+    func openKitchen(_ section: KitchenSection) {
+        UserDefaults.standard.set(section.rawValue, forKey: KitchenSection.storageKey)
+        tab = .kitchen
+    }
+
+    /// foooood://tonight, foooood://kitchen (the list), foooood://home (At Home).
+    func open(_ url: URL) {
+        switch url.host() {
+        case "kitchen": openKitchen(.list)
+        case "home": openKitchen(.pantry)
+        case "recipes": tab = .recipes
+        default: tab = .tonight
+        }
+    }
+}
+
 struct ContentView: View {
     private let api = APIClient()
     @State private var favorites = FavoritesStore()
     @Query(filter: #Predicate<ShoppingItem> { !$0.haveIt && !$0.bought }) private var toBuy: [ShoppingItem]
     @Query private var inventory: [InventoryItem]
-    @State private var tab: AppTab = .tonight
+    @Environment(AppRouter.self) private var router
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(KitchenSection.storageKey) private var kitchenSection: KitchenSection = .list
 
-    enum AppTab: Hashable { case tonight, kitchen, recipes }
+    typealias AppTab = AppRouter.Tab
 
     private var useSoon: [InventoryItem] { inventory.filter(\.useSoon).sorted { $0.useBy < $1.useBy } }
 
@@ -28,7 +51,8 @@ struct ContentView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab) {
+        @Bindable var nav = router
+        TabView(selection: $nav.tab) {
             Tab("Tonight", systemImage: "fork.knife", value: AppTab.tonight) {
                 TonightView(api: api)
             }
@@ -47,6 +71,7 @@ struct ContentView: View {
         #endif
         .environment(favorites)
         .fontDesign(.rounded)
+        .onOpenURL { router.open($0) }
         .task(id: unknownShelfLife) { await fillShelfLife(unknownShelfLife) }
         // Price drops: checked when the app comes to the front (at most every 20 hours), and in the background.
         .task(id: scenePhase) {
@@ -57,6 +82,7 @@ struct ContentView: View {
             #endif
         }
         .task(id: reminderSignature) {
+            WidgetBridge.saveSoon(inventory)
             await UseByReminders.reschedule(inventory.map { UseByReminders.Due(name: $0.name, useBy: $0.useBy, key: $0.key) })
         }
         #if os(macOS)
@@ -68,8 +94,7 @@ struct ContentView: View {
 
 extension ContentView {
     fileprivate func openKitchen(_ section: KitchenSection) {
-        kitchenSection = section
-        tab = .kitchen
+        router.openKitchen(section)
     }
 
     /// Ask the server how long new items stay good (it remembers; Claude suggests once per item).
@@ -140,6 +165,7 @@ private struct KitchenAccessory: ViewModifier {
 
 #Preview {
     ContentView()
+        .environment(AppRouter())
         .environment(PreferencesStore())
         .modelContainer(for: [KeptRecipe.self, ShoppingItem.self, InventoryItem.self], inMemory: true)
 }

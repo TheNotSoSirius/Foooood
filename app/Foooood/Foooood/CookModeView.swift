@@ -130,7 +130,7 @@ struct CookModeView: View {
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(StepTimes.find(in: step), id: \.self) { time in
                 Button {
-                    timers.start("Step \(number) · \(time.label)", seconds: time.seconds)
+                    timers.start("Step \(number) · \(time.label)", seconds: time.seconds, dish: title)
                 } label: {
                     Label("Start \(time.label) timer", systemImage: "timer")
                         .fontWeight(.semibold)

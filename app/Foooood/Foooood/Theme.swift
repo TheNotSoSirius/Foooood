@@ -109,6 +109,63 @@ struct AddField: View {
     }
 }
 
+/// On the Mac, a list on the left and the recipe on the right (with the app's sidebar, three columns).
+/// Elsewhere, a regular navigation stack.
+struct AdaptiveNavigation<Content: View>: View {
+    var placeholder = "Pick a Dish"
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        #if os(macOS)
+        NavigationSplitView {
+            content
+                .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
+        } detail: {
+            EmptyState(art: "EmptyBowl", title: placeholder, message: "Choose one on the left and its recipe opens here.")
+                .background(Theme.page)
+        }
+        #else
+        NavigationStack { content }
+        #endif
+    }
+}
+
+/// An empty screen with one of Foooood's own drawings (Assets: EmptyBasket, EmptyFridge, EmptyBowl, SleepyPot;
+/// drawn by app/design/make_empty_art.py).
+struct EmptyState<Actions: View>: View {
+    let art: String
+    let title: String
+    let message: String
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(art)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 200)
+                .accessibilityHidden(true)
+            Text(title)
+                .dishTitle(.title2)
+                .multilineTextAlignment(.center)
+            Text(message)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+            actions
+                .padding(.top, 4)
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension EmptyState where Actions == EmptyView {
+    init(art: String, title: String, message: String) {
+        self.init(art: art, title: title, message: message) { EmptyView() }
+    }
+}
+
 /// A small pill: "45 min", "Punjabi", "Serves 4".
 struct Chip: View {
     let text: String
