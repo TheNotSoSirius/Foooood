@@ -552,6 +552,8 @@ Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Acti
   NSSupportsLiveActivities, URL scheme foooood. Widget extension code waits in app/widgets-src/ until the owner adds
   the FooooodWidgets target (Widget Extension, Include Live Activity) + App Groups on both targets; then copy the
   files over Xcode's template files of the same names (Control + AppIntent become empty stubs).
+  2026-12-19 WIDGETS TABLED by owner (no target added). Code stays in app/widgets-src/; the app-side bridge does
+  nothing without the App Group, and cook-timer Live Activities only show once the extension exists.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
