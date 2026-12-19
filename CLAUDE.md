@@ -498,6 +498,22 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   any more (owner: one place only). Swipe "Have It" = PantryMemory + add to At Home (unless already there) + delete
   from the list; leftover haveIt rows are moved the same way when the list opens.
 
+## Phase 4: "More functional, more beautiful" (owner 2026-12-19: "do it all"; plan, waiting for go)
+Round 1 – Cooking (app only): Cook mode (full-screen steps, screen awake, swipe; tap "8 min" in a step -> timer with
+  a local notification when done), serving scaler (amounts on screen + Add to List), haptics/sounds on tick,
+  "new tonight" shimmer, recipe tint from the dish photo (average color of the thumbnail, contrast-checked).
+Round 2 – Kitchen smarts: At Home amounts ("used half"), waste tracker (Used / Tossed log -> monthly line), shop by
+  aisle (backend shelf-life call also returns a store section; list groups by it in a "Shopping now" mode),
+  "cook from what's at home" (have N of M on Tonight cards + filter), "use it up" (Tonight boosts dishes using
+  items near use-by; the reminder names one).
+Round 3 – Planning & money: week plan (SwiftData WeekPlan; picked dinners -> one merged list minus At Home),
+  price drop alerts (on open + background refresh, local notification; no push on the free team), monthly spend
+  (price at check-off; real once receipts land), receipt photo = S3 un-tabled (camera/photo -> Worker -> Claude
+  vision forced tool, RECEIPT_DAILY_CAP -> At Home items + real prices incl. Costco/Patel).
+Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Activity for cook-mode timers. Owner adds
+  the Widget Extension target in Xcode (File > New > Target, ~2 min); shared data through an App Group.
+  Illustrated empty states (original drawings, cairo script like the icon), Mac 3-column layout + shortcuts.
+
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
 - 2026-12-14: Branching: WorkingBranch → main via --no-ff merges.
