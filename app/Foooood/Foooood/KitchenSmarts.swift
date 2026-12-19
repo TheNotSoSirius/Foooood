@@ -49,6 +49,11 @@ struct KitchenStock {
         return staples.contains(key) || staples.contains { key.hasSuffix(" " + $0) }
     }
 
+    /// At Home (or a staple you always have), for the house icon next to a recipe's ingredient.
+    func isAtHome(_ ingredient: String) -> Bool {
+        homeItem(for: ingredient) != nil || isStaple(ingredient)
+    }
+
     /// nil when the recipe has no written ingredients. Optional ingredients don't count.
     func status(of recipe: Recipe?) -> Status? {
         guard let recipe, !recipe.watchOnly else { return nil }

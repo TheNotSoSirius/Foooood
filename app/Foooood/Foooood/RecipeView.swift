@@ -25,6 +25,7 @@ struct RecipeView: View {
     @State private var servings: Int?
     @State private var dishTint: DishTint.HSB?
     @Environment(\.colorScheme) private var colorScheme
+    @Query private var inventory: [InventoryItem]
     @Environment(\.openURL) private var openURL
     @Environment(\.modelContext) private var context
 
@@ -319,7 +320,8 @@ struct RecipeView: View {
     }
 
     private func ingredientsSection(_ recipe: Recipe) -> some View {
-        Section {
+        let stock = KitchenStock(inventory)
+        return Section {
             ForEach(Array(scaledIngredients(recipe).enumerated()), id: \.offset) { index, ingredient in
                 let checked = checkedIngredients.contains(index)
                 Button {
@@ -330,9 +332,17 @@ struct RecipeView: View {
                             .foregroundStyle(checked ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.tertiary))
                             .contentTransition(.symbolEffect(.replace))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(ingredient.text)
-                                .strikethrough(checked)
-                                .foregroundStyle(checked ? .secondary : .primary)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(ingredient.text)
+                                    .strikethrough(checked)
+                                    .foregroundStyle(checked ? .secondary : .primary)
+                                if stock.isAtHome(ingredient.name) {
+                                    Image(systemName: "house.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.herb)
+                                        .accessibilityLabel("At home")
+                                }
+                            }
                             if ingredient.optional {
                                 Text("Optional")
                                     .font(.caption)
@@ -364,7 +374,7 @@ struct RecipeView: View {
             } else if let added = addedToList {
                 Text("Added \(added) \(added == 1 ? "item" : "items") to your shopping list.")
             } else {
-                Text("Tap an ingredient to tick it off while you cook.")
+                Text("Tap an ingredient to tick it off while you cook. \(Image(systemName: "house.fill")) = already At Home.")
             }
         }
     }
