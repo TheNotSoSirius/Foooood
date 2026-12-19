@@ -366,6 +366,16 @@ Progress:
   several pages are read once (same name + price).
   COSTCO on Flipp = Costco.com online deals ("Flyer", "CP Grocery": gift sets, trees, sofas), NOT warehouse prices ->
   Costco stays receipts-only.
+- 2026-12-18 ALL current flyers per Flipp store (owner asked): Jewel has 8 (Weekly Ad, Organics Guide, Bake the Season
+  Bright, 5 Specialty Publications); each read once (known_flyers), one at a time. Daily cap hit mid-run -> keep what's
+  read, the rest waits for the next run (isDailyCap is NOT retried; Claude's per-minute 429 is). A flyer with 0 priced
+  items is recorded (skipped next time). Adapter can return {error} with partial data -> sent as status 'error'.
+  Backend 'no deals' error now only when the collector claimed deals (items>0) and none were valid; the collector
+  itself flags a weekly ad / Patel sale flyer that yields 0 deals.
+- 2026-12-18 Jewel's 8 flyers gave >300 deals -> results rejected ("too many deals (max 300)") and the run's reads
+  were lost. MAX_DEALS now 3000 (ingest already writes 100 statements per batch). Collector keeps every result in
+  ~/Library/Application Support/Foooood/unsent/ before sending; a failed send stays there and is sent FIRST on the
+  next run (before jobs, so its flyers count as read); dropped after 7 days (src/unsent.ts).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
