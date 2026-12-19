@@ -32,6 +32,8 @@ struct FeedVideo: Codable, Identifiable, Hashable, Sendable {
     var recipeStatus: String? = nil
     /// Tonight's Top 3 only: why it was picked, e.g. "From Your Food Lab · 2.1× its usual views · 35 min".
     var pickReason: String? = nil
+    /// Tonight's cards: "top3" (Tonight's Top 3) or "favorite" (more top dinners from the favorite channels).
+    var pickGroup: String? = nil
 
     /// English dish name when the recipe has been read, otherwise the video's title.
     var displayTitle: String { recipe?.title ?? title }

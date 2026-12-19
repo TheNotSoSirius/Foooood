@@ -21,7 +21,8 @@
 		// Claude calls per day for matching shopping-list items to products (each judges up to 150 pairs).
 		"MATCH_DAILY_CAP": "40",
 		// Claude calls per day for suggesting how long bought items stay good (each covers up to 60 items).
-		"SHELF_DAILY_CAP": "20"
+		"SHELF_DAILY_CAP": "20",
+		"RECEIPT_DAILY_CAP": "10"
 	},
 	"d1_databases": [
 		{

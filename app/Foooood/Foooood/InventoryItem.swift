@@ -23,6 +23,8 @@ final class InventoryItem {
     /// One practical line: "Ripen on the counter, then refrigerate."
     var tip: String?
     var addedAt: Date
+    /// How much is left: 1 = all, 0.5 = half ("Used Some" steps it down).
+    var remaining: Double = 1.0
 
     init(key: String, name: String, boughtAt: Date = .now, useWithinDays: Int? = nil) {
         self.key = key
@@ -74,6 +76,13 @@ extension ModelContext {
                                  useWithinDays: ShelfLifeMemory.days(for: key))
         insert(item)
         return item
+    }
+
+    /// Whether anything with this key is already at home.
+    func hasInventory(key: String) -> Bool {
+        var descriptor = FetchDescriptor<InventoryItem>(predicate: #Predicate { $0.key == key })
+        descriptor.fetchLimit = 1
+        return ((try? fetchCount(descriptor)) ?? 0) > 0
     }
 
     /// Undo for a shopping-list item unchecked by mistake: removes today's newest row for that item.

@@ -466,6 +466,94 @@ INVENTORY (Phase 4, brought forward) BUILT 2026-12-18 (needs migration 0010 + de
   edit bought date + "Good for N days" (remembered)). ShoppingListView: checking an item = addToInventory.
   ContentView: Inventory tab (badge = use-soon count), fills shelf life from the server, reschedules reminders.
   Schema = [KeptRecipe, ShoppingItem, InventoryItem]. OWNER VERIFIED INVENTORY WORKS (2026-12-18).
+Phase 3 leftovers (S6 real-week test, Aldi daily, S3, Mariano's, M6, iCloud) TABLED by owner 2026-12-18.
+LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"):
+  Palette in Assets.xcassets (light/dark): AccentColor = saffron D5660A/F5A524; Herb 2F7D3E/6CC07A (fresh,
+  cheapest); Chili C0392B/EF6A5E (urgent, Jewel); Gold A97A08/E2B84A (favorites, servings); Cream FBF5EC/14100D (page);
+  Card FFFFFF/231C16. Theme.swift: Theme colors, .themedList() (warm page behind lists), .dishTitle() (serif dish
+  names), Chip, StoreBadge (store colors: aldi indigo, jewel chili, patel saffron, walmart blue, costco herb),
+  FoodIcon/FoodIconView (name -> SF symbol: leaf, drop, flame, carrot, basket...). App font design = rounded
+  (ContentView). App icon: original bowl of curry + herb leaf + steam on saffron (dark + tinted variants, macOS
+  rounded tiles), drawn by app/design/make_icon.py (pip install cairocffi; python3 make_icon.py <outdir>).
+  Screens: Tonight Top 3 = swipeable PickCarousel of PickCards (photo + serif title over gradient, reason, chips);
+  Recipe = serif title, fact chips, numbered saffron step circles; prices/plan = StoreBadges, herb green cheapest,
+  serif saffron total; inventory = food icons, colored "days left" capsules, "Use soon" header in chili.
+  OWNER: icon was blank until a clean build + reinstall + killall Dock (icon cache); then it worked.
+2026-12-18 Tonight cards: Back/Next buttons + "N of M" on the carousel; after the Top 3, up to 9 more top dinners
+  from the favorite channels (header switches to "More From Your Favorites"). Backend topPicks opts.more (max 12):
+  extras only from top + favorite channels, same dinner scoring, lighter 0.8 per-channel penalty; each pick has
+  pick_group "top3" | "favorite"; /v1/tonight?more=N. App sends morePicks: 9; PickHistory records only the Top 3.
+2026-12-18 SWANKIER LOOK (owner looked at 3 options on a design canvas: A Menu Card, B Night Market, C Fresh
+  Tiles; chose "mix em"): Masthead (date / "DINNER EDITION" small caps over a hairline) on every tab, serif
+  SectionHeading with a colored count, AddField (saffron plus). Tonight PickCard = 4:5 photo with dish name, channel,
+  chips and reason on a dark ultraThinMaterial panel, Favorite badge, page dots (saffron Top 3 / gold favorites).
+  Recipe = big photo with glass "Watch" pill, saffron overline, large serif title, ruled TIME | SERVES | DIET row,
+  "N of M ticked", big serif saffron step numbers ("Method"), bottom bar Add to List + I Cooked This.
+2026-12-19 TABS (owner: "all of the above"): 2 tabs + search button. Tonight · Kitchen (KitchenView: List / At Home
+  segmented switch in the nav bar, @AppStorage "kitchenSection"; badge = to buy + use soon) · Recipes (role .search;
+  shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) (sidebar on Mac).
+  iOS only: .tabBarMinimizeBehavior(.onScrollDown) and a tabViewBottomAccessory strip ("Use today: spinach…" →
+  Kitchen/At Home, else "N to buy · Where to Buy" → Kitchen/List; hidden when nothing, iOS 26.1+).
+2026-12-19 Tonight: Back/Next arrows removed (owner: redundant; swipe + dots). List: no "Have at home" section
+  any more (owner: one place only). Swipe "Have It" = PantryMemory + add to At Home (unless already there) + delete
+  from the list; leftover haveIt rows are moved the same way when the list opens.
+
+## Phase 4: "More functional, more beautiful" (owner 2026-12-19: "do it all"; plan, waiting for go)
+Round 1 – Cooking (app only): Cook mode (full-screen steps, screen awake, swipe; tap "8 min" in a step -> timer with
+  a local notification when done), serving scaler (amounts on screen + Add to List), haptics/sounds on tick,
+  "new tonight" shimmer, recipe tint from the dish photo (average color of the thumbnail, contrast-checked).
+  BUILT 2026-12-19 (Round 1): CookModeView (gather page, one page per step, paging ScrollView, Back/Next footer,
+  idle timer off, done page marks cooked), CookTimers + StepTimes (regex finds "8 minutes"/"2-3 mins" -> timer
+  button; local notification "cook-timer-<uuid>"), NotificationPresenter (banners while the app is open),
+  Scaling.swift (Ingredient.scaled, QuantityText fractions; −/+ on SERVES, Add to List uses scaled amounts),
+  DishTint (weighted average color of the thumbnail -> recipe tint + top wash), Shine modifier on a new Top 3
+  ("NEW TONIGHT", @AppStorage lastSeenTop3), haptics on ticks / pages / timers. Recipe bottom bar = Add to List +
+  Start Cooking (I Cooked This moved to the end of Method, or the cook mode done page).
+Round 2 – Kitchen smarts: At Home amounts ("used half"), waste tracker (Used / Tossed log -> monthly line), shop by
+  aisle (backend shelf-life call also returns a store section; list groups by it in a "Shopping now" mode),
+  "cook from what's at home" (have N of M on Tonight cards + filter), "use it up" (Tonight boosts dishes using
+  items near use-by; the reminder names one).
+  BUILT 2026-12-19 (Round 2): KitchenSmarts.swift — KitchenStock (ingredient ↔ At Home match: same key, or one
+  ends with the other on a word; staples = PantryMemory; optional ingredients skipped), "Have N/M" chip on Top 3
+  cards, Tonight toolbar "Cook From What I Have" (all loaded dishes, fewest missing first, HaveLine), "Use It Up"
+  section (≤4 dishes using items ≤2 days left). DishIndex (UserDefaults, last Tonight dishes) → use-by reminder
+  adds "Try <dish>." InventoryItem.remaining (1, ¾, ½, ¼; swipe "Used Some" steps down; picker in edit sheet).
+  PantryLog (UserDefaults: used vs tossed) → At Home "This Month" (used, tossed, vs last month). Shop by aisle:
+  backend migration 0011 shelf_life.section (13 sections in walking order, asked with the shelf life; older rows
+  re-asked for the section only), app SectionMemory + list toolbar "Shop by Aisle" groups To Buy by section.
+Round 3 – Planning & money: week plan (SwiftData WeekPlan; picked dinners -> one merged list minus At Home),
+  price drop alerts (on open + background refresh, local notification; no push on the free team), monthly spend
+  (price at check-off; real once receipts land), receipt photo = S3 un-tabled (camera/photo -> Worker -> Claude
+  vision forced tool, RECEIPT_DAILY_CAP -> At Home items + real prices incl. Costco/Patel).
+  BUILT 2026-12-19 (Round 3): Week plan = KeptRecipe.plannedFor (isUnused = not saved/cooked/planned), PlanMenu
+  (calendar button on a recipe, next 7 days), WeekPlanView (sheet from Tonight's calendar button; "Shop for the
+  Week" adds non-optional ingredients minus At Home), "Planned for Tonight" on Tonight; Tonight's Favorites /
+  Preferences / Refresh moved into a More menu. Money.swift: SpendLog (UserDefaults; estimate at check-off =
+  cheapest match per pack, saved = vs the average store unit price; a receipt replaces estimates ±3 days) →
+  SpendingView (List › More › Spending: total, by store chart, purchases); PriceWatch (watch = list + At Home +
+  60 days of used/bought, ≤40 keys, /v1/match once per 20 h on open + BGAppRefresh "price-check"; alert when a
+  flyer deal is ≥10% under the cheapest shelf/receipt price, per unit when both have one; each deal alerted once).
+  Receipts (S3 un-tabled): backend src/receipt.ts POST /v1/receipt (1-6 base64 JPEG slices, Claude save_receipt
+  forced tool, RECEIPT_DAILY_CAP 10, quota kind "receipt"; food lines at aldi/patel/jewel/walmart/costco →
+  products "receipt:<name>|<size>" + price_observations source 'receipt', per-item price, dated receipt day;
+  receipts count as candidates for 120 days in shop.ts). App ReceiptSheet (camera on iPhone / PhotosPicker ≤3;
+  ReceiptImages slices ≤1100 px wide, 2:1, 6% overlap, ≤6; review with house toggles; Save → At Home dated the
+  receipt day, same items off the list, SpendLog). Info.plist: fetch mode, BGTaskSchedulerPermittedIdentifiers,
+  camera + photo usage strings.
+Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Activity for cook-mode timers. Owner adds
+  the Widget Extension target in Xcode (File > New > Target, ~2 min); shared data through an App Group.
+  Illustrated empty states (original drawings, cairo script like the icon), Mac 3-column layout + shortcuts.
+
+  BUILT 2026-12-19 (Round 4, app side): [Illustrated empty states were built, then REVERTED: owner found them ugly;
+  keep the system ContentUnavailableView.] AdaptiveNavigation (Mac: NavigationSplitView list | recipe
+  for Tonight and Recipes). AppRouter (@Observable, in the environment): tab, ⌘N add item, Go menu ⌘1/⌘2/⇧⌘2/⌘3/⌘F,
+  onOpenURL foooood://tonight|kitchen|home|recipes. WidgetBridge: App Group group.com.smitthakkar.foooood (Tonight
+  #1 JSON + tonight.jpg, soon items) + CookActivity (Live Activity per cook timer, CookTimerAttributes). Info.plist:
+  NSSupportsLiveActivities, URL scheme foooood. Widget extension code waits in app/widgets-src/ until the owner adds
+  the FooooodWidgets target (Widget Extension, Include Live Activity) + App Groups on both targets; then copy the
+  files over Xcode's template files of the same names (Control + AppIntent become empty stubs).
+  2026-12-19 WIDGETS TABLED by owner (no target added). Code stays in app/widgets-src/; the app-side bridge does
+  nothing without the App Group, and cook-timer Live Activities only show once the extension exists.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

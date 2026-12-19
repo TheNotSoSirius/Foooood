@@ -14,6 +14,7 @@ const MAX_ITEMS = 80;
 const MAX_CANDIDATES = 25; // per item, before judging
 const MAX_JUDGE_PER_CALL = 150; // pairs per Claude call
 const PRICE_FRESH_DAYS = 30;
+const RECEIPT_FRESH_DAYS = 120;
 const DEFAULT_MATCH_CAP = 40; // Claude calls per day for matching
 const MAX_WATCH = 200;
 
@@ -65,10 +66,11 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
          FROM price_observations o
          JOIN products p ON p.id = o.product_id
          JOIN stores s ON s.id = o.store_id
-        WHERE o.observed_at > ?1
+        WHERE o.observed_at > CASE WHEN o.source = 'receipt' THEN ?2 ELSE ?1 END
           AND o.observed_at = (SELECT MAX(o2.observed_at) FROM price_observations o2 WHERE o2.product_id = o.product_id)`
     )
-    .bind(since)
+    // What the owner paid stays useful longer (Costco runs are monthly): 120 days for receipts.
+    .bind(since, new Date(Date.now() - RECEIPT_FRESH_DAYS * 86400000).toISOString())
     .all<{ store_id: string; store_name: string; name: string; size_text: string | null; price: number; unit_price: number | null; unit_basis: string | null; source: string; observed_at: string }>();
   const deals = await db
     .prepare(

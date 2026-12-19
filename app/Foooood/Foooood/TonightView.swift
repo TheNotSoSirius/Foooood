@@ -21,6 +21,14 @@ struct TonightView: View {
     /// Tonight's Top 3 (server-ranked; not repeated in the list).
     @State private var picks: [FeedVideo] = []
     private let history = PickHistory()
+    @Query private var inventory: [InventoryItem]
+    /// "Cook from what I have": every loaded dish, fewest missing ingredients first.
+    @State private var fromWhatIHave = false
+    @State private var showingWeek = false
+    @Query private var kept: [KeptRecipe]
+    private var plannedTonight: [FeedVideo] {
+        kept.filter { $0.plannedFor.map(Calendar.current.isDateInToday) ?? false }.compactMap(\.video)
+    }
 
     private var footerText: String {
         var lines = ["Swipe right on a video, or press and hold it, to add its channel to Favorites."]
@@ -35,21 +43,30 @@ struct TonightView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        AdaptiveNavigation(placeholder: "Tonight's Dinner") {
             content
                 .navigationTitle("Tonight")
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Favorites", systemImage: "star") { showingFavorites = true }
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Refresh", systemImage: "arrow.clockwise") {
-                            Task { await load() }
+                        Button(fromWhatIHave ? "All Dinners" : "Cook From What I Have",
+                               systemImage: fromWhatIHave ? "basket.fill" : "basket") {
+                            withAnimation { fromWhatIHave.toggle() }
                         }
-                        .disabled(isLoading)
+                        .help("Dishes you can make with what's At Home")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("This Week", systemImage: "calendar") { showingWeek = true }
+                            .help("Your dinner plan for the next 7 days")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu("More", systemImage: "ellipsis.circle") {
+                            Button("Favorites", systemImage: "star") { showingFavorites = true }
+                            Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
+                            Button("Refresh", systemImage: "arrow.clockwise") {
+                                Task { await load() }
+                            }
+                            .disabled(isLoading)
+                        }
                     }
                 }
                 .sheet(isPresented: $showingFavorites) {
@@ -57,6 +74,12 @@ struct TonightView: View {
                 }
                 .sheet(isPresented: $showingPreferences) {
                     PreferencesView()
+                }
+                .sheet(isPresented: $showingWeek) {
+                    WeekPlanView(api: api)
+                        #if os(macOS)
+                        .frame(minWidth: 480, minHeight: 600)
+                        #endif
                 }
                 .navigationDestination(for: FeedVideo.self) { video in
                     RecipeView(video: video, api: api)
@@ -97,6 +120,8 @@ struct TonightView: View {
                 systemImage: "fork.knife",
                 description: Text("Your channels haven't posted a recipe video in the last 60 days.")
             )
+        case .loaded(let videos) where fromWhatIHave:
+            haveList(picks + videos)
         case .loaded(let videos):
             // Grouped here as well as on the server, so starring a channel moves it up instantly.
             // Your Food Lab (the top channel) always leads, even among favorites.
@@ -104,37 +129,122 @@ struct TonightView: View {
             let favoriteVideos = videos.filter(isTop) + videos.filter { !isTop($0) && favorites.contains($0.channel.id) }
             let otherVideos = videos.filter { !isTop($0) && !favorites.contains($0.channel.id) }
             List {
-                if !picks.isEmpty {
+                if !plannedTonight.isEmpty {
                     Section {
-                        ForEach(picks) { video in
-                            NavigationLink(value: video) {
-                                PickRow(video: video)
-                            }
-                            .favoriteChannelActions(for: video)
+                        ForEach(plannedTonight) { video in
+                            NavigationLink(value: video) { VideoRow(video: video) }
                         }
                     } header: {
-                        Label("Tonight's Top 3", systemImage: "sparkles")
+                        SectionHeading(title: "Planned for Tonight", color: Theme.saffron)
+                    }
+                }
+                if !picks.isEmpty {
+                    Section {
+                        PickCarousel(picks: picks, stock: stock)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                let useItUp = useItUpDishes(picks + videos)
+                if !useItUp.isEmpty {
+                    Section {
+                        ForEach(useItUp, id: \.0.id) { video, status in
+                            NavigationLink(value: video) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    VideoRow(video: video)
+                                    Label("Uses your \(status.usesSoon.formatted(.list(type: .and)).lowercased())", systemImage: "clock.badge.exclamationmark")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Theme.chili)
+                                }
+                            }
+                        }
+                    } header: {
+                        SectionHeading(title: "Use It Up", color: Theme.chili)
                     }
                 }
                 if !favoriteVideos.isEmpty {
                     Section {
                         rows(favoriteVideos)
                     } header: {
-                        Label("Favorites", systemImage: "star.fill")
+                        SectionHeading(title: "From Your Favorites")
                     }
                 }
                 if !otherVideos.isEmpty {
                     Section {
                         rows(otherVideos)
                     } header: {
-                        Text(favoriteVideos.isEmpty && picks.isEmpty ? "Your Channels" : "More From Your Channels")
+                        SectionHeading(title: favoriteVideos.isEmpty && picks.isEmpty ? "Your Channels" : "More From Your Channels")
                     } footer: {
                         Text(footerText)
                     }
                 }
             }
+            .themedList()
             .refreshable { await load() }
             .animation(.default, value: favorites.sortedIDs)
+        }
+    }
+
+    private var stock: KitchenStock { KitchenStock(inventory) }
+
+    /// Unique by id, keeping the first (the Top 3 come first).
+    private func unique(_ videos: [FeedVideo]) -> [FeedVideo] {
+        var seen = Set<String>()
+        return videos.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Up to 4 dishes that use something At Home that goes bad within 2 days, most of it used first.
+    private func useItUpDishes(_ videos: [FeedVideo]) -> [(FeedVideo, KitchenStock.Status)] {
+        let stock = stock
+        guard !stock.isEmpty else { return [] }
+        return unique(videos)
+            .compactMap { v -> (FeedVideo, KitchenStock.Status)? in
+                guard let status = stock.status(of: v.recipe), !status.usesSoon.isEmpty else { return nil }
+                return (v, status)
+            }
+            .sorted { ($0.1.usesSoon.count, -$0.1.missingCount) > ($1.1.usesSoon.count, -$1.1.missingCount) }
+            .prefix(4)
+            .map { $0 }
+    }
+
+    @ViewBuilder
+    private func haveList(_ videos: [FeedVideo]) -> some View {
+        let stock = stock
+        let ranked = unique(videos)
+            .compactMap { v -> (FeedVideo, KitchenStock.Status)? in
+                guard let status = stock.status(of: v.recipe) else { return nil }
+                return (v, status)
+            }
+            .sorted { a, b in
+                a.1.missingCount != b.1.missingCount ? a.1.missingCount < b.1.missingCount
+                    : Double(a.1.have) / Double(a.1.total) > Double(b.1.have) / Double(b.1.total)
+            }
+        if stock.isEmpty {
+            ContentUnavailableView {
+                Label("Nothing At Home Yet", systemImage: "basket")
+            } description: {
+                Text("Check things off your shopping list, or add them in Kitchen › At Home, and dishes you can make show up here.")
+            } actions: {
+                Button("Show All Dinners") { withAnimation { fromWhatIHave = false } }
+            }
+        } else {
+            List {
+                Masthead(leading: "From what you have", trailing: "\(ranked.count) dishes")
+                    .mastheadRow()
+                Section {
+                    ForEach(ranked, id: \.0.id) { video, status in
+                        NavigationLink(value: video) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                VideoRow(video: video)
+                                HaveLine(status: status)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Counts what's At Home plus staples you've marked Have It. Optional ingredients don't count.")
+                }
+            }
+            .themedList()
         }
     }
 
@@ -163,19 +273,192 @@ struct TonightView: View {
                 topChannel: FavoritesStore.topChannelID,
                 favorites: favoriteIDs,
                 avoid: avoid,
-                preferences: prefs.queryItems
+                preferences: prefs.queryItems,
+                morePicks: 9
             )
             warnings = response.warnings
             picks = response.picks ?? []
-            history.record(picks.map(\.id))
+            // Only the Top 3 count as "shown" (the extra favorites' cards may never be swiped to).
+            history.record(picks.filter { $0.pickGroup != "favorite" }.map(\.id))
             phase = .loaded(response.results)
             loadedKey = key
+            DishIndex.save(picks + response.results)
+            await WidgetBridge.saveTonight(picks.first)
         } catch let error where error.isCancellation {
             phase = previous
         } catch {
             // Keep showing the last good list if a refresh fails.
             if case .loaded = previous { phase = previous } else { phase = .failed(error.localizedDescription) }
         }
+    }
+}
+
+/// Tonight's Top 3, then more top dinners from the favorite channels, as big cards to swipe through.
+struct PickCarousel: View {
+    let picks: [FeedVideo]
+    var stock: KitchenStock? = nil
+    @State private var current: String?
+    /// The Top 3 last time Tonight was opened; a different Top 3 gets a shine on its first card.
+    @AppStorage("lastSeenTop3") private var lastSeenTop3 = ""
+    @State private var isNew = false
+
+    private var top3Signature: String { picks.filter { $0.pickGroup != "favorite" }.map(\.id).joined(separator: ",") }
+
+    private var index: Int { picks.firstIndex { $0.id == current } ?? 0 }
+    private var inTop3: Bool { picks.indices.contains(index) ? picks[index].pickGroup != "favorite" : true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Menu-style masthead: the date and the edition, over a hairline.
+            HStack(alignment: .firstTextBaseline) {
+                Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()).uppercased())
+                Spacer()
+                Text(isNew ? "NEW TONIGHT" : "DINNER EDITION")
+                    .foregroundStyle(isNew ? Theme.saffron : .secondary)
+            }
+            .font(.caption.weight(.semibold))
+            .tracking(1.4)
+            .foregroundStyle(.secondary)
+            .padding(.bottom, 6)
+            .overlay(alignment: .bottom) { Rectangle().fill(.primary.opacity(0.8)).frame(height: 1) }
+            .padding(.horizontal, 16)
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(inTop3 ? "Tonight's Top 3" : "More From Your Favorites")
+                        .dishTitle(.title2)
+                        .contentTransition(.opacity)
+                        .animation(.default, value: inTop3)
+                    Text("\(index + 1) of \(picks.count)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(inTop3 ? Theme.saffron : Theme.gold)
+                }
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 16)
+
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 12) {
+                    ForEach(picks) { video in
+                        NavigationLink(value: video) {
+                            PickCard(video: video, have: stock?.status(of: video.recipe))
+                                .shine(isNew && video.id == picks.first?.id)
+                        }
+                        .buttonStyle(.plain)
+                        .favoriteChannelActions(for: video)
+                        .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.86, 520) }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.vertical, 4)
+            }
+            .scrollPosition(id: $current)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
+            .onAppear {
+                guard !top3Signature.isEmpty, top3Signature != lastSeenTop3 else { return }
+                isNew = !lastSeenTop3.isEmpty // not on the very first launch
+                lastSeenTop3 = top3Signature
+            }
+            .sensoryFeedback(.success, trigger: isNew) { _, new in new }
+
+            // Page dots: the Top 3 in saffron, the extra favorites in gold.
+            HStack(spacing: 6) {
+                ForEach(picks.indices, id: \.self) { i in
+                    Capsule()
+                        .fill(i == index ? (picks[i].pickGroup == "favorite" ? Theme.gold : Theme.saffron) : Color.secondary.opacity(0.3))
+                        .frame(width: i == index ? 18 : 6, height: 6)
+                }
+            }
+            .animation(.snappy, value: index)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+/// One Top 3 pick: the photo with the dish name over it, why it was picked, and the basics.
+struct PickCard: View {
+    let video: FeedVideo
+    var have: KitchenStock.Status? = nil
+
+    private func chips(withRegion: Bool) -> some View {
+        HStack(spacing: 6) {
+            if let minutes = video.recipe?.totalMinutes { Chip(text: "\(minutes) min", systemImage: "clock") }
+            if withRegion, let region = video.recipe?.region { Chip(text: region, color: Theme.chili) }
+            Chip(text: video.recipe?.diet == "egg" ? "Egg" : "Veg", systemImage: "leaf", color: Theme.herb)
+            if video.recipe?.watchOnly == true { Chip(text: "In the video", systemImage: "play.circle", color: .white) }
+            if let have, have.have > 0 {
+                Chip(text: "Have \(have.have)/\(have.total)", systemImage: "basket.fill", color: Theme.gold)
+            }
+        }
+        .fixedSize()
+    }
+
+    var body: some View {
+        // Photo first, the dish name on a dark glass panel over it.
+        Color.black
+            .aspectRatio(4 / 5, contentMode: .fit)
+            .overlay(alignment: .top) {
+                AsyncImage(url: video.thumbnailUrl) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Rectangle().fill(Color.white.opacity(0.08))
+                            .overlay { Image(systemName: "fork.knife").font(.largeTitle).foregroundStyle(.white.opacity(0.4)) }
+                    }
+                }
+            }
+            .clipped()
+            .overlay(alignment: .topLeading) {
+                if video.pickGroup == "favorite" {
+                    Label("Favorite", systemImage: "star.fill")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: .capsule)
+                        .foregroundStyle(.white)
+                        .padding(12)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let channel = video.channel.title {
+                        Text(channel.uppercased())
+                            .font(.caption2.weight(.semibold))
+                            .tracking(1.2)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                    Text(video.displayTitle)
+                        .dishTitle(.title2)
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                    // All the chips when they fit; otherwise the region goes first.
+                    ViewThatFits(in: .horizontal) {
+                        chips(withRegion: true)
+                        chips(withRegion: false)
+                    }
+                    if let reason = video.pickReason {
+                        Text(reason)
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(2)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
+            }
+            .clipShape(.rect(cornerRadius: 26))
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+            .contentShape(.rect(cornerRadius: 26))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([video.displayTitle, video.pickReason].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -232,4 +515,28 @@ struct PickRow: View {
         .environment(FavoritesStore())
         .environment(PreferencesStore())
         .modelContainer(for: KeptRecipe.self, inMemory: true)
+}
+
+/// "Have 6 of 8 · missing cauliflower, ginger" (or "You have everything").
+struct HaveLine: View {
+    let status: KitchenStock.Status
+
+    var body: some View {
+        if status.missing.isEmpty {
+            Label("You have everything", systemImage: "checkmark.seal.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.herb)
+        } else {
+            Label {
+                let count = Text("Have \(status.have) of \(status.total)").fontWeight(.semibold)
+                let more = status.missing.count > 4 ? "…" : ""
+                Text("\(count) · missing \(status.missing.prefix(4).formatted(.list(type: .and)))\(more)")
+            } icon: {
+                Image(systemName: "basket")
+            }
+            .font(.caption)
+            .foregroundStyle(status.missingCount <= 2 ? Theme.herb : .secondary)
+            .lineLimit(2)
+        }
+    }
 }

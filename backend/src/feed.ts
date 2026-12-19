@@ -50,7 +50,8 @@ export async function tonight(
   topChannelRaw: string | null = null,
   claude: ClaudeConfig = { key: "" },
   avoidRaw: string | null = null,
-  prefs: Prefs = NO_PREFS
+  prefs: Prefs = NO_PREFS,
+  moreRaw: string | null = null
 ) {
   const limit = clampLimit(limitRaw, 20);
   const favorites = parseFavorites(favoritesRaw);
@@ -116,7 +117,9 @@ export async function tonight(
   const { results: listed, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit);
 
   // M4: Tonight's Top 3, chosen from all verified recipes; they aren't repeated in the list below.
-  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw), prefs })).map((p) => p.video);
+  // ?more=N adds up to N more top dinners from the favorite channels after the Top 3 (the app's swipeable cards).
+  const more = Number(moreRaw ?? 0) || 0;
+  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw), prefs, more })).map((p) => p.video);
   const pickIds = new Set(picks.map((p) => p.id));
   const results = listed.filter((v) => !pickIds.has(v.id) && !isDisliked(v, prefs.dislikes));
 

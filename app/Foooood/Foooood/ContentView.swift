@@ -6,11 +6,42 @@
 import SwiftData
 import SwiftUI
 
+/// Which tab is showing, shared with the menu bar commands (⌘1–3, ⌘N, ⌘F) and widget links (foooood://…).
+@Observable
+final class AppRouter {
+    enum Tab: Hashable { case tonight, kitchen, recipes }
+    var tab: Tab = .tonight
+    /// Bumped by ⌘N: the shopping list focuses its add field.
+    var addItemRequest = 0
+
+    func openKitchen(_ section: KitchenSection) {
+        UserDefaults.standard.set(section.rawValue, forKey: KitchenSection.storageKey)
+        tab = .kitchen
+    }
+
+    /// foooood://tonight, foooood://kitchen (the list), foooood://home (At Home).
+    func open(_ url: URL) {
+        switch url.host() {
+        case "kitchen": openKitchen(.list)
+        case "home": openKitchen(.pantry)
+        case "recipes": tab = .recipes
+        default: tab = .tonight
+        }
+    }
+}
+
 struct ContentView: View {
     private let api = APIClient()
     @State private var favorites = FavoritesStore()
     @Query(filter: #Predicate<ShoppingItem> { !$0.haveIt && !$0.bought }) private var toBuy: [ShoppingItem]
     @Query private var inventory: [InventoryItem]
+    @Environment(AppRouter.self) private var router
+    @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
+
+    typealias AppTab = AppRouter.Tab
+
+    private var useSoon: [InventoryItem] { inventory.filter(\.useSoon).sorted { $0.useBy < $1.useBy } }
 
     /// Items still waiting for a "good for N days" suggestion from the server.
     private var unknownShelfLife: [String] { Array(Set(inventory.filter { $0.useWithinDays == nil }.map(\.key))).sorted() }
@@ -20,29 +51,39 @@ struct ContentView: View {
     }
 
     var body: some View {
-        TabView {
-            Tab("Tonight", systemImage: "fork.knife") {
+        @Bindable var nav = router
+        TabView(selection: $nav.tab) {
+            Tab("Tonight", systemImage: "fork.knife", value: AppTab.tonight) {
                 TonightView(api: api)
             }
-            Tab("Saved", systemImage: "bookmark") {
-                SavedView(api: api)
+            Tab("Kitchen", systemImage: "basket", value: AppTab.kitchen) {
+                KitchenView()
             }
-            Tab("List", systemImage: "cart") {
-                ShoppingListView()
-            }
-            .badge(toBuy.count)
-            Tab("Inventory", systemImage: "refrigerator") {
-                InventoryView()
-            }
-            .badge(inventory.filter(\.useSoon).count)
-            Tab(role: .search) {
+            .badge(toBuy.count + useSoon.count)
+            Tab("Recipes", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
                 SearchView(api: api)
             }
         }
+        .tabViewStyle(.sidebarAdaptable) // a sidebar on the Mac (and iPad, if you like); tabs on iPhone
+        #if os(iOS)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(KitchenAccessory(useSoon: useSoon, toBuy: toBuy.count, open: openKitchen))
+        #endif
         .environment(favorites)
+        .fontDesign(.rounded)
+        .onOpenURL { router.open($0) }
         .task(id: unknownShelfLife) { await fillShelfLife(unknownShelfLife) }
+        // Price drops: checked when the app comes to the front (at most every 20 hours), and in the background.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await PriceWatch.checkIfDue(api: api, context: context)
+            #if os(iOS)
+            PriceWatch.scheduleBackgroundCheck()
+            #endif
+        }
         .task(id: reminderSignature) {
-            await UseByReminders.reschedule(inventory.map { UseByReminders.Due(name: $0.name, useBy: $0.useBy) })
+            WidgetBridge.saveSoon(inventory)
+            await UseByReminders.reschedule(inventory.map { UseByReminders.Due(name: $0.name, useBy: $0.useBy, key: $0.key) })
         }
         #if os(macOS)
         // Smallest Mac window that still lays out cleanly; any size above this works, including full screen.
@@ -52,12 +93,17 @@ struct ContentView: View {
 }
 
 extension ContentView {
+    fileprivate func openKitchen(_ section: KitchenSection) {
+        router.openKitchen(section)
+    }
+
     /// Ask the server how long new items stay good (it remembers; Claude suggests once per item).
     fileprivate func fillShelfLife(_ keys: [String]) async {
         guard !keys.isEmpty else { return }
         let items = keys.map { key in MatchRequestItem(key: key, name: inventory.first { $0.key == key }?.name ?? key) }
         guard let response = try? await api.shelfLife(items) else { return } // try again next launch
         let byKey = Dictionary(response.items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        SectionMemory.save(Dictionary(response.items.compactMap { i in i.section.map { (i.key, $0) } }, uniquingKeysWith: { a, _ in a }))
         for item in inventory where item.useWithinDays == nil {
             guard let info = byKey[item.key] else { continue }
             item.useWithinDays = ShelfLifeMemory.days(for: item.key) ?? info.days
@@ -67,8 +113,59 @@ extension ContentView {
     }
 }
 
+#if os(iOS)
+/// The strip floating over the tab bar: what to use up soon, or what's left to buy. Tap to open it in Kitchen.
+private struct KitchenAccessory: ViewModifier {
+    let useSoon: [InventoryItem]
+    let toBuy: Int
+    let open: (KitchenSection) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: !useSoon.isEmpty || toBuy > 0) { strip }
+        } else {
+            content.tabViewBottomAccessory { strip }
+        }
+    }
+
+    private var strip: some View {
+        Button {
+            open(useSoon.isEmpty ? .list : .pantry)
+        } label: {
+            HStack(spacing: 10) {
+                if let first = useSoon.first {
+                    Image(systemName: "clock.badge.exclamationmark")
+                        .foregroundStyle(Theme.chili)
+                    let label = Text(first.daysLeft <= 0 ? "Use today:" : "Use soon:").fontWeight(.semibold)
+                    Text("\(label) \(useSoon.prefix(3).map { $0.name.capitalized(with: .current) }.formatted(.list(type: .and)))")
+                } else if toBuy > 0 {
+                    Image(systemName: "cart")
+                        .foregroundStyle(Theme.saffron)
+                    Text("\(toBuy) to buy").fontWeight(.semibold)
+                    Text("· Where to Buy").foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "checkmark.seal")
+                        .foregroundStyle(Theme.herb)
+                    Text("All stocked up")
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+#endif
+
 #Preview {
     ContentView()
+        .environment(AppRouter())
         .environment(PreferencesStore())
         .modelContainer(for: [KeptRecipe.self, ShoppingItem.self, InventoryItem.self], inMemory: true)
 }

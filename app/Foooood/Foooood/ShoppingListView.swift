@@ -3,7 +3,7 @@
 //  Foooood
 //
 //  Phase 3 / S1: the List tab. Type an item to add it, or add a recipe's ingredients from the recipe screen.
-//  Tap the circle when an item is in the cart. Swipe for "Have it" (stays on the list, not bought) or Delete.
+//  Tap the circle when an item is in the cart. Swipe right for "Have It" (moves it to At Home) or left to Delete.
 //  S2: each item to buy shows its best price; tap it for every matching product (and "Not This").
 //  "Buy what from where" comes later (S4).
 //
@@ -20,68 +20,75 @@ struct ShoppingListView: View {
     @State private var prices: [String: ItemMatches] = [:]
     @State private var pricesError: String?
     @State private var showPlan = false
+    /// "Shopping now": group the list by store section.
+    @AppStorage("listByAisle") private var byAisle = false
+    @State private var showingReceipt = false
+    /// Optional so previews work without it.
+    @Environment(AppRouter.self) private var router: AppRouter?
+    @State private var showingSpending = false
+    @State private var sectionByKey: [String: StoreSection] = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
+    private let api = APIClient()
     @FocusState private var addFieldFocused: Bool
 
     private var toBuy: [ShoppingItem] { items.filter { !$0.haveIt && !$0.bought } }
-    private var atHome: [ShoppingItem] { items.filter { $0.haveIt && !$0.bought } }
+    /// Marked "Have It" before that moved items to At Home; tidied up on open.
+    private var leftoverHaveIt: [ShoppingItem] { items.filter { $0.haveIt && !$0.bought } }
     private var inCart: [ShoppingItem] { items.filter(\.bought) }
     private var toBuyKeys: [String] { toBuy.map(\.key).sorted() }
 
     var body: some View {
         NavigationStack {
             List {
+                Masthead(leading: Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
+                         trailing: inCart.isEmpty ? "\(toBuy.count) to buy" : "\(toBuy.count) to buy · \(inCart.count) in cart")
+                    .mastheadRow()
+
                 Section {
-                    TextField("Add an item", text: $newItem)
-                        .focused($addFieldFocused)
-                        .submitLabel(.done)
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .onSubmit(addTyped)
+                    AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused, onSubmit: addTyped)
+                    if !toBuy.isEmpty {
+                        Button { showPlan = true } label: {
+                            Label("Where to Buy", systemImage: "map")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
+                        .fontWeight(.semibold)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
+                    }
                 } footer: {
                     if items.isEmpty {
                         Text("Or open a recipe and tap Add to List.")
                     }
                 }
 
-                if !toBuy.isEmpty {
-                    Section {
-                        ForEach(toBuy) { item in
-                            NavigationLink(value: item.key) {
-                                row(item, prices: prices[item.key] ?? (prices.isEmpty ? nil : ItemMatches(key: item.key, matches: [], maybe: [])))
+                if !toBuy.isEmpty && byAisle {
+                    // Shopping now: the list in the order you walk the store.
+                    ForEach(aisles, id: \.0) { group in
+                        let section = group.0
+                        Section {
+                            ForEach(group.1) { toBuyRow($0) }
+                        } header: {
+                            Label {
+                                Text(section?.title ?? "Sorting…").dishTitle(.title3).foregroundStyle(.primary)
+                            } icon: {
+                                Image(systemName: section?.symbol ?? "hourglass").foregroundStyle(Theme.saffron)
                             }
-                                .swipeActions(edge: .leading) {
-                                    Button("Have It", systemImage: "house") { setHaveIt(item, true) }
-                                        .tint(.teal)
-                                }
-                                .swipeActions(edge: .trailing) { deleteButton(item) }
+                            .textCase(nil)
                         }
+                    }
+                } else if !toBuy.isEmpty {
+                    Section {
+                        ForEach(toBuy) { toBuyRow($0) }
                     } header: {
-                        Text("To buy (\(toBuy.count))")
+                        SectionHeading(title: "To Buy", count: toBuy.count)
                     } footer: {
                         if let pricesError {
                             Label(pricesError, systemImage: "exclamationmark.triangle")
                         } else if !prices.isEmpty {
                             Text("Each store's best price, cheapest in green. Tap an item for every product and to correct matches.")
                         }
-                    }
-                }
-
-                if !atHome.isEmpty {
-                    Section {
-                        ForEach(atHome) { item in
-                            row(item)
-                                .swipeActions(edge: .leading) {
-                                    Button("Need It", systemImage: "cart") { setHaveIt(item, false) }
-                                        .tint(.orange)
-                                }
-                                .swipeActions(edge: .trailing) { deleteButton(item) }
-                        }
-                    } header: {
-                        Text("Have at home (\(atHome.count))")
-                    } footer: {
-                        Text("Not bought. Swipe right on an item to move it back to To buy.")
                     }
                 }
 
@@ -95,7 +102,7 @@ struct ShoppingListView: View {
                             withAnimation { for item in inCart { context.delete(item) } }
                         }
                     } header: {
-                        Text("In the cart (\(inCart.count))")
+                        SectionHeading(title: "In the Cart", count: inCart.count, color: Theme.herb)
                     }
                 }
             }
@@ -104,13 +111,15 @@ struct ShoppingListView: View {
                     ContentUnavailableView {
                         Label("Your list is empty", systemImage: "cart")
                     } description: {
-                        Text("Type an item above, or open a recipe and tap Add to List.")
+                        Text("Type an item above, open a recipe and tap Add to List, or plan the week and Shop for the Week.")
                     }
                     .allowsHitTesting(false)
                     .padding(.top, 120)
                 }
             }
+            .themedList()
             .navigationTitle("Shopping List")
+            .kitchenSwitcher()
             .navigationDestination(for: String.self) { key in
                 ItemPricesView(
                     name: items.first(where: { $0.key == key })?.name ?? key,
@@ -118,6 +127,9 @@ struct ShoppingListView: View {
                     feedback: { candKey, verdict in await sendFeedback(itemKey: key, candKey: candKey, verdict: verdict) }
                 )
             }
+            .task { for item in leftoverHaveIt { haveIt(item) } }
+            .task(id: toBuyKeys + [byAisle ? "aisle" : ""]) { await loadSections() }
+            .onChange(of: router?.addItemRequest) { addFieldFocused = true }
             .task(id: toBuyKeys) {
                 // Wait a moment so typing several items asks once.
                 try? await Task.sleep(for: .milliseconds(700))
@@ -140,7 +152,16 @@ struct ShoppingListView: View {
                         .help("The cheapest stores for everything on your list")
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    Button(byAisle ? "Plain List" : "Shop by Aisle", systemImage: byAisle ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
+                        withAnimation { byAisle.toggle() }
+                    }
+                    .help("Group the list by the store's sections while you shop")
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Menu("More", systemImage: "ellipsis.circle") {
+                        Button("Scan Receipt", systemImage: "receipt") { showingReceipt = true }
+                        Button("Spending", systemImage: "chart.bar") { showingSpending = true }
+                        Divider()
                         Button("Clear Bought Items", systemImage: "checkmark.circle") {
                             withAnimation { for item in inCart { context.delete(item) } }
                         }
@@ -152,14 +173,58 @@ struct ShoppingListView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showingReceipt) {
+                ReceiptSheet(api: api)
+                    #if os(macOS)
+                    .frame(minWidth: 460, minHeight: 560)
+                    #endif
+            }
+            .sheet(isPresented: $showingSpending) {
+                NavigationStack { SpendingView(api: api) }
+                    #if os(macOS)
+                    .frame(minWidth: 460, minHeight: 560)
+                    #endif
+            }
             .confirmationDialog("Clear the whole list?", isPresented: $confirmClearAll, titleVisibility: .visible) {
                 Button("Clear List", role: .destructive) {
                     withAnimation { for item in items { context.delete(item) } }
                 }
             } message: {
-                Text("Removes all \(items.count) items. Items you marked Have It are remembered for next time.")
+                Text("Removes all \(items.count) items. Things you swiped Have It on stay remembered for next time.")
             }
         }
+    }
+
+    private func toBuyRow(_ item: ShoppingItem) -> some View {
+        NavigationLink(value: item.key) {
+            row(item, prices: prices[item.key] ?? (prices.isEmpty ? nil : ItemMatches(key: item.key, matches: [], maybe: [])))
+        }
+        .swipeActions(edge: .leading) {
+            Button("Have It", systemImage: "house") { haveIt(item) }
+                .tint(.teal)
+        }
+        .swipeActions(edge: .trailing) { deleteButton(item) }
+    }
+
+    /// To-buy items grouped by store section, in walking order; items not sorted yet come last.
+    private var aisles: [(StoreSection?, [ShoppingItem])] {
+        let known = sectionByKey
+        let grouped = Dictionary(grouping: toBuy) { known[$0.key] }
+        return (StoreSection.allCases.map { Optional($0) } + [nil]).compactMap { section in
+            grouped[section].map { (section, $0) }
+        }
+    }
+
+    /// Ask the server for the sections of items not sorted yet (it decides each item once, for good).
+    private func loadSections() async {
+        sectionByKey.merge(SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))) { _, new in new }
+        let unknown = toBuy.filter { sectionByKey[$0.key] == nil }
+        guard byAisle, !unknown.isEmpty else { return }
+        let request = unknown.prefix(60).map { MatchRequestItem(key: $0.key, name: $0.name) }
+        guard let response = try? await api.shelfLife(Array(request)) else { return }
+        let found = Dictionary(response.items.compactMap { i in i.section.map { (i.key, $0) } }, uniquingKeysWith: { a, _ in a })
+        SectionMemory.save(found)
+        withAnimation { sectionByKey.merge(found.compactMapValues(StoreSection.init(rawValue:))) { _, new in new } }
     }
 
     private func row(_ item: ShoppingItem, prices matches: ItemMatches? = nil) -> some View {
@@ -168,7 +233,8 @@ struct ShoppingListView: View {
                 toggleBought(item)
             } label: {
                 Image(systemName: item.bought ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(item.bought ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .font(.title3)
+                    .foregroundStyle(item.bought ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.tertiary))
                     .contentTransition(.symbolEffect(.replace))
                     .frame(minWidth: 28, minHeight: 28)
                     .contentShape(.rect)
@@ -182,6 +248,7 @@ struct ShoppingListView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
+                    FoodIconView(name: item.name)
                     Text(item.name.capitalized(with: .current))
                         .strikethrough(item.bought)
                         .foregroundStyle(item.bought || item.haveIt ? .secondary : .primary)
@@ -212,18 +279,26 @@ struct ShoppingListView: View {
         }
     }
 
-    private func setHaveIt(_ item: ShoppingItem, _ haveIt: Bool) {
-        withAnimation { item.haveIt = haveIt }
-        PantryMemory.set(item.key, haveIt: haveIt)
+    /// "Have It": off the list and into At Home (once; tap it there to set when it was bought).
+    /// Remembered, so it starts unticked next time a recipe's ingredients are added.
+    private func haveIt(_ item: ShoppingItem) {
+        PantryMemory.set(item.key, haveIt: true)
+        if !context.hasInventory(key: item.key) {
+            context.addToInventory(name: item.name, key: item.key)
+            Task { await UseByReminders.requestPermissionIfNeeded() }
+        }
+        withAnimation { context.delete(item) }
     }
 
     /// Checked off = bought today: it goes into the Inventory (with a use-by reminder). Unchecked = undo.
     private func toggleBought(_ item: ShoppingItem) {
         withAnimation { item.bought.toggle() }
         if item.bought {
+            SpendLog.recordEstimate(key: item.key, name: item.name, matches: prices[item.key])
             context.addToInventory(name: item.name, key: item.key)
             Task { await UseByReminders.requestPermissionIfNeeded() }
         } else {
+            SpendLog.removeEstimate(key: item.key)
             context.removeInventoryBoughtToday(key: item.key)
         }
     }

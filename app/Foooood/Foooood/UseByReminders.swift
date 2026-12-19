@@ -29,6 +29,7 @@ enum UseByReminders {
     struct Due: Sendable {
         let name: String
         let useBy: Date
+        var key: String = ""
     }
 
     static func reschedule(_ items: [Due]) async {
@@ -48,6 +49,10 @@ enum UseByReminders {
                 let content = UNMutableNotificationContent()
                 content.title = isToday ? "Use today" : "Use by tomorrow"
                 content.body = isToday ? "\(list): today is the last good day." : "\(list) should be used by tomorrow."
+                // Name a dish from Tonight that uses it, when there is one.
+                if let dish = DishIndex.dish(using: group.map(\.key).filter { !$0.isEmpty }) {
+                    content.body += " Try \(dish)."
+                }
                 content.sound = .default
                 let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
                 let request = UNNotificationRequest(

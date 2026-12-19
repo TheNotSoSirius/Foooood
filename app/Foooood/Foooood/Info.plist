@@ -5,6 +5,28 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>fetch</string>
 	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>price-check</string>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.smitthakkar.foooood</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>foooood</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Foooood uses the camera to photograph grocery receipts, so what you bought goes to At Home and into your spending.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Foooood reads receipt photos you choose.</string>
 </dict>
 </plist>

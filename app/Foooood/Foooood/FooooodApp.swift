@@ -7,10 +7,26 @@
 
 import SwiftUI
 import SwiftData
+import UserNotifications
+
+/// Shows Foooood's own notifications (cook timers, use-by reminders) even while the app is open.
+final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationPresenter()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
+    }
+}
 
 @main
 struct FooooodApp: App {
     @State private var prefs = PreferencesStore()
+    @State private var router = AppRouter()
+
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+    }
 
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([KeptRecipe.self, ShoppingItem.self, InventoryItem.self])
@@ -27,8 +43,32 @@ struct FooooodApp: App {
         WindowGroup {
             ContentView()
                 .environment(prefs)
+                .environment(router)
         }
         .modelContainer(sharedModelContainer)
+        // Menu bar on the Mac, and keyboard shortcuts on an iPad with a keyboard.
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New List Item") {
+                    router.openKitchen(.list)
+                    router.addItemRequest += 1
+                }
+                .keyboardShortcut("n")
+            }
+            CommandMenu("Go") {
+                Button("Tonight") { router.tab = .tonight }.keyboardShortcut("1")
+                Button("Kitchen") { router.openKitchen(.list) }.keyboardShortcut("2")
+                Button("At Home") { router.openKitchen(.pantry) }.keyboardShortcut("2", modifiers: [.command, .shift])
+                Button("Recipes") { router.tab = .recipes }.keyboardShortcut("3")
+                Divider()
+                Button("Find a Recipe") { router.tab = .recipes }.keyboardShortcut("f")
+            }
+        }
+        #if os(iOS)
+        .backgroundTask(.appRefresh(PriceWatch.taskID)) { [container = sharedModelContainer] in
+            await PriceWatch.backgroundRun(container: container)
+        }
+        #endif
         #if os(macOS)
         .defaultSize(width: 900, height: 760)
         .windowResizability(.contentMinSize)

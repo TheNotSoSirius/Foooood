@@ -145,10 +145,10 @@ private struct StorePriceLine: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text(match.storeName)
-                .fontWeight(best ? .semibold : .regular)
+        HStack(spacing: 6) {
+            StoreBadge(storeId: match.storeId, name: match.storeName)
             Text(([match.priceText, match.sizeText, match.unitText, tag].compactMap { $0 }).joined(separator: " · "))
+                .fontWeight(best ? .semibold : .regular)
                 .lineLimit(1)
             if match.note != nil {
                 Image(systemName: "info.circle")
@@ -157,7 +157,7 @@ private struct StorePriceLine: View {
             }
         }
         .font(.caption.monospacedDigit())
-        .foregroundStyle(best ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+        .foregroundStyle(best ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.secondary))
     }
 }
 
@@ -186,7 +186,7 @@ struct ItemPricesView: View {
                 }
             }
             ForEach(byStore, id: \.store) { group in
-                Section(group.store) {
+                Section {
                     ForEach(group.items) { match in
                         MatchRow(match: match)
                             .swipeActions(edge: .trailing) {
@@ -201,6 +201,8 @@ struct ItemPricesView: View {
                                 }
                             }
                     }
+                } header: {
+                    StoreBadge(storeId: group.items.first?.storeId ?? "", name: group.store, prominent: true)
                 }
             }
             if let maybe = matches?.maybe, !maybe.isEmpty {
@@ -234,6 +236,7 @@ struct ItemPricesView: View {
                 }
             }
         }
+        .themedList()
         .navigationTitle(name.capitalized(with: .current))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -267,7 +270,7 @@ private struct MatchRow: View {
             if let note = match.note {
                 Label(note, systemImage: "info.circle")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.saffron)
             }
         }
         .accessibilityElement(children: .combine)

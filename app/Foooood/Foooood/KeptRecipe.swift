@@ -19,6 +19,8 @@ final class KeptRecipe {
     var snapshotAt: Date
     var savedAt: Date?
     var cookedDates: [Date]
+    /// The day it's planned for in the week plan (start of that day), if any.
+    var plannedFor: Date? = nil
 
     init(video: FeedVideo) {
         videoID = video.id
@@ -31,6 +33,8 @@ final class KeptRecipe {
     var video: FeedVideo? { try? JSONDecoder().decode(FeedVideo.self, from: snapshot) }
     var lastCooked: Date? { cookedDates.max() }
     var isSaved: Bool { savedAt != nil }
+    /// Nothing left to keep it for: not saved, never cooked, not planned.
+    var isUnused: Bool { savedAt == nil && cookedDates.isEmpty && plannedFor == nil }
     var needsRefresh: Bool { snapshotAt < .now.addingTimeInterval(-25 * 86_400) }
 
     func update(from video: FeedVideo) {

@@ -32,9 +32,12 @@ struct APIClient: Sendable {
         topChannel: String? = nil,
         favorites: [String] = [],
         avoid: [String] = [],
-        preferences: [URLQueryItem] = []
+        preferences: [URLQueryItem] = [],
+        morePicks: Int = 0
     ) async throws -> TonightResponse {
         var query = [URLQueryItem(name: "limit", value: String(limit))] + preferences
+        // After the Top 3, this many more top dinners from the favorite channels.
+        if morePicks > 0 { query.append(URLQueryItem(name: "more", value: String(morePicks))) }
         if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
         if !avoid.isEmpty { query.append(URLQueryItem(name: "avoid", value: avoid.joined(separator: ","))) }
         if !favorites.isEmpty {
@@ -91,6 +94,11 @@ struct APIClient: Sendable {
         try await post("v1/plan", PlanBody(items: items, threshold: threshold))
     }
 
+    /// Round 3: read a receipt photo (slices of one receipt, top to bottom). Prices at known stores are kept.
+    func receipt(_ images: [ReceiptImage]) async throws -> ReceiptResponse {
+        try await post("v1/receipt", ReceiptBody(images: images))
+    }
+
     /// Inventory: how many days each item stays good after buying (suggested once per item, then remembered).
     func shelfLife(_ items: [MatchRequestItem]) async throws -> ShelfLifeResponse {
         try await post("v1/shelf-life", MatchBody(items: items))
@@ -98,6 +106,7 @@ struct APIClient: Sendable {
 
     private struct PlanBody: Encodable { let items: [PlanRequestItem]; let threshold: Double }
     private struct MatchBody: Encodable { let items: [MatchRequestItem] }
+    private struct ReceiptBody: Encodable { let images: [ReceiptImage] }
     private struct FeedbackBody: Encodable { let itemKey: String; let candKey: String; let verdict: String }
     private struct FeedbackReply: Decodable { let ok: Bool }
 
@@ -148,12 +157,42 @@ extension Error {
     }
 }
 
+struct ReceiptImage: Encodable, Sendable {
+    let mediaType: String
+    /// Base64 JPEG.
+    let data: String
+}
+
+struct ReceiptResponse: Decodable, Sendable {
+    struct Item: Decodable, Hashable, Sendable {
+        let name: String
+        /// Shopping-list style name: "spinach", "toor dal".
+        let key: String
+        let sizeText: String?
+        let quantity: Double
+        /// Paid for the whole line, after discounts.
+        let price: Double
+        let food: Bool
+    }
+    /// aldi | patel | jewel | walmart | costco | other
+    let store: String
+    let storeName: String
+    /// YYYY-MM-DD
+    let date: String?
+    let total: Double?
+    let items: [Item]
+    /// How many lines were kept as prices for Where to Buy.
+    let saved: Int
+}
+
 struct ShelfLifeResponse: Decodable, Sendable {
     struct Item: Decodable, Sendable {
         let key: String
         let days: Int
         let storage: String
         let tip: String?
+        /// Store section ("produce", "spices"…); nil from an older server.
+        var section: String? = nil
     }
     let items: [Item]
     let capped: Bool
