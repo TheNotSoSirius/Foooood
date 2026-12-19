@@ -108,10 +108,13 @@ struct ShoppingListView: View {
             }
             .overlay {
                 if items.isEmpty {
-                    EmptyState(art: "EmptyBasket", title: "Your List Is Empty",
-                               message: "Type an item above, open a recipe and tap Add to List, or plan the week and Shop for the Week.")
-                        .allowsHitTesting(false)
-                        .padding(.top, 120)
+                    ContentUnavailableView {
+                        Label("Your list is empty", systemImage: "cart")
+                    } description: {
+                        Text("Type an item above, open a recipe and tap Add to List, or plan the week and Shop for the Week.")
+                    }
+                    .allowsHitTesting(false)
+                    .padding(.top, 120)
                 }
             }
             .themedList()

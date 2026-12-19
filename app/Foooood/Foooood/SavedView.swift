@@ -47,11 +47,14 @@ struct SavedShelf: View {
     private var content: some View {
         let items = list == .saved ? saved : cooked
         if items.isEmpty {
-            EmptyState(art: list == .saved ? "EmptyBowl" : "SleepyPot",
-                       title: list == .saved ? "No Saved Recipes" : "Nothing Cooked Yet",
-                       message: list == .saved
-                           ? "Search for a dish above, or tap the bookmark on any recipe to keep it here."
-                           : "Tap “I Cooked This” on a recipe. Cooked dishes stay out of Tonight's Top 3 for two weeks.")
+            ContentUnavailableView {
+                Label(list == .saved ? "No Saved Recipes" : "Nothing Cooked Yet",
+                      systemImage: list == .saved ? "bookmark" : "frying.pan")
+            } description: {
+                Text(list == .saved
+                     ? "Search for a dish above, or tap the bookmark on any recipe to keep it here."
+                     : "Tap “I Cooked This” on a recipe. Cooked dishes stay out of Tonight's Top 3 for two weeks.")
+            }
         } else {
             List {
                 Masthead(leading: list == .saved ? "Your recipe box" : "Cooking history",

@@ -69,10 +69,13 @@ struct InventoryView: View {
             }
             .overlay {
                 if items.isEmpty {
-                    EmptyState(art: "EmptyFridge", title: "Nothing Here Yet",
-                               message: "Items you check off your list, or scan from a receipt, show up here with a reminder before they go bad.")
-                        .allowsHitTesting(false)
-                        .padding(.top, 120)
+                    ContentUnavailableView {
+                        Label("Nothing here yet", systemImage: "refrigerator")
+                    } description: {
+                        Text("Items you check off your list, or scan from a receipt, show up here with a reminder before they go bad.")
+                    }
+                    .allowsHitTesting(false)
+                    .padding(.top, 120)
                 }
             }
             .themedList()

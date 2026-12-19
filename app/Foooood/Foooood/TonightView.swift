@@ -106,13 +106,20 @@ struct TonightView: View {
             ProgressView("Finding dinner ideas and reading recipes…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
-            EmptyState(art: "SleepyPot", title: "Couldn't Load Tonight", message: message) {
+            ContentUnavailableView {
+                Label("Couldn't Load Tonight", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
                 Button("Try Again") { Task { await load() } }
                     .buttonStyle(.borderedProminent)
             }
         case .loaded(let videos) where videos.isEmpty && picks.isEmpty:
-            EmptyState(art: "SleepyPot", title: "No New Videos",
-                       message: "Your channels haven't posted a recipe video in the last 60 days.")
+            ContentUnavailableView(
+                "No New Videos",
+                systemImage: "fork.knife",
+                description: Text("Your channels haven't posted a recipe video in the last 60 days.")
+            )
         case .loaded(let videos) where fromWhatIHave:
             haveList(picks + videos)
         case .loaded(let videos):
@@ -213,8 +220,11 @@ struct TonightView: View {
                     : Double(a.1.have) / Double(a.1.total) > Double(b.1.have) / Double(b.1.total)
             }
         if stock.isEmpty {
-            EmptyState(art: "EmptyFridge", title: "Nothing At Home Yet",
-                       message: "Check things off your shopping list, or add them in Kitchen › At Home, and dishes you can make show up here.") {
+            ContentUnavailableView {
+                Label("Nothing At Home Yet", systemImage: "basket")
+            } description: {
+                Text("Check things off your shopping list, or add them in Kitchen › At Home, and dishes you can make show up here.")
+            } actions: {
                 Button("Show All Dinners") { withAnimation { fromWhatIHave = false } }
             }
         } else {
