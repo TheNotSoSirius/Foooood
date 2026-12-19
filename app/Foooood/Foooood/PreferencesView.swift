@@ -75,6 +75,20 @@ struct PreferencesView: View {
                 } footer: {
                     Text("Dishes in these styles get a boost in Tonight's Top 3.")
                 }
+
+                Section {
+                    NavigationLink {
+                        SyncView()
+                    } label: {
+                        LabeledContent {
+                            Text(SyncEngine.shared.isOn ? "On" : "Off")
+                        } label: {
+                            Label("Sync iPhone & Mac", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                    }
+                } footer: {
+                    Text("Keeps your list, At Home, saved recipes and spending the same on both devices.")
+                }
             }
             .formStyle(.grouped)
             .navigationTitle("Preferences")

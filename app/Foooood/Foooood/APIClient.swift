@@ -115,6 +115,31 @@ struct APIClient: Sendable {
         let message: String?
     }
 
+    // MARK: Sync between devices (the token comes from the sync key; payloads are encrypted on the device)
+
+    func syncPull(token: String, since: Int) async throws -> SyncPullResponse {
+        var url = baseURL.appending(path: "v1/sync/pull")
+        url.append(queryItems: [URLQueryItem(name: "since", value: String(since))])
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        return try decode(data, response)
+    }
+
+    func syncPush(token: String, changes: [SyncChange]) async throws -> SyncPushResponse {
+        var request = URLRequest(url: baseURL.appending(path: "v1/sync/push"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        request.httpBody = try encoder.encode(SyncPushBody(changes: changes))
+        let (data, response) = try await session.data(for: request)
+        return try decode(data, response)
+    }
+
+    private struct SyncPushBody: Encodable { let changes: [SyncChange] }
+
     private func get<T: Decodable>(_ path: String, _ query: [URLQueryItem]) async throws -> T {
         var url = baseURL.appending(path: path)
         if !query.isEmpty { url.append(queryItems: query) }
@@ -155,6 +180,33 @@ extension Error {
     var isCancellation: Bool {
         self is CancellationError || (self as? URLError)?.code == .cancelled
     }
+}
+
+struct SyncChange: Encodable, Sendable {
+    let kind: String
+    let id: String
+    let updatedAt: Int64
+    let deleted: Bool
+    let payload: String?
+}
+
+struct SyncPullResponse: Decodable, Sendable {
+    struct Record: Decodable, Sendable {
+        let kind: String
+        let id: String
+        let updatedAt: Int64
+        let deleted: Bool
+        let payload: String?
+        let seq: Int
+    }
+    let records: [Record]
+    let seq: Int
+    let more: Bool
+}
+
+struct SyncPushResponse: Decodable, Sendable {
+    let seq: Int
+    let accepted: Int
 }
 
 struct ReceiptImage: Encodable, Sendable {

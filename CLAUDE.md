@@ -555,6 +555,23 @@ Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Acti
   2026-12-19 WIDGETS TABLED by owner (no target added). Code stays in app/widgets-src/; the app-side bridge does
   nothing without the App Group, and cook-timer Live Activities only show once the extension exists.
 
+## Device sync (built 2026-12-19, owner: "can we not bypass [iCloud] by saving everything in db?")
+Instead of CloudKit (needs the paid program): Foooood's own Worker + D1, end-to-end encrypted.
+- Backend: migration 0012 (sync_spaces, sync_records), src/sync.ts. POST /v1/sync/push {changes:[{kind, id,
+  updated_at, deleted, payload}]} (≤500, LWW: stored only if updated_at is newer; a block of seq numbers is
+  reserved atomically per push), GET /v1/sync/pull?since=N (500 per page, `more`). Bearer = 64-hex token; the
+  server stores SHA-256(token) as `space`. Kinds: shopping, inventory, kept, setting. Test: test/sync.test.ts.
+- App: SyncEngine.swift. Sync key = 32 random bytes (base64url, 43 chars) in the Keychain (this device only).
+  HKDF → token, AES-GCM seal key, HMAC id key (server ids are HMAC(kind|localID), opaque). ShoppingItem and
+  InventoryItem got `syncID` (UUID; duplicates from the migration fixed on first sync); KeptRecipe uses videoID.
+  State file Application Support/Foooood/sync-state.json: cursor, per-record hash of what was last synced,
+  dirtyAt (time a change was first seen). Each sync: mark changes → pull (skip remote if local change is newer;
+  echoes skipped by hash) → merge duplicate open list items by key → push. Settings synced: favorites, prefs.*,
+  pantryKeys, shelfLifeDays, storeSections, spendLog + pantryLog (merged as unions), extraStopThreshold. A device's
+  FIRST sync gives its settings the oldest time so existing favorites/prefs win. Triggers: app active, every 45 s,
+  4 s after ModelContext.didSave / UserDefaults changes. UI: Preferences › Sync iPhone & Mac (SyncView: new key /
+  join, QR + share link foooood://sync?key=…, status, Sync Now, turn off). Stores reload on .fooooodSettingsSynced.
+
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
 - 2026-12-14: Branching: WorkingBranch → main via --no-ff merges.

@@ -28,9 +28,20 @@ final class PreferencesStore {
     private(set) var dislikes: [String]
     private(set) var regions: Set<String>
     private let defaults: UserDefaults
+    @ObservationIgnored private var syncObserver: NSObjectProtocol?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        maxMinutes = defaults.integer(forKey: Key.maxMinutes)
+        dislikes = defaults.stringArray(forKey: Key.dislikes) ?? []
+        regions = Set(defaults.stringArray(forKey: Key.regions) ?? [])
+        // The other device changed them: read them again.
+        syncObserver = NotificationCenter.default.addObserver(forName: .fooooodSettingsSynced, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reload() }
+        }
+    }
+
+    func reload() {
         maxMinutes = defaults.integer(forKey: Key.maxMinutes)
         dislikes = defaults.stringArray(forKey: Key.dislikes) ?? []
         regions = Set(defaults.stringArray(forKey: Key.regions) ?? [])

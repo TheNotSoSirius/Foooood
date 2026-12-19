@@ -13,6 +13,8 @@ final class AppRouter {
     var tab: Tab = .tonight
     /// Bumped by ⌘N: the shopping list focuses its add field.
     var addItemRequest = 0
+    /// A foooood://sync?key=… link was opened: show the Sync screen with it filled in.
+    var pendingSyncKey: String?
 
     func openKitchen(_ section: KitchenSection) {
         UserDefaults.standard.set(section.rawValue, forKey: KitchenSection.storageKey)
@@ -22,6 +24,7 @@ final class AppRouter {
     /// foooood://tonight, foooood://kitchen (the list), foooood://home (At Home).
     func open(_ url: URL) {
         switch url.host() {
+        case "sync": pendingSyncKey = SyncKey.parse(url.absoluteString)
         case "kitchen": openKitchen(.list)
         case "home": openKitchen(.pantry)
         case "recipes": tab = .recipes
@@ -38,6 +41,7 @@ struct ContentView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
+    @State private var pendingSync: Task<Void, Never>?
 
     typealias AppTab = AppRouter.Tab
 
@@ -72,6 +76,31 @@ struct ContentView: View {
         .environment(favorites)
         .fontDesign(.rounded)
         .onOpenURL { router.open($0) }
+        .sheet(isPresented: Binding(get: { router.pendingSyncKey != nil }, set: { if !$0 { router.pendingSyncKey = nil } })) {
+            NavigationStack {
+                SyncView(prefilledKey: router.pendingSyncKey)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { router.pendingSyncKey = nil }
+                        }
+                    }
+            }
+            #if os(macOS)
+            .frame(minWidth: 460, minHeight: 520)
+            #endif
+        }
+        // Sync between devices: on open, every 45 s while open, and a few seconds after changes here.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await SyncEngine.shared.sync(context)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(45))
+                guard !Task.isCancelled, scenePhase == .active else { break }
+                await SyncEngine.shared.sync(context)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in scheduleSync() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in scheduleSync() }
         .task(id: unknownShelfLife) { await fillShelfLife(unknownShelfLife) }
         // Price drops: checked when the app comes to the front (at most every 20 hours), and in the background.
         .task(id: scenePhase) {
@@ -93,6 +122,17 @@ struct ContentView: View {
 }
 
 extension ContentView {
+    /// Waits for things to settle (several quick edits → one sync).
+    fileprivate func scheduleSync() {
+        guard SyncEngine.shared.isOn, SyncEngine.shared.status != .syncing else { return }
+        pendingSync?.cancel()
+        pendingSync = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            await SyncEngine.shared.sync(context)
+        }
+    }
+
     fileprivate func openKitchen(_ section: KitchenSection) {
         router.openKitchen(section)
     }

@@ -9,6 +9,7 @@
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Shopping (S2): POST /v1/match (list items → matching products, judged by Claude once), POST /v1/match/feedback
 // Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
+// Sync: POST /v1/sync/push, GET /v1/sync/pull?since=N (Bearer token; device-encrypted records, newest change wins)
 // Receipts: POST /v1/receipt (photo slices → items bought, kept as prices at known stores; Claude vision, daily cap)
 // Inventory: POST /v1/shelf-life (items → days they stay good, Claude-suggested once per item)
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
@@ -27,6 +28,7 @@ import { matchItems, saveFeedback } from "./shop";
 import { makePlan } from "./plan";
 import { shelfLife } from "./shelf";
 import { readReceipt } from "./receipt";
+import { pull, push, spaceOf } from "./sync";
 
 export interface Env {
   DB: D1Database;
@@ -155,6 +157,26 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
+    // Device sync (encrypted on the device; the bearer token picks the owner's space).
+    if (url.pathname === "/v1/sync/push" || url.pathname === "/v1/sync/pull") {
+      try {
+        const space = await spaceOf(request);
+        if (url.pathname === "/v1/sync/pull" && request.method === "GET") return json(await pull(env.DB, space, url.searchParams.get("since")));
+        if (url.pathname === "/v1/sync/push" && request.method === "POST") {
+          let body: Record<string, unknown>;
+          try {
+            body = (await request.json()) as Record<string, unknown>;
+          } catch {
+            return json({ error: "bad_request", message: "body must be JSON" }, 400);
+          }
+          return json(await push(env.DB, space, body));
+        }
+        return json({ error: "method_not_allowed" }, 405);
+      } catch (e) {
+        if (e instanceof FlyerError) return json({ error: e.status === 401 ? "unauthorized" : "bad_request", message: e.message }, e.status);
+        throw e;
+      }
+    }
     // Phase 3 / S2: the app's shopping list → matching store products (POST: the list can be long).
     if (request.method === "POST" && ["/v1/match", "/v1/match/feedback", "/v1/plan", "/v1/shelf-life", "/v1/receipt"].includes(url.pathname)) {
       let body: Record<string, unknown>;
