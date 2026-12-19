@@ -177,7 +177,7 @@ struct TonightView: View {
     }
 }
 
-/// Tonight's Top 3, then more top dinners from the favorite channels, as big cards: swipe, or use Back / Next.
+/// Tonight's Top 3, then more top dinners from the favorite channels, as big cards to swipe through.
 struct PickCarousel: View {
     let picks: [FeedVideo]
     @State private var current: String?
@@ -211,17 +211,7 @@ struct PickCarousel: View {
                         .foregroundStyle(inTop3 ? Theme.saffron : Theme.gold)
                 }
                 Spacer(minLength: 4)
-                Button("Back", systemImage: "chevron.left") { go(-1) }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .disabled(index == 0)
-                Button("Next", systemImage: "chevron.right") { go(1) }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(index >= picks.count - 1)
             }
-            .buttonBorderShape(.circle)
-            .controlSize(.regular)
             .padding(.horizontal, 16)
 
             ScrollView(.horizontal) {
@@ -256,11 +246,6 @@ struct PickCarousel: View {
             .accessibilityHidden(true)
         }
         .padding(.vertical, 8)
-    }
-
-    private func go(_ step: Int) {
-        let next = max(0, min(picks.count - 1, index + step))
-        withAnimation { current = picks[next].id }
     }
 }
 
