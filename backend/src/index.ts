@@ -8,6 +8,7 @@
 //              POST /admin/collect/flyer/tiles (Flipp weekly-ad tiles → deal terms, via Claude)
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Shopping (S2): POST /v1/match (list items → matching products, judged by Claude once), POST /v1/match/feedback
+// Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
 
 import { resolveChannels, reviewChannels } from "./channels";
@@ -21,6 +22,7 @@ import {
 } from "./collect";
 import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
 import { matchItems, saveFeedback } from "./shop";
+import { makePlan } from "./plan";
 
 export interface Env {
   DB: D1Database;
@@ -148,7 +150,7 @@ export default {
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
     // Phase 3 / S2: the app's shopping list → matching store products (POST: the list can be long).
-    if (request.method === "POST" && (url.pathname === "/v1/match" || url.pathname === "/v1/match/feedback")) {
+    if (request.method === "POST" && ["/v1/match", "/v1/match/feedback", "/v1/plan"].includes(url.pathname)) {
       let body: Record<string, unknown>;
       try {
         body = (await request.json()) as Record<string, unknown>;
@@ -157,6 +159,7 @@ export default {
       }
       try {
         if (url.pathname === "/v1/match/feedback") return json(await saveFeedback(env.DB, body));
+        if (url.pathname === "/v1/plan") return json(await makePlan(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP }));
         return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP }));
       } catch (e) {
         if (e instanceof FlyerError) return json({ error: "bad_request", message: e.message }, e.status);

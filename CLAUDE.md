@@ -435,6 +435,18 @@ S2 BUILT 2026-12-18 (needs migration 0009 + deploy):
   2026-12-18 follow-ups: every store's best price shown under each item (cheapest in green, "ad"/"receipt" tags,
   info icon for conditions); multi-product deals show the matching part ("Seedless Cucumbers") + "Same deal: …"
   (shop.ts focusOf). OWNER VERIFIED S2 WORKS (2026-12-18).
+S3 (receipts) TABLED by owner 2026-12-18. S1+S2 merged to main (19314b4).
+S4 BUILT 2026-12-18 (deploy only, no migration):
+  Backend src/plan.ts: POST /v1/plan {items:[{key,name,amounts:[{quantity,unit}]}], threshold} -> reuses S2
+  matchItems; needFrom (g/kg -> g; ml/l/tsp/tbsp/cup -> ml; no unit/piece -> each; inch/pinch -> unknown);
+  optionFor per candidate = what you'd pay: whole packs (ceil(need/size)), per-lb/kg deals by weight, multi-buys at
+  price/quantity, mustBuy(note) minimums ("when you buy 4", "multiples of 2"); unknown amount -> one pack / 1 lb,
+  flagged estimate. choosePlan: brute-force store subsets (<= 8 stores), score = 1000 x missing + total +
+  threshold x (stores - 1); a store with nothing to buy isn't a stop. Also the best single store for comparison;
+  savings only when it covers as many items. Response: total, stores[{subtotal, items[{name, product (deal focus),
+  buy, cost, source, note, estimate}]}], missing, single_store, savings, estimates, capped.
+  App: PlanView.swift ("Where to Buy" button on the list -> sheet: total + summary, threshold stepper
+  (@AppStorage extraStopThreshold, default $5), sections per store with subtotals, missing items, ≈ estimates).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
