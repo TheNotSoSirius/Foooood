@@ -465,7 +465,7 @@ INVENTORY (Phase 4, brought forward) BUILT 2026-12-18 (needs migration 0010 + de
   tab: add field "bought today", Use soon / Later sections sorted by use-by, colors, swipe Used Up / Tossed, tap to
   edit bought date + "Good for N days" (remembered)). ShoppingListView: checking an item = addToInventory.
   ContentView: Inventory tab (badge = use-soon count), fills shelf life from the server, reschedules reminders.
-  Schema = [KeptRecipe, ShoppingItem, InventoryItem].
+  Schema = [KeptRecipe, ShoppingItem, InventoryItem]. OWNER VERIFIED INVENTORY WORKS (2026-12-18).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
