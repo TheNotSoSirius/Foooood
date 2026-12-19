@@ -66,7 +66,8 @@ struct InventoryView: View {
                 }
             }
             .themedList()
-            .navigationTitle("Inventory")
+            .navigationTitle("At Home")
+            .kitchenSwitcher()
             .sheet(item: $editing) { item in
                 NavigationStack {
                     InventoryEditView(item: item)

@@ -483,6 +483,17 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   from the favorite channels (header switches to "More From Your Favorites"). Backend topPicks opts.more (max 12):
   extras only from top + favorite channels, same dinner scoring, lighter 0.8 per-channel penalty; each pick has
   pick_group "top3" | "favorite"; /v1/tonight?more=N. App sends morePicks: 9; PickHistory records only the Top 3.
+2026-12-18 SWANKIER LOOK (owner looked at 3 options on a design canvas: A Menu Card, B Night Market, C Fresh
+  Tiles; chose "mix em"): Masthead (date / "DINNER EDITION" small caps over a hairline) on every tab, serif
+  SectionHeading with a colored count, AddField (saffron plus). Tonight PickCard = 4:5 photo with dish name, channel,
+  chips and reason on a dark ultraThinMaterial panel, Favorite badge, page dots (saffron Top 3 / gold favorites).
+  Recipe = big photo with glass "Watch" pill, saffron overline, large serif title, ruled TIME | SERVES | DIET row,
+  "N of M ticked", big serif saffron step numbers ("Method"), bottom bar Add to List + I Cooked This.
+2026-12-19 TABS (owner: "all of the above"): 2 tabs + search button. Tonight · Kitchen (KitchenView: List / At Home
+  segmented switch in the nav bar, @AppStorage "kitchenSection"; badge = to buy + use soon) · Recipes (role .search;
+  shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) (sidebar on Mac).
+  iOS only: .tabBarMinimizeBehavior(.onScrollDown) and a tabViewBottomAccessory strip ("Use today: spinach…" →
+  Kitchen/At Home, else "N to buy · Where to Buy" → Kitchen/List; hidden when nothing, iOS 26.1+).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

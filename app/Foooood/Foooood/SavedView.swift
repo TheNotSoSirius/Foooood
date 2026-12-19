@@ -2,13 +2,14 @@
 //  SavedView.swift
 //  Foooood
 //
-//  Recipes the owner saved, and the ones they've cooked (newest first).
+//  Recipes the owner saved, and the ones they've cooked (newest first). Shown on the Recipes tab
+//  until something is typed in the search field.
 //
 
 import SwiftData
 import SwiftUI
 
-struct SavedView: View {
+struct SavedShelf: View {
     let api: APIClient
     @Environment(\.modelContext) private var context
     @Query(sort: \KeptRecipe.snapshotAt, order: .reverse) private var kept: [KeptRecipe]
@@ -29,22 +30,17 @@ struct SavedView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            Picker("Show", selection: $list) {
+                ForEach(Which.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
             content
-                .navigationTitle(list.rawValue)
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        Picker("List", selection: $list) {
-                            ForEach(Which.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .fixedSize()
-                    }
-                }
-                .navigationDestination(for: KeptLink.self) { link in
-                    RecipeView(video: link.video, api: api, refreshIfStale: link.stale)
-                }
+                .frame(maxHeight: .infinity)
         }
+        .background(Theme.page)
     }
 
     @ViewBuilder
@@ -56,7 +52,7 @@ struct SavedView: View {
                       systemImage: list == .saved ? "bookmark" : "frying.pan")
             } description: {
                 Text(list == .saved
-                     ? "Tap the bookmark on a recipe to keep it here."
+                     ? "Search for a dish above, or tap the bookmark on any recipe to keep it here."
                      : "Tap “I Cooked This” on a recipe. Cooked dishes stay out of Tonight's Top 3 for two weeks.")
             }
         } else {
@@ -111,7 +107,9 @@ struct KeptLink: Hashable {
 }
 
 #Preview {
-    SavedView(api: APIClient())
-        .modelContainer(for: KeptRecipe.self, inMemory: true)
-        .environment(FavoritesStore())
+    NavigationStack {
+        SavedShelf(api: APIClient())
+    }
+    .modelContainer(for: KeptRecipe.self, inMemory: true)
+    .environment(FavoritesStore())
 }

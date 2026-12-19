@@ -2,8 +2,9 @@
 //  SearchView.swift
 //  Foooood
 //
-//  Search YouTube for a dish or ingredient. Searches run when the person presses Search, not while
-//  typing, because each new search uses one of the day's YouTube searches.
+//  The Recipes tab: your saved and cooked recipes, and a search of YouTube for a dish or ingredient.
+//  Searches run when the person presses Search, not while typing, because each new search uses one of
+//  the day's YouTube searches.
 //
 
 import SwiftUI
@@ -24,10 +25,13 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Search")
+                .navigationTitle("Recipes")
                 .searchable(text: $query, prompt: "Dish or ingredient, like paneer")
                 .navigationDestination(for: FeedVideo.self) { video in
                     RecipeView(video: video, api: api)
+                }
+                .navigationDestination(for: KeptLink.self) { link in
+                    RecipeView(video: link.video, api: api, refreshIfStale: link.stale)
                 }
                 .onSubmit(of: .search) { Task { await run() } }
                 .onChange(of: query) { _, new in
@@ -40,11 +44,7 @@ struct SearchView: View {
     private var content: some View {
         switch phase {
         case .idle:
-            ContentUnavailableView(
-                "Find a Recipe",
-                systemImage: "magnifyingglass",
-                description: Text("Search for a dish or ingredient. Videos from your channels are shown first.")
-            )
+            SavedShelf(api: api)
         case .loading:
             ProgressView("Searching and reading recipes…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

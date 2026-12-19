@@ -11,6 +11,12 @@ struct ContentView: View {
     @State private var favorites = FavoritesStore()
     @Query(filter: #Predicate<ShoppingItem> { !$0.haveIt && !$0.bought }) private var toBuy: [ShoppingItem]
     @Query private var inventory: [InventoryItem]
+    @State private var tab: AppTab = .tonight
+    @AppStorage(KitchenSection.storageKey) private var kitchenSection: KitchenSection = .list
+
+    enum AppTab: Hashable { case tonight, kitchen, recipes }
+
+    private var useSoon: [InventoryItem] { inventory.filter(\.useSoon).sorted { $0.useBy < $1.useBy } }
 
     /// Items still waiting for a "good for N days" suggestion from the server.
     private var unknownShelfLife: [String] { Array(Set(inventory.filter { $0.useWithinDays == nil }.map(\.key))).sorted() }
@@ -20,25 +26,23 @@ struct ContentView: View {
     }
 
     var body: some View {
-        TabView {
-            Tab("Tonight", systemImage: "fork.knife") {
+        TabView(selection: $tab) {
+            Tab("Tonight", systemImage: "fork.knife", value: AppTab.tonight) {
                 TonightView(api: api)
             }
-            Tab("Saved", systemImage: "bookmark") {
-                SavedView(api: api)
+            Tab("Kitchen", systemImage: "basket", value: AppTab.kitchen) {
+                KitchenView()
             }
-            Tab("List", systemImage: "cart") {
-                ShoppingListView()
-            }
-            .badge(toBuy.count)
-            Tab("Inventory", systemImage: "refrigerator") {
-                InventoryView()
-            }
-            .badge(inventory.filter(\.useSoon).count)
-            Tab(role: .search) {
+            .badge(toBuy.count + useSoon.count)
+            Tab("Recipes", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
                 SearchView(api: api)
             }
         }
+        .tabViewStyle(.sidebarAdaptable) // a sidebar on the Mac (and iPad, if you like); tabs on iPhone
+        #if os(iOS)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(KitchenAccessory(useSoon: useSoon, toBuy: toBuy.count, open: openKitchen))
+        #endif
         .environment(favorites)
         .fontDesign(.rounded)
         .task(id: unknownShelfLife) { await fillShelfLife(unknownShelfLife) }
@@ -53,6 +57,11 @@ struct ContentView: View {
 }
 
 extension ContentView {
+    fileprivate func openKitchen(_ section: KitchenSection) {
+        kitchenSection = section
+        tab = .kitchen
+    }
+
     /// Ask the server how long new items stay good (it remembers; Claude suggests once per item).
     fileprivate func fillShelfLife(_ keys: [String]) async {
         guard !keys.isEmpty else { return }
@@ -67,6 +76,56 @@ extension ContentView {
         }
     }
 }
+
+#if os(iOS)
+/// The strip floating over the tab bar: what to use up soon, or what's left to buy. Tap to open it in Kitchen.
+private struct KitchenAccessory: ViewModifier {
+    let useSoon: [InventoryItem]
+    let toBuy: Int
+    let open: (KitchenSection) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: !useSoon.isEmpty || toBuy > 0) { strip }
+        } else {
+            content.tabViewBottomAccessory { strip }
+        }
+    }
+
+    private var strip: some View {
+        Button {
+            open(useSoon.isEmpty ? .list : .pantry)
+        } label: {
+            HStack(spacing: 10) {
+                if let first = useSoon.first {
+                    Image(systemName: "clock.badge.exclamationmark")
+                        .foregroundStyle(Theme.chili)
+                    let label = Text(first.daysLeft <= 0 ? "Use today:" : "Use soon:").fontWeight(.semibold)
+                    Text("\(label) \(useSoon.prefix(3).map { $0.name.capitalized(with: .current) }.formatted(.list(type: .and)))")
+                } else if toBuy > 0 {
+                    Image(systemName: "cart")
+                        .foregroundStyle(Theme.saffron)
+                    Text("\(toBuy) to buy").fontWeight(.semibold)
+                    Text("· Where to Buy").foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "checkmark.seal")
+                        .foregroundStyle(Theme.herb)
+                    Text("All stocked up")
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+#endif
 
 #Preview {
     ContentView()

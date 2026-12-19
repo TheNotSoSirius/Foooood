@@ -121,6 +121,7 @@ struct ShoppingListView: View {
             }
             .themedList()
             .navigationTitle("Shopping List")
+            .kitchenSwitcher()
             .navigationDestination(for: String.self) { key in
                 ItemPricesView(
                     name: items.first(where: { $0.key == key })?.name ?? key,
