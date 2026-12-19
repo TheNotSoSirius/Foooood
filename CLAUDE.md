@@ -544,8 +544,8 @@ Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Acti
   the Widget Extension target in Xcode (File > New > Target, ~2 min); shared data through an App Group.
   Illustrated empty states (original drawings, cairo script like the icon), Mac 3-column layout + shortcuts.
 
-  BUILT 2026-12-19 (Round 4, app side): EmptyState + 4 original drawings in Assets (EmptyBasket, EmptyFridge,
-  EmptyBowl, SleepyPot; app/design/make_empty_art.py). AdaptiveNavigation (Mac: NavigationSplitView list | recipe
+  BUILT 2026-12-19 (Round 4, app side): [Illustrated empty states were built, then REVERTED: owner found them ugly;
+  keep the system ContentUnavailableView.] AdaptiveNavigation (Mac: NavigationSplitView list | recipe
   for Tonight and Recipes). AppRouter (@Observable, in the environment): tab, ⌘N add item, Go menu ⌘1/⌘2/⇧⌘2/⌘3/⌘F,
   onOpenURL foooood://tonight|kitchen|home|recipes. WidgetBridge: App Group group.com.smitthakkar.foooood (Tonight
   #1 JSON + tonight.jpg, soon items) + CookActivity (Live Activity per cook timer, CookTimerAttributes). Info.plist:
