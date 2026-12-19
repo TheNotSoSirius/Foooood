@@ -17,6 +17,8 @@ struct InventoryView: View {
     @State private var editing: InventoryItem?
     @State private var remindersDenied = false
     @FocusState private var addFieldFocused: Bool
+    /// Bumped when the used/tossed log changes, so This Month redraws.
+    @State private var logVersion = 0
 
     private var sorted: [InventoryItem] { items.sorted { $0.useBy < $1.useBy } }
     private var soon: [InventoryItem] { sorted.filter(\.useSoon) }
@@ -51,6 +53,17 @@ struct InventoryView: View {
                         ForEach(later) { row($0) }
                     } header: {
                         SectionHeading(title: "Later", count: later.count, color: Theme.herb)
+                    }
+                }
+                if month.used + month.tossed > 0 {
+                    Section {
+                        wasteLine
+                    } header: {
+                        SectionHeading(title: "This Month")
+                    } footer: {
+                        if !month.tossedNames.isEmpty {
+                            Text("Tossed: \(month.tossedNames.prefix(6).formatted(.list(type: .and))).")
+                        }
                     }
                 }
             }
@@ -98,9 +111,20 @@ struct InventoryView: View {
                         .padding(.vertical, 4)
                         .background(item.daysLeft <= 2 ? AnyShapeStyle(color(item)) : AnyShapeStyle(color(item).opacity(0.14)), in: .capsule)
                 }
-                Text(detailText(item))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if item.remaining < 1 {
+                        Gauge(value: item.remaining) { EmptyView() }
+                            .gaugeStyle(.accessoryLinearCapacity)
+                            .tint(Theme.herb)
+                            .frame(width: 34)
+                        Text(QuantityText.format(item.remaining) + " left")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.herb)
+                    }
+                    Text(detailText(item))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if let tip = item.tip {
                     Text(tip)
                         .font(.caption)
@@ -112,18 +136,21 @@ struct InventoryView: View {
         }
         .buttonStyle(.plain)
         .swipeActions(edge: .leading) {
-            Button("Used Up", systemImage: "checkmark") { remove(item) }
+            Button("Used Up", systemImage: "checkmark") { remove(item, .used) }
                 .tint(.green)
+            Button("Used Some", systemImage: "circle.lefthalf.filled") { useSome(item) }
+                .tint(Theme.herb.opacity(0.7))
         }
         .swipeActions(edge: .trailing) {
-            Button("Tossed", systemImage: "trash", role: .destructive) { remove(item) }
+            Button("Tossed", systemImage: "trash", role: .destructive) { remove(item, .tossed) }
         }
         .contextMenu {
-            Button("Used Up", systemImage: "checkmark") { remove(item) }
-            Button("Tossed", systemImage: "trash", role: .destructive) { remove(item) }
+            Button("Used Some", systemImage: "circle.lefthalf.filled") { useSome(item) }
+            Button("Used Up", systemImage: "checkmark") { remove(item, .used) }
+            Button("Tossed", systemImage: "trash", role: .destructive) { remove(item, .tossed) }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens details. Swipe right when used up, left when tossed.")
+        .accessibilityHint("Opens details. Swipe right when used, left when tossed.")
     }
 
     private func leftText(_ item: InventoryItem) -> String {
@@ -151,8 +178,50 @@ struct InventoryView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func remove(_ item: InventoryItem) {
+    private func remove(_ item: InventoryItem, _ outcome: PantryLog.Outcome) {
+        PantryLog.record(item, outcome)
+        logVersion += 1
         withAnimation { context.delete(item) }
+    }
+
+    /// All → half → a quarter → used up.
+    private func useSome(_ item: InventoryItem) {
+        if item.remaining > 0.5 {
+            withAnimation { item.remaining = 0.5 }
+        } else if item.remaining > 0.25 {
+            withAnimation { item.remaining = 0.25 }
+        } else {
+            remove(item, .used)
+        }
+    }
+
+    private var month: PantryLog.Month {
+        _ = logVersion
+        return PantryLog.thisMonth()
+    }
+
+    /// "Used 12 · tossed 2, down from 5 last month".
+    private var wasteLine: some View {
+        let m = month
+        return HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(m.used)").font(.system(.title, design: .serif).weight(.bold)).foregroundStyle(Theme.herb)
+                Text("USED UP").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(m.tossed)").font(.system(.title, design: .serif).weight(.bold)).foregroundStyle(m.tossed > 0 ? Theme.chili : Theme.herb)
+                Text("TOSSED").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if m.tossedLastMonth > 0 || m.tossed > 0 {
+                let better = m.tossed <= m.tossedLastMonth
+                Label(m.tossedLastMonth == 0 ? "First month" : better ? "Down from \(m.tossedLastMonth)" : "Up from \(m.tossedLastMonth)",
+                      systemImage: better ? "arrow.down.right" : "arrow.up.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(better ? Theme.herb : Theme.chili)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func addTyped() {
@@ -186,6 +255,12 @@ struct InventoryEditView: View {
                 DatePicker("Bought", selection: $item.boughtAt, in: ...Date.now, displayedComponents: .date)
                 Stepper(value: days, in: 1...365) {
                     Text("Good for \(days.wrappedValue) day\(days.wrappedValue == 1 ? "" : "s")")
+                }
+                Picker("Left", selection: $item.remaining) {
+                    Text("All").tag(1.0)
+                    Text("¾").tag(0.75)
+                    Text("½").tag(0.5)
+                    Text("¼").tag(0.25)
                 }
             } footer: {
                 Text("Use by \(item.useBy.formatted(date: .complete, time: .omitted)). The number of days is remembered for the next time you buy \(item.name).")

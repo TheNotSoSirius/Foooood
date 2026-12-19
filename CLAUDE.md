@@ -513,6 +513,14 @@ Round 2 – Kitchen smarts: At Home amounts ("used half"), waste tracker (Used /
   aisle (backend shelf-life call also returns a store section; list groups by it in a "Shopping now" mode),
   "cook from what's at home" (have N of M on Tonight cards + filter), "use it up" (Tonight boosts dishes using
   items near use-by; the reminder names one).
+  BUILT 2026-12-19 (Round 2): KitchenSmarts.swift — KitchenStock (ingredient ↔ At Home match: same key, or one
+  ends with the other on a word; staples = PantryMemory; optional ingredients skipped), "Have N/M" chip on Top 3
+  cards, Tonight toolbar "Cook From What I Have" (all loaded dishes, fewest missing first, HaveLine), "Use It Up"
+  section (≤4 dishes using items ≤2 days left). DishIndex (UserDefaults, last Tonight dishes) → use-by reminder
+  adds "Try <dish>." InventoryItem.remaining (1, ¾, ½, ¼; swipe "Used Some" steps down; picker in edit sheet).
+  PantryLog (UserDefaults: used vs tossed) → At Home "This Month" (used, tossed, vs last month). Shop by aisle:
+  backend migration 0011 shelf_life.section (13 sections in walking order, asked with the shelf life; older rows
+  re-asked for the section only), app SectionMemory + list toolbar "Shop by Aisle" groups To Buy by section.
 Round 3 – Planning & money: week plan (SwiftData WeekPlan; picked dinners -> one merged list minus At Home),
   price drop alerts (on open + background refresh, local notification; no push on the free team), monthly spend
   (price at check-off; real once receipts land), receipt photo = S3 un-tabled (camera/photo -> Worker -> Claude

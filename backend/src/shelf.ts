@@ -1,5 +1,6 @@
 // Phase 4 (brought forward): use-by reminders.
-//   POST /v1/shelf-life { items: [{ key, name }] } → { items: [{ key, days, storage, tip }] }
+//   POST /v1/shelf-life { items: [{ key, name }] } → { items: [{ key, days, storage, tip, section }] }
+// Also the store section ("produce", "spices"…), so the shopping list can be walked aisle by aisle.
 // How long a freshly bought item usually stays good at home, the way it's normally stored. Claude suggests it once per
 // item; the answer is kept for everyone after. The app lets the owner change the number (kept on the device).
 
@@ -10,12 +11,15 @@ import { cleanKey } from "./shop";
 const MAX_ITEMS = 60;
 const DEFAULT_SHELF_CAP = 20; // Claude calls per day
 const STORAGE = ["counter", "fridge", "freezer", "pantry"] as const;
+/** Store sections, in the order a shopper usually walks a store. */
+export const SECTIONS = ["produce", "bakery", "dairy", "frozen", "grains", "lentils", "spices", "oils", "pantry", "snacks", "drinks", "household", "other"] as const;
 
 export interface ShelfLife {
   key: string;
   days: number;
   storage: (typeof STORAGE)[number];
   tip: string | null;
+  section: (typeof SECTIONS)[number] | null;
 }
 
 const TOOL = {
@@ -33,8 +37,14 @@ const TOOL = {
             days: { type: "integer", description: "Days it stays good from the day it's bought, stored the usual way (whole, unopened). Be practical, not the longest possible." },
             storage: { type: "string", enum: [...STORAGE], description: "Where it's normally kept at home." },
             tip: { type: ["string", "null"], description: "One short practical line, max 12 words (e.g. 'Ripen on the counter, then refrigerate.'). Or null." },
+            section: {
+              type: "string",
+              enum: [...SECTIONS],
+              description:
+                "Store section: produce (fruit, vegetables, fresh herbs), bakery (bread, roti, naan), dairy (milk, yogurt, paneer, eggs, butter), frozen, grains (rice, atta, flours, poha, semolina), lentils (dals, beans, chickpeas), spices (whole and ground spices, masalas), oils (oil, ghee), pantry (jars, pickles, sauces, canned, sugar, salt, tea, nuts), snacks, drinks, household (non-food), other.",
+            },
           },
-          required: ["key", "days", "storage", "tip"],
+          required: ["key", "days", "storage", "tip", "section"],
         },
       },
     },
@@ -66,12 +76,13 @@ export async function shelfLife(
   const keys = [...wanted.keys()];
   const known = new Map<string, ShelfLife>();
   const rows = await db
-    .prepare(`SELECT item_key, days, storage, tip FROM shelf_life WHERE item_key IN (${keys.map((_, i) => `?${i + 1}`).join(",")})`)
+    .prepare(`SELECT item_key, days, storage, tip, section FROM shelf_life WHERE item_key IN (${keys.map((_, i) => `?${i + 1}`).join(",")})`)
     .bind(...keys)
-    .all<{ item_key: string; days: number; storage: ShelfLife["storage"]; tip: string | null }>();
-  for (const r of rows.results) known.set(r.item_key, { key: r.item_key, days: r.days, storage: r.storage, tip: r.tip });
+    .all<{ item_key: string; days: number; storage: ShelfLife["storage"]; tip: string | null; section: ShelfLife["section"] }>();
+  for (const r of rows.results) known.set(r.item_key, { key: r.item_key, days: r.days, storage: r.storage, tip: r.tip, section: r.section ?? null });
 
-  const missing = keys.filter((k) => !known.has(k));
+  // Unknown items, and older ones that don't have a store section yet.
+  const missing = keys.filter((k) => !known.get(k)?.section);
   let capped = false;
   if (missing.length) {
     const cap = Number(cfg.dailyCap ?? DEFAULT_SHELF_CAP);
@@ -89,13 +100,23 @@ export async function shelfLife(
           const k = cleanKey(raw?.key);
           const days = typeof raw?.days === "number" ? Math.round(raw.days) : NaN;
           const storage = (STORAGE as readonly string[]).includes(raw?.storage as string) ? (raw.storage as ShelfLife["storage"]) : null;
-          if (!k || !wanted.has(k) || known.has(k) || !(days >= 1 && days <= 730) || !storage) continue;
+          const section = (SECTIONS as readonly string[]).includes(raw?.section as string) ? (raw.section as ShelfLife["section"]) : null;
+          if (!k || !wanted.has(k) || !missing.includes(k)) continue;
+          const old = known.get(k);
+          if (old) {
+            // Already known: only fill in the section; the shelf life stays as decided.
+            if (!section) continue;
+            old.section = section;
+            stmts.push(db.prepare("UPDATE shelf_life SET section = ?1 WHERE item_key = ?2 AND section IS NULL").bind(section, k));
+            continue;
+          }
+          if (!(days >= 1 && days <= 730) || !storage) continue;
           const tip = typeof raw.tip === "string" && raw.tip.trim() ? raw.tip.trim().slice(0, 120) : null;
-          known.set(k, { key: k, days, storage, tip });
+          known.set(k, { key: k, days, storage, tip, section });
           stmts.push(
             db
-              .prepare("INSERT INTO shelf_life (item_key, days, storage, tip, decided_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(item_key) DO NOTHING")
-              .bind(k, days, storage, tip, now)
+              .prepare("INSERT INTO shelf_life (item_key, days, storage, tip, section, decided_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(item_key) DO NOTHING")
+              .bind(k, days, storage, tip, section, now)
           );
         }
         if (stmts.length) await db.batch(stmts);

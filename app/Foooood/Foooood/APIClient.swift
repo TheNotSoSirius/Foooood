@@ -157,6 +157,8 @@ struct ShelfLifeResponse: Decodable, Sendable {
         let days: Int
         let storage: String
         let tip: String?
+        /// Store section ("produce", "spices"…); nil from an older server.
+        var section: String? = nil
     }
     let items: [Item]
     let capped: Bool

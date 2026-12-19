@@ -47,7 +47,7 @@ struct ContentView: View {
         .fontDesign(.rounded)
         .task(id: unknownShelfLife) { await fillShelfLife(unknownShelfLife) }
         .task(id: reminderSignature) {
-            await UseByReminders.reschedule(inventory.map { UseByReminders.Due(name: $0.name, useBy: $0.useBy) })
+            await UseByReminders.reschedule(inventory.map { UseByReminders.Due(name: $0.name, useBy: $0.useBy, key: $0.key) })
         }
         #if os(macOS)
         // Smallest Mac window that still lays out cleanly; any size above this works, including full screen.
@@ -68,6 +68,7 @@ extension ContentView {
         let items = keys.map { key in MatchRequestItem(key: key, name: inventory.first { $0.key == key }?.name ?? key) }
         guard let response = try? await api.shelfLife(items) else { return } // try again next launch
         let byKey = Dictionary(response.items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        SectionMemory.save(Dictionary(response.items.compactMap { i in i.section.map { (i.key, $0) } }, uniquingKeysWith: { a, _ in a }))
         for item in inventory where item.useWithinDays == nil {
             guard let info = byKey[item.key] else { continue }
             item.useWithinDays = ShelfLifeMemory.days(for: item.key) ?? info.days

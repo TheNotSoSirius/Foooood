@@ -23,6 +23,8 @@ final class InventoryItem {
     /// One practical line: "Ripen on the counter, then refrigerate."
     var tip: String?
     var addedAt: Date
+    /// How much is left: 1 = all, 0.5 = half ("Used Some" steps it down).
+    var remaining: Double = 1.0
 
     init(key: String, name: String, boughtAt: Date = .now, useWithinDays: Int? = nil) {
         self.key = key
