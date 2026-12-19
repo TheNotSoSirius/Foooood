@@ -17,7 +17,9 @@
 		"CLAUDE_MODEL": "claude-haiku-5-5",
 		"CLAUDE_DAILY_CAP": "150",
 		// Flyer reads Claude may do per day (a week: Patel ~6 pieces + Jewel ~30 tile batches; a dry run reads them again), separate from recipes.
-		"FLYER_DAILY_CAP": "100"
+		"FLYER_DAILY_CAP": "100",
+		// Claude calls per day for matching shopping-list items to products (each judges up to 150 pairs).
+		"MATCH_DAILY_CAP": "40"
 	},
 	"d1_databases": [
 		{

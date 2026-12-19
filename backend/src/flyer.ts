@@ -127,7 +127,7 @@ export async function readFlyerPiece(
 }
 
 /** One forced tool call to Claude; returns the tool input. */
-async function callTool(
+export async function callTool(
   cfg: { key: string; model?: string },
   system: string,
   tool: { name: string },

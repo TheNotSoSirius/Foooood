@@ -4,7 +4,8 @@
 //
 //  Phase 3 / S1: the List tab. Type an item to add it, or add a recipe's ingredients from the recipe screen.
 //  Tap the circle when an item is in the cart. Swipe for "Have it" (stays on the list, not bought) or Delete.
-//  Prices and "buy what from where" come later (S2–S4).
+//  S2: each item to buy shows its best price; tap it for every matching product (and "Not This").
+//  "Buy what from where" comes later (S4).
 //
 
 import SwiftData
@@ -15,11 +16,15 @@ struct ShoppingListView: View {
     @Query(sort: \ShoppingItem.addedAt) private var items: [ShoppingItem]
     @State private var newItem = ""
     @State private var confirmClearAll = false
+    /// Matching products per item key, from the server.
+    @State private var prices: [String: ItemMatches] = [:]
+    @State private var pricesError: String?
     @FocusState private var addFieldFocused: Bool
 
     private var toBuy: [ShoppingItem] { items.filter { !$0.haveIt && !$0.bought } }
     private var atHome: [ShoppingItem] { items.filter { $0.haveIt && !$0.bought } }
     private var inCart: [ShoppingItem] { items.filter(\.bought) }
+    private var toBuyKeys: [String] { toBuy.map(\.key).sorted() }
 
     var body: some View {
         NavigationStack {
@@ -40,14 +45,24 @@ struct ShoppingListView: View {
                 }
 
                 if !toBuy.isEmpty {
-                    Section("To buy (\(toBuy.count))") {
+                    Section {
                         ForEach(toBuy) { item in
-                            row(item)
+                            NavigationLink(value: item.key) {
+                                row(item, prices: prices[item.key] ?? (prices.isEmpty ? nil : ItemMatches(key: item.key, matches: [], maybe: [])))
+                            }
                                 .swipeActions(edge: .leading) {
                                     Button("Have It", systemImage: "house") { setHaveIt(item, true) }
                                         .tint(.teal)
                                 }
                                 .swipeActions(edge: .trailing) { deleteButton(item) }
+                        }
+                    } header: {
+                        Text("To buy (\(toBuy.count))")
+                    } footer: {
+                        if let pricesError {
+                            Label(pricesError, systemImage: "exclamationmark.triangle")
+                        } else if !prices.isEmpty {
+                            Text("Best price found for each item. Tap an item for every store's price.")
                         }
                     }
                 }
@@ -95,6 +110,20 @@ struct ShoppingListView: View {
                 }
             }
             .navigationTitle("Shopping List")
+            .navigationDestination(for: String.self) { key in
+                ItemPricesView(
+                    name: items.first(where: { $0.key == key })?.name ?? key,
+                    matches: prices[key],
+                    feedback: { candKey, verdict in await sendFeedback(itemKey: key, candKey: candKey, verdict: verdict) }
+                )
+            }
+            .task(id: toBuyKeys) {
+                // Wait a moment so typing several items asks once.
+                try? await Task.sleep(for: .milliseconds(700))
+                guard !Task.isCancelled else { return }
+                await loadPrices()
+            }
+            .refreshable { await loadPrices() }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("More", systemImage: "ellipsis.circle") {
@@ -119,7 +148,7 @@ struct ShoppingListView: View {
         }
     }
 
-    private func row(_ item: ShoppingItem) -> some View {
+    private func row(_ item: ShoppingItem, prices matches: ItemMatches? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button {
                 withAnimation { item.bought.toggle() }
@@ -155,6 +184,9 @@ struct ShoppingListView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
+                if !item.haveIt && !item.bought {
+                    BestPriceLine(matches: matches)
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -169,6 +201,27 @@ struct ShoppingListView: View {
     private func setHaveIt(_ item: ShoppingItem, _ haveIt: Bool) {
         withAnimation { item.haveIt = haveIt }
         PantryMemory.set(item.key, haveIt: haveIt)
+    }
+
+    private func loadPrices() async {
+        let wanted = toBuy.map { MatchRequestItem(key: $0.key, name: $0.name) }
+        guard !wanted.isEmpty else { return }
+        do {
+            let response = try await APIClient().match(Array(wanted.prefix(80)))
+            prices = Dictionary(response.items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+            pricesError = nil
+        } catch {
+            if !error.isCancellation { pricesError = "Couldn't get prices: \(error.localizedDescription)" }
+        }
+    }
+
+    private func sendFeedback(itemKey: String, candKey: String, verdict: String) async {
+        do {
+            try await APIClient().matchFeedback(itemKey: itemKey, candKey: candKey, verdict: verdict)
+            await loadPrices()
+        } catch {
+            if !error.isCancellation { pricesError = "Couldn't save that: \(error.localizedDescription)" }
+        }
     }
 
     private func addTyped() {

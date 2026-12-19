@@ -420,6 +420,18 @@ S1 BUILT (app only, SwiftData, per device; no server sync yet: list goes to the 
   (List tab: add field, To buy / Have at home / In the cart, swipe Have It/Need It/Delete, clear bought/all, badge),
   AddToListSheet.swift (recipe → pick ingredients; optional + pantry start unticked). RecipeView: "Add to Shopping
   List" row in Ingredients. Schema = [KeptRecipe, ShoppingItem] (added entity: automatic lightweight migration).
+S2 BUILT 2026-12-18 (needs migration 0009 + deploy):
+  Backend src/shop.ts: POST /v1/match {items:[{key,name}]} (<=80) -> per item {matches (verdict yes, cheapest unit price
+  first), maybe (not judged: cap hit)}; candidates = newest collected price per product (30 days; Aldi shelf, later
+  receipts) + deals running today, whose name matchesQuery(item key) (spellings + plurals); <=25 per item.
+  Claude (text, forced tool judge_matches, up to 150 pairs/call, MATCH_DAILY_CAP=40 calls/day, quota kind 'match')
+  decides once; verdicts in match_verdicts(item_key, cand_key = store|norm name|norm size, yes/no, claude|owner).
+  POST /v1/match/feedback {item_key,cand_key,verdict} = owner's Not This / Yes This (wins over Claude).
+  Items join watch_terms (cap 200) so Aldi gets searched. PUBLIC endpoints (no app auth): worst case someone fills
+  the watch list or spends the 40 match calls/day; acceptable for a personal app, revisit if it matters.
+  App: ShoppingPrices.swift (models, BestPriceLine under each To-buy row, ItemPricesView: matches by store, swipe
+  Not This / Yes This), APIClient.match/matchFeedback (POST JSON, snake_case), ShoppingListView loads prices
+  (.task on the To-buy keys, 0.7 s debounce, pull to refresh), rows link to ItemPricesView.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

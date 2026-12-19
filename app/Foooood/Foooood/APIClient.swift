@@ -75,6 +75,21 @@ struct APIClient: Sendable {
         return try await get("v1/search", query)
     }
 
+    /// Phase 3 / S2: store products matching each shopping-list item, cheapest first.
+    /// The items also join the price collector's watch list.
+    func match(_ items: [MatchRequestItem]) async throws -> MatchResponse {
+        try await post("v1/match", MatchBody(items: items))
+    }
+
+    /// "Not This" (verdict "no") or "Yes, This" ("yes") for one product: overrides the server's own check.
+    func matchFeedback(itemKey: String, candKey: String, verdict: String) async throws {
+        let _: FeedbackReply = try await post("v1/match/feedback", FeedbackBody(itemKey: itemKey, candKey: candKey, verdict: verdict))
+    }
+
+    private struct MatchBody: Encodable { let items: [MatchRequestItem] }
+    private struct FeedbackBody: Encodable { let itemKey: String; let candKey: String; let verdict: String }
+    private struct FeedbackReply: Decodable { let ok: Bool }
+
     private struct ErrorBody: Decodable {
         let error: String
         let message: String?
@@ -84,6 +99,21 @@ struct APIClient: Sendable {
         var url = baseURL.appending(path: path)
         if !query.isEmpty { url.append(queryItems: query) }
         let (data, response) = try await session.data(from: url)
+        return try decode(data, response)
+    }
+
+    private func post<B: Encodable, T: Decodable>(_ path: String, _ body: B) async throws -> T {
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        request.httpBody = try encoder.encode(body)
+        let (data, response) = try await session.data(for: request)
+        return try decode(data, response)
+    }
+
+    private func decode<T: Decodable>(_ data: Data, _ response: URLResponse) throws -> T {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 
         let decoder = JSONDecoder()

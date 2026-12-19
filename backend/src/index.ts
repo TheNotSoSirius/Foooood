@@ -7,6 +7,7 @@
 // Flyers (P3): POST /admin/collect/flyer/read (one image piece → sale items, via Claude)
 //              POST /admin/collect/flyer/tiles (Flipp weekly-ad tiles → deal terms, via Claude)
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
+// Shopping (S2): POST /v1/match (list items → matching products, judged by Claude once), POST /v1/match/feedback
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
 
 import { resolveChannels, reviewChannels } from "./channels";
@@ -19,6 +20,7 @@ import {
   CollectError, getJobs, ingestResults, latestPrices, listWatch, purgePrices, ResultsBody, storesStatus, updateStore, updateWatch,
 } from "./collect";
 import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
+import { matchItems, saveFeedback } from "./shop";
 
 export interface Env {
   DB: D1Database;
@@ -28,6 +30,7 @@ export interface Env {
   CLAUDE_MODEL?: string;
   CLAUDE_DAILY_CAP?: string;
   FLYER_DAILY_CAP?: string;
+  MATCH_DAILY_CAP?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -144,6 +147,22 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
+    // Phase 3 / S2: the app's shopping list → matching store products (POST: the list can be long).
+    if (request.method === "POST" && (url.pathname === "/v1/match" || url.pathname === "/v1/match/feedback")) {
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return json({ error: "bad_request", message: "body must be JSON" }, 400);
+      }
+      try {
+        if (url.pathname === "/v1/match/feedback") return json(await saveFeedback(env.DB, body));
+        return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP }));
+      } catch (e) {
+        if (e instanceof FlyerError) return json({ error: "bad_request", message: e.message }, e.status);
+        throw e;
+      }
+    }
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
 
     try {

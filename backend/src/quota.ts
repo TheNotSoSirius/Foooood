@@ -1,6 +1,6 @@
 // Tracks YouTube quota use per Pacific-time day (YouTube resets quotas at midnight PT).
 
-export type QuotaKind = "search" | "units" | "claude" | "flyer";
+export type QuotaKind = "search" | "units" | "claude" | "flyer" | "match";
 
 export function ptDay(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now);
@@ -21,7 +21,7 @@ export async function quotaToday(db: D1Database): Promise<Record<QuotaKind, numb
     .prepare("SELECT kind, count FROM quota_log WHERE day = ?1")
     .bind(ptDay())
     .all<{ kind: QuotaKind; count: number }>();
-  const out: Record<QuotaKind, number> = { search: 0, units: 0, claude: 0, flyer: 0 };
+  const out: Record<QuotaKind, number> = { search: 0, units: 0, claude: 0, flyer: 0, match: 0 };
   for (const r of rows.results) out[r.kind] = r.count;
   return out;
 }
