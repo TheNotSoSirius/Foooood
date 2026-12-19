@@ -86,6 +86,12 @@ struct APIClient: Sendable {
         let _: FeedbackReply = try await post("v1/match/feedback", FeedbackBody(itemKey: itemKey, candKey: candKey, verdict: verdict))
     }
 
+    /// Phase 3 / S4: what to buy where, for the cheapest total (extra stores only if they save more than `threshold`).
+    func plan(_ items: [PlanRequestItem], threshold: Double) async throws -> PlanResponse {
+        try await post("v1/plan", PlanBody(items: items, threshold: threshold))
+    }
+
+    private struct PlanBody: Encodable { let items: [PlanRequestItem]; let threshold: Double }
     private struct MatchBody: Encodable { let items: [MatchRequestItem] }
     private struct FeedbackBody: Encodable { let itemKey: String; let candKey: String; let verdict: String }
     private struct FeedbackReply: Decodable { let ok: Bool }

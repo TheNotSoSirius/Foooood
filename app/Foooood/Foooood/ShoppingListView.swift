@@ -19,6 +19,7 @@ struct ShoppingListView: View {
     /// Matching products per item key, from the server.
     @State private var prices: [String: ItemMatches] = [:]
     @State private var pricesError: String?
+    @State private var showPlan = false
     @FocusState private var addFieldFocused: Bool
 
     private var toBuy: [ShoppingItem] { items.filter { !$0.haveIt && !$0.bought } }
@@ -124,7 +125,20 @@ struct ShoppingListView: View {
                 await loadPrices()
             }
             .refreshable { await loadPrices() }
+            .sheet(isPresented: $showPlan) {
+                NavigationStack {
+                    PlanView(items: toBuy.prefix(80).map { PlanRequestItem(key: $0.key, name: $0.name, amounts: $0.amounts) })
+                }
+                #if os(macOS)
+                .frame(minWidth: 480, minHeight: 560)
+                #endif
+            }
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Where to Buy", systemImage: "map") { showPlan = true }
+                        .disabled(toBuy.isEmpty)
+                        .help("The cheapest stores for everything on your list")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Clear Bought Items", systemImage: "checkmark.circle") {
