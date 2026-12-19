@@ -122,6 +122,20 @@ const main = async () => {
   ok(!pickIds.includes(yflMain2), "avoid parameter honoured");
   ok(body.results.some((v: any) => v.id === yflDessert), "desserts still appear in the full list, just not as picks");
 
+  // More top dinners from the favorites after the Top 3 (the app's swipeable cards).
+  const more = await topPicks(DB, { top: YFL, favorites: [YFL, SK], avoid: [], more: 5 });
+  const groups = more.map((p) => (p.video as any).pick_group);
+  ok(groups.slice(0, 3).every((g) => g === "top3") && groups.slice(3).every((g) => g === "favorite"), `top 3 first, then 'favorite' extras (${groups})`);
+  const extraChannels = more.slice(3).map((p) => p.video.channel.id);
+  ok(extraChannels.length >= 1 && extraChannels.every((c) => c === YFL || c === SK), "extras only from favorite channels (Your Food Lab included)");
+  ok(new Set(more.map((p) => p.video.id)).size === more.length, "no pick repeated");
+  ok(!more.some((p) => p.video.id === yflDessert), "extras are dinners too");
+  ok((await topPicks(DB, { top: YFL, favorites: [SK], avoid: [], more: 99 })).length <= 15, "at most 12 extras");
+  const rMore = await worker.fetch(new Request(`https://w.test/v1/tonight?limit=50&top=${YFL}&favorites=${SK}&more=4`), env as any);
+  const bodyMore = (await rMore.json()) as any;
+  const idsMore = bodyMore.picks.map((p: any) => p.id);
+  ok(bodyMore.picks.length > 3 && !bodyMore.results.some((v: any) => idsMore.includes(v.id)), "API ?more=4: extras returned and not repeated in the list");
+
   // Hard rule: Your Food Lab #1 even when its only dinner scores far below a favorite's hit.
   // Leave Your Food Lab with no dinner except one weak, old, watch-only video.
   raw.exec(`DELETE FROM recipes WHERE video_id IN (SELECT id FROM videos WHERE channel_id = '${YFL}') AND course = 'main'`);

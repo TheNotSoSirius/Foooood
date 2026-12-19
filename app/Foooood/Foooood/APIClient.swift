@@ -32,9 +32,12 @@ struct APIClient: Sendable {
         topChannel: String? = nil,
         favorites: [String] = [],
         avoid: [String] = [],
-        preferences: [URLQueryItem] = []
+        preferences: [URLQueryItem] = [],
+        morePicks: Int = 0
     ) async throws -> TonightResponse {
         var query = [URLQueryItem(name: "limit", value: String(limit))] + preferences
+        // After the Top 3, this many more top dinners from the favorite channels.
+        if morePicks > 0 { query.append(URLQueryItem(name: "more", value: String(morePicks))) }
         if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
         if !avoid.isEmpty { query.append(URLQueryItem(name: "avoid", value: avoid.joined(separator: ","))) }
         if !favorites.isEmpty {

@@ -196,7 +196,8 @@ export default {
               url.searchParams.get("top"),
               claudeConfig(env),
               url.searchParams.get("avoid"),
-              parsePrefs(url.searchParams)
+              parsePrefs(url.searchParams),
+              url.searchParams.get("more")
             )
           );
         case "/v1/search":

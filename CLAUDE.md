@@ -478,6 +478,11 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   Screens: Tonight Top 3 = swipeable PickCarousel of PickCards (photo + serif title over gradient, reason, chips);
   Recipe = serif title, fact chips, numbered saffron step circles; prices/plan = StoreBadges, herb green cheapest,
   serif saffron total; inventory = food icons, colored "days left" capsules, "Use soon" header in chili.
+  OWNER: icon was blank until a clean build + reinstall + killall Dock (icon cache); then it worked.
+2026-12-18 Tonight cards: Back/Next buttons + "N of M" on the carousel; after the Top 3, up to 9 more top dinners
+  from the favorite channels (header switches to "More From Your Favorites"). Backend topPicks opts.more (max 12):
+  extras only from top + favorite channels, same dinner scoring, lighter 0.8 per-channel penalty; each pick has
+  pick_group "top3" | "favorite"; /v1/tonight?more=N. App sends morePicks: 9; PickHistory records only the Top 3.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

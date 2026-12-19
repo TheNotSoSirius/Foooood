@@ -17,6 +17,7 @@ import { DAY, HOUR, isoAgo, isVegRow, PLAYABLE_SQL, toApi, VideoRow } from "./vi
 
 const WINDOW_DAYS = 60;
 const PICKS = 3;
+const MAX_MORE = 12;
 
 interface PoolRow extends VideoRow {
   r_title: string;
@@ -55,7 +56,7 @@ export interface Pick {
 
 export async function topPicks(
   db: D1Database,
-  opts: { top: string | null; favorites: string[]; avoid: string[]; now?: number; prefs?: Prefs }
+  opts: { top: string | null; favorites: string[]; avoid: string[]; now?: number; prefs?: Prefs; more?: number }
 ): Promise<Pick[]> {
   const now = opts.now ?? Date.now();
   const nowIso = new Date(now).toISOString();
@@ -157,6 +158,29 @@ export async function topPicks(
     usedChannels.set(best.v.channel_id, (usedChannels.get(best.v.channel_id) ?? 0) + 1);
   }
 
+  // After the Top 3: up to `more` other top dinners from the favorite channels (Your Food Lab included), best first,
+  // spread across channels (a lighter penalty than above: there are only a few favorites).
+  const groups = new Map<(typeof candidates)[number], "top3" | "favorite">(chosen.map((c) => [c, "top3"]));
+  const more = Math.max(0, Math.min(MAX_MORE, Math.floor(opts.more ?? 0)));
+  const fromFavorites = candidates.filter((c) => !chosen.includes(c) && (c.v.channel_id === opts.top || favorites.has(c.v.channel_id)));
+  const moreUsed = new Map<string, number>();
+  while (more > 0 && [...groups.values()].filter((g) => g === "favorite").length < more) {
+    let best: (typeof candidates)[number] | null = null;
+    let bestScore = -Infinity;
+    for (const c of fromFavorites) {
+      if (groups.has(c)) continue;
+      const s = c.score - 0.8 * (moreUsed.get(c.v.channel_id) ?? 0);
+      if (s > bestScore) {
+        best = c;
+        bestScore = s;
+      }
+    }
+    if (!best) break;
+    groups.set(best, "favorite");
+    chosen.push(best);
+    moreUsed.set(best.v.channel_id, (moreUsed.get(best.v.channel_id) ?? 0) + 1);
+  }
+
   const recipes = await loadRecipes(db, chosen.map((c) => c.v.id));
   return chosen.map((c) => {
     const recipe = recipes.get(c.v.id) ?? null;
@@ -166,6 +190,8 @@ export async function topPicks(
         ...toApi(c.v),
         recipe,
         recipe_status: recipe ? (recipe.watch_only ? "watch_only" : "ready") : "pending",
+        /** top3 = Tonight's Top 3; favorite = more top dinners from the favorite channels */
+        pick_group: groups.get(c) ?? "top3",
         pick_reason: reasonFor(c, {
           top: opts.top,
           favorites,

@@ -109,11 +109,6 @@ struct TonightView: View {
                         PickCarousel(picks: picks)
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
-                    } header: {
-                        Label("Tonight's Top 3", systemImage: "sparkles")
-                            .foregroundStyle(Theme.saffron)
-                            .font(.headline)
-                            .textCase(nil)
                     }
                 }
                 if !favoriteVideos.isEmpty {
@@ -165,11 +160,13 @@ struct TonightView: View {
                 topChannel: FavoritesStore.topChannelID,
                 favorites: favoriteIDs,
                 avoid: avoid,
-                preferences: prefs.queryItems
+                preferences: prefs.queryItems,
+                morePicks: 9
             )
             warnings = response.warnings
             picks = response.picks ?? []
-            history.record(picks.map(\.id))
+            // Only the Top 3 count as "shown" (the extra favorites' cards may never be swiped to).
+            history.record(picks.filter { $0.pickGroup != "favorite" }.map(\.id))
             phase = .loaded(response.results)
             loadedKey = key
         } catch let error where error.isCancellation {
@@ -181,28 +178,63 @@ struct TonightView: View {
     }
 }
 
-/// Tonight's Top 3 as big cards you swipe through; each opens its recipe.
+/// Tonight's Top 3, then more top dinners from the favorite channels, as big cards: swipe, or use Back / Next.
 struct PickCarousel: View {
     let picks: [FeedVideo]
+    @State private var current: String?
+
+    private var index: Int { picks.firstIndex { $0.id == current } ?? 0 }
+    private var inTop3: Bool { picks.indices.contains(index) ? picks[index].pickGroup != "favorite" : true }
 
     var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 12) {
-                ForEach(picks) { video in
-                    NavigationLink(value: video) {
-                        PickCard(video: video)
-                    }
-                    .buttonStyle(.plain)
-                    .favoriteChannelActions(for: video)
-                    .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.86, 520) }
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Label(inTop3 ? "Tonight's Top 3" : "More From Your Favorites", systemImage: inTop3 ? "sparkles" : "star.fill")
+                    .font(.headline)
+                    .foregroundStyle(inTop3 ? Theme.saffron : Theme.gold)
+                    .contentTransition(.opacity)
+                    .animation(.default, value: inTop3)
+                Spacer(minLength: 4)
+                Text("\(index + 1) of \(picks.count)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Button("Back", systemImage: "chevron.left") { go(-1) }
+                    .labelStyle(.iconOnly)
+                    .disabled(index == 0)
+                Button("Next", systemImage: "chevron.right") { go(1) }
+                    .labelStyle(.iconOnly)
+                    .disabled(index >= picks.count - 1)
             }
-            .scrollTargetLayout()
-            .padding(.vertical, 4)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+            .controlSize(.small)
+            .padding(.horizontal, 16)
+
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 12) {
+                    ForEach(picks) { video in
+                        NavigationLink(value: video) {
+                            PickCard(video: video)
+                        }
+                        .buttonStyle(.plain)
+                        .favoriteChannelActions(for: video)
+                        .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.86, 520) }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.vertical, 4)
+            }
+            .scrollPosition(id: $current)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
         }
-        .scrollTargetBehavior(.viewAligned)
-        .scrollIndicators(.hidden)
-        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .padding(.vertical, 8)
+    }
+
+    private func go(_ step: Int) {
+        let next = max(0, min(picks.count - 1, index + step))
+        withAnimation { current = picks[next].id }
     }
 }
 
