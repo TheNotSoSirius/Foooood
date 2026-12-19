@@ -79,11 +79,13 @@ struct PlanView: View {
                         }
                     } header: {
                         HStack {
-                            Text(store.storeName)
+                            StoreBadge(storeId: store.storeId, name: store.storeName, prominent: true)
                             Spacer()
                             Text(money(store.subtotal))
-                                .monospacedDigit()
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.primary)
                         }
+                        .textCase(nil)
                     }
                 }
                 if !plan.missing.isEmpty {
@@ -127,6 +129,7 @@ struct PlanView: View {
                 .padding(.vertical, 40)
             }
         }
+        .themedList()
         .navigationTitle("Where to Buy")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -149,8 +152,9 @@ struct PlanView: View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text(money(plan.total))
-                    .font(.largeTitle.bold())
+                    .font(.system(.largeTitle, design: .serif).weight(.bold))
                     .monospacedDigit()
+                    .foregroundStyle(Theme.saffron)
                 Text(summary(plan))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -207,6 +211,7 @@ private struct PlanLineRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
+                FoodIconView(name: line.name)
                 Text(line.name.capitalized(with: .current))
                     .fontWeight(.semibold)
                 Spacer(minLength: 8)
@@ -223,7 +228,7 @@ private struct PlanLineRow: View {
             if let note = line.note {
                 Label(note, systemImage: "info.circle")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.saffron)
             }
         }
         .accessibilityElement(children: .combine)

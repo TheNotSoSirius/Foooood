@@ -106,14 +106,14 @@ struct TonightView: View {
             List {
                 if !picks.isEmpty {
                     Section {
-                        ForEach(picks) { video in
-                            NavigationLink(value: video) {
-                                PickRow(video: video)
-                            }
-                            .favoriteChannelActions(for: video)
-                        }
+                        PickCarousel(picks: picks)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
                     } header: {
                         Label("Tonight's Top 3", systemImage: "sparkles")
+                            .foregroundStyle(Theme.saffron)
+                            .font(.headline)
+                            .textCase(nil)
                     }
                 }
                 if !favoriteVideos.isEmpty {
@@ -121,6 +121,7 @@ struct TonightView: View {
                         rows(favoriteVideos)
                     } header: {
                         Label("Favorites", systemImage: "star.fill")
+                            .foregroundStyle(Theme.gold)
                     }
                 }
                 if !otherVideos.isEmpty {
@@ -133,6 +134,7 @@ struct TonightView: View {
                     }
                 }
             }
+            .themedList()
             .refreshable { await load() }
             .animation(.default, value: favorites.sortedIDs)
         }
@@ -176,6 +178,75 @@ struct TonightView: View {
             // Keep showing the last good list if a refresh fails.
             if case .loaded = previous { phase = previous } else { phase = .failed(error.localizedDescription) }
         }
+    }
+}
+
+/// Tonight's Top 3 as big cards you swipe through; each opens its recipe.
+struct PickCarousel: View {
+    let picks: [FeedVideo]
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 12) {
+                ForEach(picks) { video in
+                    NavigationLink(value: video) {
+                        PickCard(video: video)
+                    }
+                    .buttonStyle(.plain)
+                    .favoriteChannelActions(for: video)
+                    .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.86, 520) }
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.vertical, 4)
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+    }
+}
+
+/// One Top 3 pick: the photo with the dish name over it, why it was picked, and the basics.
+struct PickCard: View {
+    let video: FeedVideo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ThumbnailView(url: video.thumbnailUrl, cornerRadius: 0)
+                .overlay(alignment: .bottomLeading) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+                        .allowsHitTesting(false)
+                    Text(video.displayTitle)
+                        .dishTitle(.title3)
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .shadow(radius: 3)
+                        .padding(12)
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                if let reason = video.pickReason {
+                    Label(reason, systemImage: "sparkles")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                HStack(spacing: 6) {
+                    if let minutes = video.recipe?.totalMinutes { Chip(text: "\(minutes) min", systemImage: "clock") }
+                    if let region = video.recipe?.region { Chip(text: region, color: Theme.herb) }
+                    if video.recipe?.watchOnly == true { Chip(text: "In the video", systemImage: "play.circle", color: .secondary) }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Theme.card)
+        .clipShape(.rect(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        .contentShape(.rect(cornerRadius: 18))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([video.displayTitle, video.pickReason].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityAddTraits(.isButton)
     }
 }
 

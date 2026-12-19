@@ -58,7 +58,7 @@ struct VideoRow: View {
                 Text(video.channel.title ?? "YouTube")
                 if favorites.contains(video.channel.id) {
                     Image(systemName: "star.fill")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(Theme.gold)
                         .accessibilityLabel("Favorite channel")
                 } else if video.channel.approved {
                     Image(systemName: "checkmark.seal.fill")
@@ -76,7 +76,7 @@ struct VideoRow: View {
             if video.recipe?.watchOnly == true {
                 Label("Recipe in the video", systemImage: "play.circle")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.saffron)
             } else if video.recipe?.diet == "egg" {
                 Label("Contains egg", systemImage: "oval.portrait")
                     .font(.caption.weight(.medium))
@@ -139,7 +139,7 @@ struct FavoriteChannelActions: ViewModifier {
             withAnimation { favorites.toggle(video.channel.id) }
         }
         return content
-            .swipeActions(edge: .leading) { button.tint(.yellow) }
+            .swipeActions(edge: .leading) { button.tint(Theme.gold) }
             .contextMenu { button }
     }
 }

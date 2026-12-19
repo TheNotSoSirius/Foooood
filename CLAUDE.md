@@ -466,6 +466,18 @@ INVENTORY (Phase 4, brought forward) BUILT 2026-12-18 (needs migration 0010 + de
   edit bought date + "Good for N days" (remembered)). ShoppingListView: checking an item = addToInventory.
   ContentView: Inventory tab (badge = use-soon count), fills shelf life from the server, reschedules reminders.
   Schema = [KeptRecipe, ShoppingItem, InventoryItem]. OWNER VERIFIED INVENTORY WORKS (2026-12-18).
+Phase 3 leftovers (S6 real-week test, Aldi daily, S3, Mariano's, M6, iCloud) TABLED by owner 2026-12-18.
+LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"):
+  Palette in Assets.xcassets (light/dark): AccentColor = saffron D5660A/F5A524; Herb 2F7D3E/6CC07A (fresh,
+  cheapest); Chili C0392B/EF6A5E (urgent, Jewel); Gold A97A08/E2B84A (favorites, servings); Cream FBF5EC/14100D (page);
+  Card FFFFFF/231C16. Theme.swift: Theme colors, .themedList() (warm page behind lists), .dishTitle() (serif dish
+  names), Chip, StoreBadge (store colors: aldi indigo, jewel chili, patel saffron, walmart blue, costco herb),
+  FoodIcon/FoodIconView (name -> SF symbol: leaf, drop, flame, carrot, basket...). App font design = rounded
+  (ContentView). App icon: original bowl of curry + herb leaf + steam on saffron (dark + tinted variants, macOS
+  rounded tiles), drawn by a cairo script (not in repo; regenerate by asking).
+  Screens: Tonight Top 3 = swipeable PickCarousel of PickCards (photo + serif title over gradient, reason, chips);
+  Recipe = serif title, fact chips, numbered saffron step circles; prices/plan = StoreBadges, herb green cheapest,
+  serif saffron total; inventory = food icons, colored "days left" capsules, "Use soon" header in chili.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

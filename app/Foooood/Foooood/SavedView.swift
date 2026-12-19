@@ -83,6 +83,7 @@ struct SavedView: View {
                     }
                 }
             }
+            .themedList()
         }
     }
 

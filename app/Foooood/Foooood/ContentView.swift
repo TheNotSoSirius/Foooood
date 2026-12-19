@@ -40,6 +40,7 @@ struct ContentView: View {
             }
         }
         .environment(favorites)
+        .fontDesign(.rounded)
         .task(id: unknownShelfLife) { await fillShelfLife(unknownShelfLife) }
         .task(id: reminderSignature) {
             await UseByReminders.reschedule(inventory.map { UseByReminders.Due(name: $0.name, useBy: $0.useBy) })

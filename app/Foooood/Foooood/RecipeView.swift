@@ -52,7 +52,7 @@ struct RecipeView: View {
                             Label {
                                 Text("The method isn't written down for this one. Watch the video for the steps.")
                             } icon: {
-                                Image(systemName: "play.circle").foregroundStyle(.orange)
+                                Image(systemName: "play.circle").foregroundStyle(Theme.saffron)
                             }
                         }
                     }
@@ -78,6 +78,7 @@ struct RecipeView: View {
                 Text("From “\(video.title)” by \(video.channel.title ?? "YouTube").")
             }
         }
+        .themedList()
         .navigationTitle(video.displayTitle)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -178,18 +179,16 @@ struct RecipeView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text(video.displayTitle)
-                    .font(.title2.weight(.bold))
+                    .dishTitle(.title)
                 if let summary = video.recipe?.summary {
                     Text(summary)
                         .foregroundStyle(.secondary)
                 }
                 if let recipe = video.recipe {
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 16) { facts(recipe) }
+                        HStack(spacing: 6) { facts(recipe) }
                         VStack(alignment: .leading, spacing: 6) { facts(recipe) }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                 }
             }
             .padding(.vertical, 4)
@@ -199,15 +198,15 @@ struct RecipeView: View {
     @ViewBuilder
     private func facts(_ recipe: Recipe) -> some View {
         if let minutes = recipe.totalMinutes {
-            Label("\(minutes) min", systemImage: "clock")
+            Chip(text: "\(minutes) min", systemImage: "clock")
         }
         if let servings = recipe.servings {
-            Label("Serves \(servings)", systemImage: "person.2")
+            Chip(text: "Serves \(servings)", systemImage: "person.2", color: Theme.gold)
         }
         if let region = recipe.region {
-            Label(region, systemImage: "mappin.and.ellipse")
+            Chip(text: region, systemImage: "mappin.and.ellipse", color: Theme.chili)
         }
-        Label(recipe.dietLabel, systemImage: "leaf")
+        Chip(text: recipe.dietLabel, systemImage: "leaf", color: Theme.herb)
     }
 
     private func ingredientsSection(_ recipe: Recipe) -> some View {
@@ -258,14 +257,16 @@ struct RecipeView: View {
     private func stepsSection(_ recipe: Recipe) -> some View {
         Section("Steps") {
             ForEach(Array(recipe.steps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
                     Text("\(index + 1)")
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(.tint)
-                        .frame(minWidth: 24, alignment: .trailing)
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 26, minHeight: 26)
+                        .background(Theme.saffron, in: .circle)
                     Text(step)
+                        .padding(.top, 3)
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
             }
         }
@@ -276,7 +277,7 @@ struct RecipeView: View {
             Label {
                 Text("This video doesn't write the recipe down, so the ingredients and steps are only in the video.")
             } icon: {
-                Image(systemName: "play.circle").foregroundStyle(.orange)
+                Image(systemName: "play.circle").foregroundStyle(Theme.saffron)
             }
         }
     }

@@ -72,6 +72,7 @@ struct SearchView: View {
                         }
                     } header: {
                         Label(section.title, systemImage: section.symbol)
+                            .foregroundStyle(section.symbol == "crown.fill" ? Theme.saffron : section.symbol == "star.fill" ? Theme.gold : .secondary)
                     } footer: {
                         if section.title == sections.last?.title, let warnings = response.warnings, !warnings.isEmpty {
                             Text(warnings.joined(separator: " "))
@@ -79,6 +80,7 @@ struct SearchView: View {
                     }
                 }
             }
+            .themedList()
         }
     }
 

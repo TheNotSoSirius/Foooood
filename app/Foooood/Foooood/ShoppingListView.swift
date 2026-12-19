@@ -110,6 +110,7 @@ struct ShoppingListView: View {
                     .padding(.top, 120)
                 }
             }
+            .themedList()
             .navigationTitle("Shopping List")
             .navigationDestination(for: String.self) { key in
                 ItemPricesView(
@@ -182,6 +183,7 @@ struct ShoppingListView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
+                    FoodIconView(name: item.name)
                     Text(item.name.capitalized(with: .current))
                         .strikethrough(item.bought)
                         .foregroundStyle(item.bought || item.haveIt ? .secondary : .primary)

@@ -43,8 +43,11 @@ struct InventoryView: View {
                 }
 
                 if !soon.isEmpty {
-                    Section("Use soon (\(soon.count))") {
+                    Section {
                         ForEach(soon) { row($0) }
+                    } header: {
+                        Label("Use soon (\(soon.count))", systemImage: "clock.badge.exclamationmark")
+                            .foregroundStyle(Theme.chili)
                     }
                 }
                 if !later.isEmpty {
@@ -64,6 +67,7 @@ struct InventoryView: View {
                     .padding(.top, 120)
                 }
             }
+            .themedList()
             .navigationTitle("Inventory")
             .sheet(item: $editing) { item in
                 NavigationStack {
@@ -83,12 +87,16 @@ struct InventoryView: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
+                    FoodIconView(name: item.name)
                     Text(item.name.capitalized(with: .current))
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)
                     Text(leftText(item))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(color(item))
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(item.daysLeft <= 2 ? .white : color(item))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(item.daysLeft <= 2 ? AnyShapeStyle(color(item)) : AnyShapeStyle(.clear), in: .capsule)
                 }
                 Text(detailText(item))
                     .font(.caption)
@@ -129,8 +137,8 @@ struct InventoryView: View {
 
     private func color(_ item: InventoryItem) -> Color {
         switch item.daysLeft {
-        case ...0: .red
-        case 1...2: .orange
+        case ...0: Theme.chili
+        case 1...2: Theme.saffron
         default: .secondary
         }
     }
