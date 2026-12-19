@@ -1,0 +1,255 @@
+// Phase 3 / S2: matching shopping-list items to what the stores sell.
+//   POST /v1/match            { items: [{ key, name }] }  → per item, the products/deals that ARE that item, cheapest first
+//   POST /v1/match/feedback   { item_key, cand_key, verdict: "yes" | "no" } → the owner's "Yes" / "Not this" (wins)
+// Candidates: collected prices (Aldi shelf, later receipts) seen in the last 30 days, and flyer deals running today,
+// whose name mentions the item (spellings from match.ts: coriander ↔ cilantro, baingan ↔ eggplant).
+// A name match isn't enough ("potato" → Potato Chips), so Claude decides once per (item, product), and the verdict
+// is kept. Items also join the collector's watch list, so the next Aldi run searches for them.
+
+import { callTool, chicagoDay, FlyerError } from "./flyer";
+import { matchesQuery } from "./match";
+import { addQuota, quotaToday } from "./quota";
+
+const MAX_ITEMS = 80;
+const MAX_CANDIDATES = 25; // per item, before judging
+const MAX_JUDGE_PER_CALL = 150; // pairs per Claude call
+const PRICE_FRESH_DAYS = 30;
+const DEFAULT_MATCH_CAP = 40; // Claude calls per day for matching
+const MAX_WATCH = 200;
+
+export interface MatchItemIn {
+  key?: unknown;
+  name?: unknown;
+}
+
+export interface Candidate {
+  cand_key: string;
+  store_id: string;
+  store_name: string;
+  name: string;
+  size_text: string | null;
+  price: number;
+  unit_price: number | null;
+  unit_basis: string | null;
+  /** shelf = collected from the store's site; flyer = this week's ad; receipt = what the owner paid */
+  source: "shelf" | "flyer" | "receipt";
+  quantity: number; // deals: price is for this many (e.g. 3 for $1)
+  per: string | null; // deals: lb | each | pack…
+  note: string | null; // deals: "with Jewel-Osco for U"
+  valid_to: string | null;
+  observed_at: string;
+  /** For a deal covering several products, the one that is the item ("Seedless Cucumbers"); else null. */
+  focus?: string | null;
+}
+
+export interface ItemMatches {
+  key: string;
+  matches: Candidate[]; // verdict yes, cheapest unit price first
+  maybe: Candidate[]; // not judged yet (daily cap reached): name matches only
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export const candKey = (storeId: string, name: string, size: string | null) => `${storeId}|${norm(name)}|${norm(size ?? "")}`;
+const KEY_RE = /^[a-z0-9][a-z0-9 -]{0,39}$/;
+export const cleanKey = (v: unknown) => {
+  const k = typeof v === "string" ? v.toLowerCase().replace(/\s+/g, " ").trim() : "";
+  return KEY_RE.test(k) ? k : null;
+};
+
+/** Everything that could be bought right now: newest collected price per product, plus running deals. */
+async function allCandidates(db: D1Database): Promise<Candidate[]> {
+  const since = new Date(Date.now() - PRICE_FRESH_DAYS * 86400000).toISOString();
+  const prices = await db
+    .prepare(
+      `SELECT o.store_id, s.name AS store_name, p.name, p.size_text, o.price, o.unit_price, o.unit_basis, o.source, o.observed_at
+         FROM price_observations o
+         JOIN products p ON p.id = o.product_id
+         JOIN stores s ON s.id = o.store_id
+        WHERE o.observed_at > ?1
+          AND o.observed_at = (SELECT MAX(o2.observed_at) FROM price_observations o2 WHERE o2.product_id = o.product_id)`
+    )
+    .bind(since)
+    .all<{ store_id: string; store_name: string; name: string; size_text: string | null; price: number; unit_price: number | null; unit_basis: string | null; source: string; observed_at: string }>();
+  const deals = await db
+    .prepare(
+      `SELECT d.store_id, s.name AS store_name, d.name, d.variants, d.size_text, d.price, d.quantity, d.per, d.unit_price, d.unit_basis,
+              d.note, d.valid_to, d.observed_at
+         FROM deals d JOIN stores s ON s.id = d.store_id
+        WHERE d.valid_to >= ?1`
+    )
+    .bind(chicagoDay())
+    .all<{ store_id: string; store_name: string; name: string; variants: string | null; size_text: string; price: number; quantity: number; per: string; unit_price: number | null; unit_basis: string | null; note: string | null; valid_to: string; observed_at: string }>();
+
+  const out = new Map<string, Candidate>();
+  for (const r of prices.results) {
+    const c: Candidate = {
+      cand_key: candKey(r.store_id, r.name, r.size_text), store_id: r.store_id, store_name: r.store_name, name: r.name,
+      size_text: r.size_text, price: r.price, unit_price: r.unit_price, unit_basis: r.unit_basis,
+      source: r.source === "receipt" ? "receipt" : "shelf", quantity: 1, per: null, note: null, valid_to: null, observed_at: r.observed_at,
+    };
+    const seen = out.get(c.cand_key);
+    if (!seen || seen.observed_at < c.observed_at) out.set(c.cand_key, c);
+  }
+  for (const d of deals.results) {
+    const name = d.variants ? `${d.name} (${d.variants})` : d.name;
+    const c: Candidate = {
+      cand_key: candKey(d.store_id, d.name, d.size_text || null), store_id: d.store_id, store_name: d.store_name, name,
+      size_text: d.size_text || null, price: d.price, unit_price: d.unit_price, unit_basis: d.unit_basis, source: "flyer",
+      quantity: d.quantity, per: d.per, note: d.note, valid_to: d.valid_to, observed_at: d.observed_at,
+    };
+    const seen = out.get(c.cand_key);
+    // A deal running now beats an older shelf price for the same product, and the cheaper deal wins a tie.
+    if (!seen || seen.source !== "flyer" || (c.unit_price ?? c.price) < (seen.unit_price ?? seen.price)) out.set(c.cand_key, c);
+  }
+  return [...out.values()];
+}
+
+const JUDGE_TOOL = {
+  name: "judge_matches",
+  description: "Say which store products are the shopping-list item.",
+  input_schema: {
+    type: "object",
+    properties: {
+      verdicts: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "The pair id given (e.g. 'p12')." },
+            match: { type: "boolean", description: "True if buying this product gets the shopping-list item itself." },
+          },
+          required: ["id", "match"],
+        },
+      },
+    },
+    required: ["verdicts"],
+  },
+};
+
+const JUDGE_SYSTEM = `You help a home cook (Indian vegetarian cooking, eggs OK) turn a shopping list into store products.
+For each pair, decide whether buying the product gets the shopping-list item itself, as an ingredient to cook with.
+Yes: any brand or size, and plain varieties of the same thing ("onion" → yellow or red onions; "rice" → long grain rice; "potato" → russet or gold potatoes; "cilantro" → fresh cilantro bunch).
+No: a different ingredient that shares a word ("potato" → sweet potato; "green chili" → green bell pepper), a product made from it or flavored with it ("potato" → potato chips, potato rolls; "onion" → fried onions, onion dip; "tomato" → tomato soup, ketchup), or a mixed pack where the item is a minor part.
+For a deal covering several products ("Celery, Brussels Sprouts or Spinach"), yes if the item is one of them.
+A specific item needs that kind: "basmati rice" → basmati only; "toor dal" → toor/arhar dal only.
+Answer by calling judge_matches with one verdict per pair.`;
+
+/** Match list items to store products. Unjudged pairs are judged by Claude (daily cap), verdicts kept. */
+export async function matchItems(
+  db: D1Database,
+  body: { items?: unknown },
+  cfg: { key: string; model?: string; dailyCap?: string | number }
+): Promise<{ items: ItemMatches[]; judged: number; capped: boolean }> {
+  if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > MAX_ITEMS) {
+    throw new FlyerError(400, `items must be 1-${MAX_ITEMS} entries`);
+  }
+  const keys = [...new Set((body.items as MatchItemIn[]).map((i) => cleanKey(i?.key)).filter((k): k is string => !!k))];
+  if (!keys.length) throw new FlyerError(400, "no valid item keys (lowercase words, up to 40 characters)");
+
+  await addWatchTerms(db, keys);
+
+  const all = await allCandidates(db);
+  const byItem = new Map(keys.map((k) => [k, all.filter((c) => matchesQuery(k, c.name)).slice(0, MAX_CANDIDATES)]));
+
+  // Verdicts already decided.
+  const verdicts = new Map<string, "yes" | "no">();
+  for (const part of chunk(keys, 50)) {
+    const rows = await db
+      .prepare(`SELECT item_key, cand_key, verdict FROM match_verdicts WHERE item_key IN (${part.map((_, i) => `?${i + 1}`).join(",")})`)
+      .bind(...part)
+      .all<{ item_key: string; cand_key: string; verdict: "yes" | "no" }>();
+    for (const r of rows.results) verdicts.set(`${r.item_key}\n${r.cand_key}`, r.verdict);
+  }
+
+  // Judge the rest with Claude, while today's cap allows.
+  const pending: { item: string; c: Candidate }[] = [];
+  for (const [item, cands] of byItem) for (const c of cands) if (!verdicts.has(`${item}\n${c.cand_key}`)) pending.push({ item, c });
+  let judged = 0;
+  let capped = false;
+  const cap = Number(cfg.dailyCap ?? DEFAULT_MATCH_CAP);
+  for (const batch of chunk(pending, MAX_JUDGE_PER_CALL)) {
+    if (!cfg.key || (await quotaToday(db)).match >= (Number.isFinite(cap) ? cap : DEFAULT_MATCH_CAP)) {
+      capped = true;
+      break;
+    }
+    await addQuota(db, "match");
+    const lines = batch.map((p, i) => `p${i}: list item "${p.item}" → product "${p.c.name}"${p.c.size_text ? ` (${p.c.size_text})` : ""}`);
+    let input: Record<string, unknown>;
+    try {
+      input = await callTool(cfg, JUDGE_SYSTEM, JUDGE_TOOL, [{ type: "text", text: lines.join("\n") }]);
+    } catch (e) {
+      if (e instanceof FlyerError) {
+        capped = true; // Claude unavailable: show name matches as "maybe" instead of failing the list
+        break;
+      }
+      throw e;
+    }
+    const now = new Date().toISOString();
+    const stmts: D1PreparedStatement[] = [];
+    for (const v of Array.isArray(input.verdicts) ? (input.verdicts as { id?: unknown; match?: unknown }[]) : []) {
+      const i = Number(String(v?.id ?? "").replace(/^p/, ""));
+      const p = Number.isInteger(i) ? batch[i] : undefined;
+      if (!p || typeof v.match !== "boolean") continue;
+      const verdict = v.match ? "yes" : "no";
+      verdicts.set(`${p.item}\n${p.c.cand_key}`, verdict);
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO match_verdicts (item_key, cand_key, verdict, source, decided_at) VALUES (?1, ?2, ?3, 'claude', ?4)
+             ON CONFLICT(item_key, cand_key) DO NOTHING`
+          )
+          .bind(p.item, p.c.cand_key, verdict, now)
+      );
+      judged++;
+    }
+    for (const part of chunk(stmts, 100)) await db.batch(part);
+  }
+
+  const cost = (c: Candidate) => c.unit_price ?? c.price / Math.max(c.quantity, 1);
+  const items = keys.map((key) => {
+    const cands = byItem.get(key) ?? [];
+    const withFocus = (c: Candidate) => ({ ...c, focus: focusOf(key, c.name) });
+    const matches = cands.filter((c) => verdicts.get(`${key}\n${c.cand_key}`) === "yes").sort((a, b) => cost(a) - cost(b)).map(withFocus);
+    const maybe = cands.filter((c) => !verdicts.has(`${key}\n${c.cand_key}`)).map(withFocus);
+    return { key, matches, maybe };
+  });
+  return { items, judged, capped };
+}
+
+/** The owner's "Yes" / "Not this" for one product. Overrides Claude. */
+export async function saveFeedback(db: D1Database, body: { item_key?: unknown; cand_key?: unknown; verdict?: unknown }) {
+  const item = cleanKey(body.item_key);
+  const cand = typeof body.cand_key === "string" && body.cand_key.length <= 300 && body.cand_key.split("|").length === 3 ? body.cand_key : null;
+  const verdict = body.verdict === "yes" || body.verdict === "no" ? body.verdict : null;
+  if (!item || !cand || !verdict) throw new FlyerError(400, "item_key, cand_key and verdict (yes|no) are required");
+  await db
+    .prepare(
+      `INSERT INTO match_verdicts (item_key, cand_key, verdict, source, decided_at) VALUES (?1, ?2, ?3, 'owner', ?4)
+       ON CONFLICT(item_key, cand_key) DO UPDATE SET verdict = excluded.verdict, source = 'owner', decided_at = excluded.decided_at`
+    )
+    .bind(item, cand, verdict, new Date().toISOString())
+    .run();
+  return { ok: true, item_key: item, cand_key: cand, verdict };
+}
+
+/** List items join the collector's watch list (up to its 200-term limit), so Aldi gets searched for them. */
+async function addWatchTerms(db: D1Database, keys: string[]) {
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM watch_terms").first<{ n: number }>();
+  const room = MAX_WATCH - (row?.n ?? 0);
+  if (room <= 0) return;
+  const stmts = keys.slice(0, room).map((k) => db.prepare("INSERT OR IGNORE INTO watch_terms (term) VALUES (?1)").bind(k));
+  for (const part of chunk(stmts, 100)) await db.batch(part);
+}
+
+/** "Fuyu Persimmons ea., Seedless Cucumbers ea., Zucchini or Eggplant lb." + "cucumber" → "Seedless Cucumbers". */
+export function focusOf(key: string, name: string): string | null {
+  const parts = name
+    .replace(/\s*\([^)]*\)\s*$/, "") // "(variants)" added for flyer variants
+    .split(/\s*,\s*|\s+or\s+|\s*;\s*/i)
+    .map((p) => p.replace(/\s+(ea|each|lb|lbs|bunch|bulb|bag)\.?$/i, "").trim())
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+  return parts.find((p) => matchesQuery(key, p)) ?? null;
+}
+
+const chunk = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
