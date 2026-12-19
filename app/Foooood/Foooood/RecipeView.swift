@@ -48,7 +48,7 @@ struct RecipeView: View {
                     if !recipe.steps.isEmpty {
                         stepsSection(recipe)
                     } else {
-                        Section("Steps") {
+                        Section("Method") {
                             Label {
                                 Text("The method isn't written down for this one. Watch the video for the steps.")
                             } icon: {
@@ -61,24 +61,16 @@ struct RecipeView: View {
                 missingRecipeSection
             }
 
-            cookedSection
-
             Section {
-                Button {
-                    openURL(video.url)
-                } label: {
-                    Label("Watch on YouTube", systemImage: "play.rectangle.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
             } footer: {
-                Text("From “\(video.title)” by \(video.channel.title ?? "YouTube").")
+                VStack(alignment: .leading, spacing: 6) {
+                    if let note = cookedNote { Text(note) }
+                    Text("From “\(video.title)” by \(video.channel.title ?? "YouTube").")
+                }
             }
         }
         .themedList()
+        .safeAreaInset(edge: .bottom) { bottomBar }
         .navigationTitle(video.displayTitle)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -90,6 +82,9 @@ struct RecipeView: View {
                 }
                 .sensoryFeedback(.success, trigger: isSaved) { _, new in new }
                 .accessibilityHint(isSaved ? "Removes it from Saved" : "Keeps it in Saved")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Watch on YouTube", systemImage: "play.rectangle") { openURL(video.url) }
             }
             ToolbarItem(placement: .primaryAction) {
                 ShareLink(item: video.url) {
@@ -134,25 +129,38 @@ struct RecipeView: View {
         justCooked.toggle()
     }
 
-    private var cookedSection: some View {
-        Section {
+    private var cookedNote: String? {
+        guard let record = kept, let last = record.lastCooked else { return nil }
+        let times = record.cookedDates.count
+        return "Cooked \(times == 1 ? "once" : "\(times) times"), last \(last.formatted(.relative(presentation: .named))). It'll stay out of Tonight's Top 3 for two weeks."
+    }
+
+    /// Always within reach: add the ingredients to the list, or mark it cooked (keeps it out of the Top 3 for two weeks).
+    private var bottomBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                showingAddToList = true
+            } label: {
+                Label(addedToList == nil ? "Add to List" : "Added", systemImage: addedToList == nil ? "cart.badge.plus" : "checkmark")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(video.recipe?.ingredients.isEmpty ?? true)
+            .sensoryFeedback(.success, trigger: addedToList) { _, new in new != nil }
+
             Button(action: markCooked) {
                 Label("I Cooked This", systemImage: "frying.pan")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonStyle(.borderedProminent)
             .sensoryFeedback(.success, trigger: justCooked)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-        } footer: {
-            if let record = kept, let last = record.lastCooked {
-                let times = record.cookedDates.count
-                Text("Cooked \(times == 1 ? "once" : "\(times) times"), last \(last.formatted(.relative(presentation: .named))). It'll stay out of Tonight's Top 3 for two weeks.")
-            } else {
-                Text("Marks it as cooked so it isn't suggested again for a while.")
-            }
         }
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .fontWeight(.semibold)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 
     // MARK: Sections
@@ -162,12 +170,16 @@ struct RecipeView: View {
             Button {
                 openURL(video.url)
             } label: {
-                ThumbnailView(url: video.thumbnailUrl, cornerRadius: 12)
-                    .overlay {
-                        Image(systemName: "play.circle.fill")
-                            .font(.system(.largeTitle))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, .black.opacity(0.55))
+                ThumbnailView(url: video.thumbnailUrl, cornerRadius: 22)
+                    .overlay(alignment: .bottomLeading) {
+                        Label("Watch", systemImage: "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(.ultraThinMaterial, in: .capsule)
+                            .environment(\.colorScheme, .dark)
+                            .foregroundStyle(.white)
+                            .padding(12)
                     }
                     // Big enough to enjoy, but a full-screen window doesn't turn it into a billboard.
                     .frame(maxWidth: 640)
@@ -175,38 +187,54 @@ struct RecipeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Play the video on YouTube")
-            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(([video.channel.title, video.recipe?.region].compactMap { $0 }).joined(separator: " · ").uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(Theme.saffron)
                 Text(video.displayTitle)
-                    .dishTitle(.title)
+                    .dishTitle(.largeTitle)
                 if let summary = video.recipe?.summary {
                     Text(summary)
                         .foregroundStyle(.secondary)
                 }
                 if let recipe = video.recipe {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { facts(recipe) }
-                        VStack(alignment: .leading, spacing: 6) { facts(recipe) }
-                    }
+                    factsRow(recipe)
                 }
             }
             .padding(.vertical, 4)
+            .listRowBackground(Color.clear)
         }
     }
 
-    @ViewBuilder
-    private func facts(_ recipe: Recipe) -> some View {
-        if let minutes = recipe.totalMinutes {
-            Chip(text: "\(minutes) min", systemImage: "clock")
+    /// TIME · SERVES · DIET between two rules, like a printed menu.
+    private func factsRow(_ recipe: Recipe) -> some View {
+        let facts: [(String, String)] = [
+            recipe.totalMinutes.map { ("Time", "\($0) min") },
+            recipe.servings.map { ("Serves", "\($0)") },
+            ("Diet", recipe.diet == "egg" ? "Egg" : "Veg"),
+        ].compactMap { $0 }
+        return HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(facts.enumerated()), id: \.offset) { index, fact in
+                if index > 0 { Divider().padding(.horizontal, 12) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(fact.0.uppercased())
+                        .font(.caption2.weight(.semibold))
+                        .tracking(1)
+                        .foregroundStyle(.secondary)
+                    Text(fact.1)
+                        .font(.system(.title3, design: .serif).weight(.bold))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        if let servings = recipe.servings {
-            Chip(text: "Serves \(servings)", systemImage: "person.2", color: Theme.gold)
-        }
-        if let region = recipe.region {
-            Chip(text: region, systemImage: "mappin.and.ellipse", color: Theme.chili)
-        }
-        Chip(text: recipe.dietLabel, systemImage: "leaf", color: Theme.herb)
+        .padding(.vertical, 10)
+        .overlay(alignment: .top) { Rectangle().fill(.primary).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(.primary).frame(height: 1) }
+        .accessibilityElement(children: .combine)
     }
 
     private func ingredientsSection(_ recipe: Recipe) -> some View {
@@ -218,7 +246,7 @@ struct RecipeView: View {
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                            .foregroundStyle(checked ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.tertiary))
                             .contentTransition(.symbolEffect(.replace))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ingredient.text)
@@ -237,14 +265,17 @@ struct RecipeView: View {
                 .accessibilityAddTraits(checked ? .isSelected : [])
                 .accessibilityHint("Ticks the ingredient off")
             }
-            Button {
-                showingAddToList = true
-            } label: {
-                Label("Add to Shopping List", systemImage: "cart.badge.plus")
-            }
-            .sensoryFeedback(.success, trigger: addedToList) { _, new in new != nil }
         } header: {
-            Text("Ingredients")
+            HStack(alignment: .firstTextBaseline) {
+                Text("Ingredients")
+                    .dishTitle(.title3)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text("\(checkedIngredients.count) of \(recipe.ingredients.count) ticked")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(checkedIngredients.count == recipe.ingredients.count ? Theme.herb : .secondary)
+            }
+            .textCase(nil)
         } footer: {
             if let added = addedToList {
                 Text("Added \(added) \(added == 1 ? "item" : "items") to your shopping list.")
@@ -255,20 +286,24 @@ struct RecipeView: View {
     }
 
     private func stepsSection(_ recipe: Recipe) -> some View {
-        Section("Steps") {
+        Section {
             ForEach(Array(recipe.steps.enumerated()), id: \.offset) { index, step in
                 HStack(alignment: .top, spacing: 12) {
                     Text("\(index + 1)")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .frame(minWidth: 26, minHeight: 26)
-                        .background(Theme.saffron, in: .circle)
+                        .font(.system(.title, design: .serif).weight(.bold).monospacedDigit())
+                        .foregroundStyle(Theme.saffron)
+                        .frame(minWidth: 30, alignment: .leading)
                     Text(step)
-                        .padding(.top, 3)
+                        .padding(.top, 6)
                 }
                 .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
             }
+        } header: {
+            Text("Method")
+                .dishTitle(.title3)
+                .foregroundStyle(.primary)
+                .textCase(nil)
         }
     }
 

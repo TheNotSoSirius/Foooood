@@ -187,27 +187,42 @@ struct PickCarousel: View {
     private var inTop3: Bool { picks.indices.contains(index) ? picks[index].pickGroup != "favorite" : true }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Label(inTop3 ? "Tonight's Top 3" : "More From Your Favorites", systemImage: inTop3 ? "sparkles" : "star.fill")
-                    .font(.headline)
-                    .foregroundStyle(inTop3 ? Theme.saffron : Theme.gold)
-                    .contentTransition(.opacity)
-                    .animation(.default, value: inTop3)
+        VStack(alignment: .leading, spacing: 10) {
+            // Menu-style masthead: the date and the edition, over a hairline.
+            HStack(alignment: .firstTextBaseline) {
+                Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()).uppercased())
+                Spacer()
+                Text("DINNER EDITION")
+            }
+            .font(.caption.weight(.semibold))
+            .tracking(1.4)
+            .foregroundStyle(.secondary)
+            .padding(.bottom, 6)
+            .overlay(alignment: .bottom) { Rectangle().fill(.primary.opacity(0.8)).frame(height: 1) }
+            .padding(.horizontal, 16)
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(inTop3 ? "Tonight's Top 3" : "More From Your Favorites")
+                        .dishTitle(.title2)
+                        .contentTransition(.opacity)
+                        .animation(.default, value: inTop3)
+                    Text("\(index + 1) of \(picks.count)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(inTop3 ? Theme.saffron : Theme.gold)
+                }
                 Spacer(minLength: 4)
-                Text("\(index + 1) of \(picks.count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
                 Button("Back", systemImage: "chevron.left") { go(-1) }
                     .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
                     .disabled(index == 0)
                 Button("Next", systemImage: "chevron.right") { go(1) }
                     .labelStyle(.iconOnly)
+                    .buttonStyle(.borderedProminent)
                     .disabled(index >= picks.count - 1)
             }
-            .buttonStyle(.bordered)
             .buttonBorderShape(.circle)
-            .controlSize(.small)
+            .controlSize(.regular)
             .padding(.horizontal, 16)
 
             ScrollView(.horizontal) {
@@ -228,6 +243,18 @@ struct PickCarousel: View {
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
             .contentMargins(.horizontal, 16, for: .scrollContent)
+
+            // Page dots: the Top 3 in saffron, the extra favorites in gold.
+            HStack(spacing: 6) {
+                ForEach(picks.indices, id: \.self) { i in
+                    Capsule()
+                        .fill(i == index ? (picks[i].pickGroup == "favorite" ? Theme.gold : Theme.saffron) : Color.secondary.opacity(0.3))
+                        .frame(width: i == index ? 18 : 6, height: 6)
+                }
+            }
+            .animation(.snappy, value: index)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
         }
         .padding(.vertical, 8)
     }
@@ -243,39 +270,65 @@ struct PickCard: View {
     let video: FeedVideo
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ThumbnailView(url: video.thumbnailUrl, cornerRadius: 0)
-                .overlay(alignment: .bottomLeading) {
-                    LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
-                        .allowsHitTesting(false)
-                    Text(video.displayTitle)
-                        .dishTitle(.title3)
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .shadow(radius: 3)
-                        .padding(12)
-                }
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                if let reason = video.pickReason {
-                    Label(reason, systemImage: "sparkles")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                HStack(spacing: 6) {
-                    if let minutes = video.recipe?.totalMinutes { Chip(text: "\(minutes) min", systemImage: "clock") }
-                    if let region = video.recipe?.region { Chip(text: region, color: Theme.herb) }
-                    if video.recipe?.watchOnly == true { Chip(text: "In the video", systemImage: "play.circle", color: .secondary) }
+        // Photo first, the dish name on a dark glass panel over it.
+        Color.black
+            .aspectRatio(4 / 5, contentMode: .fit)
+            .overlay(alignment: .top) {
+                AsyncImage(url: video.thumbnailUrl) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Rectangle().fill(Color.white.opacity(0.08))
+                            .overlay { Image(systemName: "fork.knife").font(.largeTitle).foregroundStyle(.white.opacity(0.4)) }
+                    }
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(Theme.card)
-        .clipShape(.rect(cornerRadius: 18))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-        .contentShape(.rect(cornerRadius: 18))
+            .clipped()
+            .overlay(alignment: .topLeading) {
+                if video.pickGroup == "favorite" {
+                    Label("Favorite", systemImage: "star.fill")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: .capsule)
+                        .foregroundStyle(.white)
+                        .padding(12)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let channel = video.channel.title {
+                        Text(channel.uppercased())
+                            .font(.caption2.weight(.semibold))
+                            .tracking(1.2)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                    Text(video.displayTitle)
+                        .dishTitle(.title2)
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                    HStack(spacing: 6) {
+                        if let minutes = video.recipe?.totalMinutes { Chip(text: "\(minutes) min", systemImage: "clock") }
+                        if let region = video.recipe?.region { Chip(text: region, color: Theme.chili) }
+                        Chip(text: video.recipe?.diet == "egg" ? "Egg" : "Veg", systemImage: "leaf", color: Theme.herb)
+                        if video.recipe?.watchOnly == true { Chip(text: "In the video", systemImage: "play.circle", color: .white) }
+                    }
+                    if let reason = video.pickReason {
+                        Text(reason)
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(2)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
+            }
+            .clipShape(.rect(cornerRadius: 26))
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+            .contentShape(.rect(cornerRadius: 26))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([video.displayTitle, video.pickReason].compactMap { $0 }.joined(separator: ". "))
         .accessibilityAddTraits(.isButton)
