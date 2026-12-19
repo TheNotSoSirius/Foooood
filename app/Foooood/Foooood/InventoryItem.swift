@@ -76,6 +76,13 @@ extension ModelContext {
         return item
     }
 
+    /// Whether anything with this key is already at home.
+    func hasInventory(key: String) -> Bool {
+        var descriptor = FetchDescriptor<InventoryItem>(predicate: #Predicate { $0.key == key })
+        descriptor.fetchLimit = 1
+        return ((try? fetchCount(descriptor)) ?? 0) > 0
+    }
+
     /// Undo for a shopping-list item unchecked by mistake: removes today's newest row for that item.
     func removeInventoryBoughtToday(key: String) {
         let start = Calendar.current.startOfDay(for: .now)

@@ -90,7 +90,7 @@ struct ShoppingListView: View {
                     } header: {
                         SectionHeading(title: "Have at Home", count: atHome.count, color: .teal)
                     } footer: {
-                        Text("Not bought. Swipe right on an item to move it back to To buy.")
+                        Text("Also in At Home. Swipe right on an item to move it back to To buy.")
                     }
                 }
 
@@ -225,9 +225,19 @@ struct ShoppingListView: View {
         }
     }
 
+    /// "Have It" also puts the item in At Home (once; tap it there to set when it was bought).
+    /// "Need It" takes back an At Home entry added today.
     private func setHaveIt(_ item: ShoppingItem, _ haveIt: Bool) {
         withAnimation { item.haveIt = haveIt }
         PantryMemory.set(item.key, haveIt: haveIt)
+        if haveIt {
+            if !context.hasInventory(key: item.key) {
+                context.addToInventory(name: item.name, key: item.key)
+                Task { await UseByReminders.requestPermissionIfNeeded() }
+            }
+        } else {
+            context.removeInventoryBoughtToday(key: item.key)
+        }
     }
 
     /// Checked off = bought today: it goes into the Inventory (with a use-by reminder). Unchecked = undo.
