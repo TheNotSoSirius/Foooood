@@ -12,6 +12,8 @@ struct ContentView: View {
     @Query(filter: #Predicate<ShoppingItem> { !$0.haveIt && !$0.bought }) private var toBuy: [ShoppingItem]
     @Query private var inventory: [InventoryItem]
     @State private var tab: AppTab = .tonight
+    @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(KitchenSection.storageKey) private var kitchenSection: KitchenSection = .list
 
     enum AppTab: Hashable { case tonight, kitchen, recipes }
@@ -46,6 +48,14 @@ struct ContentView: View {
         .environment(favorites)
         .fontDesign(.rounded)
         .task(id: unknownShelfLife) { await fillShelfLife(unknownShelfLife) }
+        // Price drops: checked when the app comes to the front (at most every 20 hours), and in the background.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await PriceWatch.checkIfDue(api: api, context: context)
+            #if os(iOS)
+            PriceWatch.scheduleBackgroundCheck()
+            #endif
+        }
         .task(id: reminderSignature) {
             await UseByReminders.reschedule(inventory.map { UseByReminders.Due(name: $0.name, useBy: $0.useBy, key: $0.key) })
         }

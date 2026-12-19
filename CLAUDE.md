@@ -525,6 +525,21 @@ Round 3 – Planning & money: week plan (SwiftData WeekPlan; picked dinners -> o
   price drop alerts (on open + background refresh, local notification; no push on the free team), monthly spend
   (price at check-off; real once receipts land), receipt photo = S3 un-tabled (camera/photo -> Worker -> Claude
   vision forced tool, RECEIPT_DAILY_CAP -> At Home items + real prices incl. Costco/Patel).
+  BUILT 2026-12-19 (Round 3): Week plan = KeptRecipe.plannedFor (isUnused = not saved/cooked/planned), PlanMenu
+  (calendar button on a recipe, next 7 days), WeekPlanView (sheet from Tonight's calendar button; "Shop for the
+  Week" adds non-optional ingredients minus At Home), "Planned for Tonight" on Tonight; Tonight's Favorites /
+  Preferences / Refresh moved into a More menu. Money.swift: SpendLog (UserDefaults; estimate at check-off =
+  cheapest match per pack, saved = vs the average store unit price; a receipt replaces estimates ±3 days) →
+  SpendingView (List › More › Spending: total, by store chart, purchases); PriceWatch (watch = list + At Home +
+  60 days of used/bought, ≤40 keys, /v1/match once per 20 h on open + BGAppRefresh "price-check"; alert when a
+  flyer deal is ≥10% under the cheapest shelf/receipt price, per unit when both have one; each deal alerted once).
+  Receipts (S3 un-tabled): backend src/receipt.ts POST /v1/receipt (1-6 base64 JPEG slices, Claude save_receipt
+  forced tool, RECEIPT_DAILY_CAP 10, quota kind "receipt"; food lines at aldi/patel/jewel/walmart/costco →
+  products "receipt:<name>|<size>" + price_observations source 'receipt', per-item price, dated receipt day;
+  receipts count as candidates for 120 days in shop.ts). App ReceiptSheet (camera on iPhone / PhotosPicker ≤3;
+  ReceiptImages slices ≤1100 px wide, 2:1, 6% overlap, ≤6; review with house toggles; Save → At Home dated the
+  receipt day, same items off the list, SpendLog). Info.plist: fetch mode, BGTaskSchedulerPermittedIdentifiers,
+  camera + photo usage strings.
 Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Activity for cook-mode timers. Owner adds
   the Widget Extension target in Xcode (File > New > Target, ~2 min); shared data through an App Group.
   Illustrated empty states (original drawings, cairo script like the icon), Mac 3-column layout + shortcuts.

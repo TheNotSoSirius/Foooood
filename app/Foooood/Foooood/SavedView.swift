@@ -95,7 +95,7 @@ struct SavedShelf: View {
     private func remove(_ item: KeptRecipe) {
         withAnimation {
             if list == .saved { item.savedAt = nil } else { item.cookedDates = [] }
-            if !item.isSaved && item.cookedDates.isEmpty { context.delete(item) }
+            if item.isUnused { context.delete(item) }
         }
     }
 }

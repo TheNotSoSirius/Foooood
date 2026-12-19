@@ -22,6 +22,8 @@ struct ShoppingListView: View {
     @State private var showPlan = false
     /// "Shopping now": group the list by store section.
     @AppStorage("listByAisle") private var byAisle = false
+    @State private var showingReceipt = false
+    @State private var showingSpending = false
     @State private var sectionByKey: [String: StoreSection] = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
     private let api = APIClient()
     @FocusState private var addFieldFocused: Bool
@@ -154,6 +156,9 @@ struct ShoppingListView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Menu("More", systemImage: "ellipsis.circle") {
+                        Button("Scan Receipt", systemImage: "receipt") { showingReceipt = true }
+                        Button("Spending", systemImage: "chart.bar") { showingSpending = true }
+                        Divider()
                         Button("Clear Bought Items", systemImage: "checkmark.circle") {
                             withAnimation { for item in inCart { context.delete(item) } }
                         }
@@ -164,6 +169,18 @@ struct ShoppingListView: View {
                         .disabled(items.isEmpty)
                     }
                 }
+            }
+            .sheet(isPresented: $showingReceipt) {
+                ReceiptSheet(api: api)
+                    #if os(macOS)
+                    .frame(minWidth: 460, minHeight: 560)
+                    #endif
+            }
+            .sheet(isPresented: $showingSpending) {
+                NavigationStack { SpendingView(api: api) }
+                    #if os(macOS)
+                    .frame(minWidth: 460, minHeight: 560)
+                    #endif
             }
             .confirmationDialog("Clear the whole list?", isPresented: $confirmClearAll, titleVisibility: .visible) {
                 Button("Clear List", role: .destructive) {
@@ -274,9 +291,11 @@ struct ShoppingListView: View {
     private func toggleBought(_ item: ShoppingItem) {
         withAnimation { item.bought.toggle() }
         if item.bought {
+            SpendLog.recordEstimate(key: item.key, name: item.name, matches: prices[item.key])
             context.addToInventory(name: item.name, key: item.key)
             Task { await UseByReminders.requestPermissionIfNeeded() }
         } else {
+            SpendLog.removeEstimate(key: item.key)
             context.removeInventoryBoughtToday(key: item.key)
         }
     }

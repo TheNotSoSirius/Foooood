@@ -24,6 +24,11 @@ struct TonightView: View {
     @Query private var inventory: [InventoryItem]
     /// "Cook from what I have": every loaded dish, fewest missing ingredients first.
     @State private var fromWhatIHave = false
+    @State private var showingWeek = false
+    @Query private var kept: [KeptRecipe]
+    private var plannedTonight: [FeedVideo] {
+        kept.filter { $0.plannedFor.map(Calendar.current.isDateInToday) ?? false }.compactMap(\.video)
+    }
 
     private var footerText: String {
         var lines = ["Swipe right on a video, or press and hold it, to add its channel to Favorites."]
@@ -50,16 +55,18 @@ struct TonightView: View {
                         .help("Dishes you can make with what's At Home")
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Favorites", systemImage: "star") { showingFavorites = true }
+                        Button("This Week", systemImage: "calendar") { showingWeek = true }
+                            .help("Your dinner plan for the next 7 days")
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Refresh", systemImage: "arrow.clockwise") {
-                            Task { await load() }
+                        Menu("More", systemImage: "ellipsis.circle") {
+                            Button("Favorites", systemImage: "star") { showingFavorites = true }
+                            Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
+                            Button("Refresh", systemImage: "arrow.clockwise") {
+                                Task { await load() }
+                            }
+                            .disabled(isLoading)
                         }
-                        .disabled(isLoading)
                     }
                 }
                 .sheet(isPresented: $showingFavorites) {
@@ -67,6 +74,12 @@ struct TonightView: View {
                 }
                 .sheet(isPresented: $showingPreferences) {
                     PreferencesView()
+                }
+                .sheet(isPresented: $showingWeek) {
+                    WeekPlanView(api: api)
+                        #if os(macOS)
+                        .frame(minWidth: 480, minHeight: 600)
+                        #endif
                 }
                 .navigationDestination(for: FeedVideo.self) { video in
                     RecipeView(video: video, api: api)
@@ -116,6 +129,15 @@ struct TonightView: View {
             let favoriteVideos = videos.filter(isTop) + videos.filter { !isTop($0) && favorites.contains($0.channel.id) }
             let otherVideos = videos.filter { !isTop($0) && !favorites.contains($0.channel.id) }
             List {
+                if !plannedTonight.isEmpty {
+                    Section {
+                        ForEach(plannedTonight) { video in
+                            NavigationLink(value: video) { VideoRow(video: video) }
+                        }
+                    } header: {
+                        SectionHeading(title: "Planned for Tonight", color: Theme.saffron)
+                    }
+                }
                 if !picks.isEmpty {
                     Section {
                         PickCarousel(picks: picks, stock: stock)

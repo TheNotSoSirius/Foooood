@@ -9,6 +9,7 @@
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Shopping (S2): POST /v1/match (list items → matching products, judged by Claude once), POST /v1/match/feedback
 // Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
+// Receipts: POST /v1/receipt (photo slices → items bought, kept as prices at known stores; Claude vision, daily cap)
 // Inventory: POST /v1/shelf-life (items → days they stay good, Claude-suggested once per item)
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
 
@@ -25,6 +26,7 @@ import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
 import { matchItems, saveFeedback } from "./shop";
 import { makePlan } from "./plan";
 import { shelfLife } from "./shelf";
+import { readReceipt } from "./receipt";
 
 export interface Env {
   DB: D1Database;
@@ -36,6 +38,7 @@ export interface Env {
   FLYER_DAILY_CAP?: string;
   MATCH_DAILY_CAP?: string;
   SHELF_DAILY_CAP?: string;
+  RECEIPT_DAILY_CAP?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -153,7 +156,7 @@ export default {
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
     // Phase 3 / S2: the app's shopping list → matching store products (POST: the list can be long).
-    if (request.method === "POST" && ["/v1/match", "/v1/match/feedback", "/v1/plan", "/v1/shelf-life"].includes(url.pathname)) {
+    if (request.method === "POST" && ["/v1/match", "/v1/match/feedback", "/v1/plan", "/v1/shelf-life", "/v1/receipt"].includes(url.pathname)) {
       let body: Record<string, unknown>;
       try {
         body = (await request.json()) as Record<string, unknown>;
@@ -164,6 +167,7 @@ export default {
         if (url.pathname === "/v1/match/feedback") return json(await saveFeedback(env.DB, body));
         if (url.pathname === "/v1/plan") return json(await makePlan(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP }));
         if (url.pathname === "/v1/shelf-life") return json(await shelfLife(env.DB, body, { ...claudeConfig(env), dailyCap: env.SHELF_DAILY_CAP }));
+        if (url.pathname === "/v1/receipt") return json(await readReceipt(env.DB, body, { ...claudeConfig(env), dailyCap: env.RECEIPT_DAILY_CAP }));
         return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP }));
       } catch (e) {
         if (e instanceof FlyerError) return json({ error: "bad_request", message: e.message }, e.status);

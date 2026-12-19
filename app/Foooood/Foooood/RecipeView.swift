@@ -100,6 +100,9 @@ struct RecipeView: View {
                 .accessibilityHint(isSaved ? "Removes it from Saved" : "Keeps it in Saved")
             }
             ToolbarItem(placement: .primaryAction) {
+                PlanMenu(video: video)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button("Watch on YouTube", systemImage: "play.rectangle") { openURL(video.url) }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -136,7 +139,7 @@ struct RecipeView: View {
         let record = kept ?? context.keptOrNew(video)
         record.update(from: video)
         record.savedAt = record.isSaved ? nil : .now
-        if !record.isSaved && record.cookedDates.isEmpty {
+        if record.isUnused {
             context.delete(record)
             kept = nil
         } else {

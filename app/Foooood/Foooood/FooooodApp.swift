@@ -44,6 +44,11 @@ struct FooooodApp: App {
                 .environment(prefs)
         }
         .modelContainer(sharedModelContainer)
+        #if os(iOS)
+        .backgroundTask(.appRefresh(PriceWatch.taskID)) { [container = sharedModelContainer] in
+            await PriceWatch.backgroundRun(container: container)
+        }
+        #endif
         #if os(macOS)
         .defaultSize(width: 900, height: 760)
         .windowResizability(.contentMinSize)
