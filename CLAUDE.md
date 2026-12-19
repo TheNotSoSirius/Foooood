@@ -474,7 +474,7 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   names), Chip, StoreBadge (store colors: aldi indigo, jewel chili, patel saffron, walmart blue, costco herb),
   FoodIcon/FoodIconView (name -> SF symbol: leaf, drop, flame, carrot, basket...). App font design = rounded
   (ContentView). App icon: original bowl of curry + herb leaf + steam on saffron (dark + tinted variants, macOS
-  rounded tiles), drawn by a cairo script (not in repo; regenerate by asking).
+  rounded tiles), drawn by app/design/make_icon.py (pip install cairocffi; python3 make_icon.py <outdir>).
   Screens: Tonight Top 3 = swipeable PickCarousel of PickCards (photo + serif title over gradient, reason, chips);
   Recipe = serif title, fact chips, numbered saffron step circles; prices/plan = StoreBadges, herb green cheapest,
   serif saffron total; inventory = food icons, colored "days left" capsules, "Use soon" header in chili.
