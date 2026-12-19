@@ -9,6 +9,7 @@ import SwiftUI
 struct ContentView: View {
     private let api = APIClient()
     @State private var favorites = FavoritesStore()
+    @Query(filter: #Predicate<ShoppingItem> { !$0.haveIt && !$0.bought }) private var toBuy: [ShoppingItem]
 
     var body: some View {
         TabView {
@@ -18,6 +19,10 @@ struct ContentView: View {
             Tab("Saved", systemImage: "bookmark") {
                 SavedView(api: api)
             }
+            Tab("List", systemImage: "cart") {
+                ShoppingListView()
+            }
+            .badge(toBuy.count)
             Tab(role: .search) {
                 SearchView(api: api)
             }
@@ -33,5 +38,5 @@ struct ContentView: View {
 #Preview {
     ContentView()
         .environment(PreferencesStore())
-        .modelContainer(for: KeptRecipe.self, inMemory: true)
+        .modelContainer(for: [KeptRecipe.self, ShoppingItem.self], inMemory: true)
 }

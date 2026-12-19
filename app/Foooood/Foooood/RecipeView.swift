@@ -18,6 +18,8 @@ struct RecipeView: View {
     @State private var checkedIngredients: Set<Int> = []
     @State private var kept: KeptRecipe?
     @State private var justCooked = false
+    @State private var showingAddToList = false
+    @State private var addedToList: Int?
     @Environment(\.openURL) private var openURL
     @Environment(\.modelContext) private var context
 
@@ -91,6 +93,13 @@ struct RecipeView: View {
             ToolbarItem(placement: .primaryAction) {
                 ShareLink(item: video.url) {
                     Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+        .sheet(isPresented: $showingAddToList) {
+            if let recipe = video.recipe {
+                AddToListSheet(recipeTitle: recipe.title, ingredients: recipe.ingredients) { count in
+                    addedToList = count
                 }
             }
         }
@@ -229,10 +238,20 @@ struct RecipeView: View {
                 .accessibilityAddTraits(checked ? .isSelected : [])
                 .accessibilityHint("Ticks the ingredient off")
             }
+            Button {
+                showingAddToList = true
+            } label: {
+                Label("Add to Shopping List", systemImage: "cart.badge.plus")
+            }
+            .sensoryFeedback(.success, trigger: addedToList) { _, new in new != nil }
         } header: {
             Text("Ingredients")
         } footer: {
-            Text("Tap an ingredient to tick it off while you cook.")
+            if let added = addedToList {
+                Text("Added \(added) \(added == 1 ? "item" : "items") to your shopping list.")
+            } else {
+                Text("Tap an ingredient to tick it off while you cook.")
+            }
         }
     }
 
@@ -313,7 +332,7 @@ struct RecipeView: View {
     NavigationStack {
         RecipeView(video: FeedVideo.samples[0], api: APIClient())
     }
-    .modelContainer(for: KeptRecipe.self, inMemory: true)
+    .modelContainer(for: [KeptRecipe.self, ShoppingItem.self], inMemory: true)
 }
 
 #Preview("Watch only") {
@@ -326,7 +345,7 @@ struct RecipeView: View {
     return NavigationStack {
         RecipeView(video: video, api: APIClient())
     }
-    .modelContainer(for: KeptRecipe.self, inMemory: true)
+    .modelContainer(for: [KeptRecipe.self, ShoppingItem.self], inMemory: true)
 }
 
 #Preview("Largest text") {
@@ -334,5 +353,5 @@ struct RecipeView: View {
         RecipeView(video: FeedVideo.samples[0], api: APIClient())
     }
     .dynamicTypeSize(.accessibility5)
-    .modelContainer(for: KeptRecipe.self, inMemory: true)
+    .modelContainer(for: [KeptRecipe.self, ShoppingItem.self], inMemory: true)
 }

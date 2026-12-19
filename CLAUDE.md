@@ -412,6 +412,14 @@ Phase 3 PLAN (approved 2026-12-18):
 Owner answers 2026-12-18: ADD MARIANO'S via the Kroger Public API (official; owner registers an app at
 developer.kroger.com; client id/secret as Worker secrets). Extra-stop threshold: unknown -> default $5, adjustable
 in the app. Owner HAS a Jewel-Osco for U account (card-only deal prices count). Owner IS a Costco member.
+2026-12-18: MARIANO'S TABLED by owner (Kroger API plan kept for later).
+S1 BUILT (app only, SwiftData, per device; no server sync yet: list goes to the backend with the S2/S4 requests):
+  ShoppingItem.swift (model: key = normalized name for merging/matching, amounts in base units g/ml/tsp summed when
+  units match, haveIt, bought, recipes; ShoppingKey.make (plurals → singular); PantryMemory (UserDefaults; starters
+  salt/water/ice) remembers "Have it" items; ModelContext.addToShoppingList merges by key), ShoppingListView.swift
+  (List tab: add field, To buy / Have at home / In the cart, swipe Have It/Need It/Delete, clear bought/all, badge),
+  AddToListSheet.swift (recipe → pick ingredients; optional + pantry start unticked). RecipeView: "Add to Shopping
+  List" row in Ingredients. Schema = [KeptRecipe, ShoppingItem] (added entity: automatic lightweight migration).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
