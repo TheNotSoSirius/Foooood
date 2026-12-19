@@ -397,6 +397,22 @@ Phase 3 sketch: shopping list (typed, or "add ingredients" from a recipe) → ma
 > $X" threshold → list grouped by store (with aisles where known). Receipt scanning (photo → Claude) fills
 stores the collector can't reach. Instacart Partner API optional.
 
+Phase 3 PLAN (approved 2026-12-18):
+- S0 merge P2/P3 store work to main.
+- S1 shopping list (app): typed items + "Add ingredients" from a recipe; merge duplicates (sum when units match);
+  "Have it" skips pantry items; synced to backend; list items auto-join the watch list.
+- S2 matching (backend): candidates per store (Aldi products, flyer deals, receipt prices, Kroger API); Claude (text)
+  judges ambiguous matches ("potato" = russet, not chips) using produce/grocery category; matches cached; user can
+  reject a match ("not this") and it's remembered.
+- S3 receipts: photo/PDF/screenshot (incl. Jewel for U digital receipts) -> Claude vision -> store, date, items,
+  prices -> price_observations source=receipt (real shelf prices). Costco's only source; Jewel/Walmart regular prices.
+- S4 plan: cheapest by what you'd actually pay (whole packs), deal conditions flagged, add a store only if it saves
+  > threshold (all store combos brute-forced); grouped by store with totals, savings, "no price found".
+- S5 freshness labels (source + age; receipts > ~60 days flagged). S6 acceptance: a real week of 3 recipes.
+Owner answers 2026-12-18: ADD MARIANO'S via the Kroger Public API (official; owner registers an app at
+developer.kroger.com; client id/secret as Worker secrets). Extra-stop threshold: unknown -> default $5, adjustable
+in the app. Owner HAS a Jewel-Osco for U account (card-only deal prices count). Owner IS a Costco member.
+
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
 - 2026-12-14: Branching: WorkingBranch → main via --no-ff merges.
