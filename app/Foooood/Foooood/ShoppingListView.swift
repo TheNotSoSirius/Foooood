@@ -62,7 +62,7 @@ struct ShoppingListView: View {
                         if let pricesError {
                             Label(pricesError, systemImage: "exclamationmark.triangle")
                         } else if !prices.isEmpty {
-                            Text("Best price found for each item. Tap an item for every store's price.")
+                            Text("Each store's best price, cheapest in green. Tap an item for every product and to correct matches.")
                         }
                     }
                 }

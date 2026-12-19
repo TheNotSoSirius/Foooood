@@ -97,25 +97,27 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
     }()
 }
 
-/// The best price under a list item: "Aldi · $3.49 · 5 lb · $1.54/kg".
+/// Under a list item: the cheapest matching product at each store, cheapest store first (in green).
+///   Aldi · $3.49 · 5 lb · $1.54/kg
+///   Jewel-Osco · $3.99 · 3 lb · $2.93/kg · ad
 struct BestPriceLine: View {
     let matches: ItemMatches?
 
+    /// First match per store; the server already sorts by unit price, so that's each store's cheapest.
+    private var perStore: [StoreMatch] {
+        var seen = Set<String>()
+        return (matches?.matches ?? []).filter { seen.insert($0.storeId).inserted }
+    }
+
     var body: some View {
-        if let best = matches?.matches.first {
-            HStack(spacing: 4) {
-                Image(systemName: "tag")
-                    .imageScale(.small)
-                Text(([best.storeName, best.priceText, best.sizeText, best.unitText].compactMap { $0 }).joined(separator: " · "))
-                    .lineLimit(1)
-                if best.note != nil {
-                    Image(systemName: "info.circle")
-                        .imageScale(.small)
-                        .accessibilityLabel("Conditions apply")
+        let stores = perStore
+        if !stores.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(stores.enumerated()), id: \.element.id) { index, match in
+                    StorePriceLine(match: match, best: index == 0 && stores.count > 1)
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.green)
+            .accessibilityElement(children: .combine)
         } else if let matches, !matches.maybe.isEmpty {
             Text("\(matches.maybe.count) possible match\(matches.maybe.count == 1 ? "" : "es"), not checked yet")
                 .font(.caption)
@@ -125,6 +127,35 @@ struct BestPriceLine: View {
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
+    }
+}
+
+private struct StorePriceLine: View {
+    let match: StoreMatch
+    let best: Bool
+
+    private var tag: String? {
+        switch match.source {
+        case "flyer": "ad"
+        case "receipt": "receipt"
+        default: nil
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(match.storeName)
+                .fontWeight(best ? .semibold : .regular)
+            Text(([match.priceText, match.sizeText, match.unitText, tag].compactMap { $0 }).joined(separator: " · "))
+                .lineLimit(1)
+            if match.note != nil {
+                Image(systemName: "info.circle")
+                    .imageScale(.small)
+                    .accessibilityLabel("Conditions apply")
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(best ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
     }
 }
 
