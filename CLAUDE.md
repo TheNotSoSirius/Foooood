@@ -432,6 +432,9 @@ S2 BUILT 2026-12-18 (needs migration 0009 + deploy):
   App: ShoppingPrices.swift (models, BestPriceLine under each To-buy row, ItemPricesView: matches by store, swipe
   Not This / Yes This), APIClient.match/matchFeedback (POST JSON, snake_case), ShoppingListView loads prices
   (.task on the To-buy keys, 0.7 s debounce, pull to refresh), rows link to ItemPricesView.
+  2026-12-18 follow-ups: every store's best price shown under each item (cheapest in green, "ad"/"receipt" tags,
+  info icon for conditions); multi-product deals show the matching part ("Seedless Cucumbers") + "Same deal: …"
+  (shop.ts focusOf). OWNER VERIFIED S2 WORKS (2026-12-18).
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
