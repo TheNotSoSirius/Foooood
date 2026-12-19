@@ -74,7 +74,7 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
         }
     }
 
-    /// "Shelf price, 2 days ago", "Ad until Dec 24", "Receipt, Dec 10"
+    /// "Shelf price", "Ad until Dec 24", "Your receipt"
     var sourceText: String {
         switch source {
         case "flyer":
@@ -82,13 +82,10 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
                 return "Ad until \(day.formatted(.dateTime.month(.abbreviated).day()))"
             }
             return "Weekly ad"
-        case "receipt": return "Receipt, \(PriceAge.text(observedAt))"
-        default: return "Shelf price, \(PriceAge.text(observedAt))"
+        case "receipt": return "Your receipt"
+        default: return "Shelf price"
         }
     }
-
-    /// Old enough that the store may have changed it (ads run until their end date, so they're never "old").
-    var isStale: Bool { PriceAge.isStale(observedAt, source: source) }
 
     static func money(_ value: Double) -> String {
         value.formatted(.currency(code: "USD"))
@@ -100,42 +97,6 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
-}
-
-/// How old a price is: "today", "yesterday", "5 days ago"; shelf prices older than 10 days and receipts older than
-/// 60 days are flagged (the collector runs twice a week, so a shelf price that old means runs have been failing).
-enum PriceAge {
-    static let shelfStaleDays = 10.0
-    static let receiptStaleDays = 60.0
-
-    private static let parser: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let plainParser = ISO8601DateFormatter()
-
-    static func date(_ iso: String?) -> Date? {
-        guard let iso else { return nil }
-        return parser.date(from: iso) ?? plainParser.date(from: iso)
-    }
-
-    static func days(_ iso: String?) -> Double? {
-        date(iso).map { Date.now.timeIntervalSince($0) / 86_400 }
-    }
-
-    static func text(_ iso: String?) -> String {
-        guard let date = date(iso) else { return "date unknown" }
-        if Calendar.current.isDateInToday(date) { return "today" }
-        if Calendar.current.isDateInYesterday(date) { return "yesterday" }
-        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: date), to: Calendar.current.startOfDay(for: .now)).day ?? 0
-        return days < 7 ? "\(days) days ago" : date.formatted(.dateTime.month(.abbreviated).day())
-    }
-
-    static func isStale(_ iso: String?, source: String) -> Bool {
-        guard source != "flyer", let days = days(iso) else { return false }
-        return days > (source == "receipt" ? receiptStaleDays : shelfStaleDays)
-    }
 }
 
 /// Under a list item: the cheapest matching product at each store, cheapest store first (in green).
@@ -189,11 +150,6 @@ private struct StorePriceLine: View {
                 .fontWeight(best ? .semibold : .regular)
             Text(([match.priceText, match.sizeText, match.unitText, tag].compactMap { $0 }).joined(separator: " · "))
                 .lineLimit(1)
-            if match.isStale {
-                Text("· \(PriceAge.text(match.observedAt))")
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("Price from \(PriceAge.text(match.observedAt)), may be out of date")
-            }
             if match.note != nil {
                 Image(systemName: "info.circle")
                     .imageScale(.small)
@@ -307,12 +263,7 @@ private struct MatchRow: View {
             }
             Text(([match.sizeText, match.unitText, match.sourceText].compactMap { $0 }).joined(separator: " · "))
             .font(.caption)
-            .foregroundStyle(match.isStale ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            if match.isStale {
-                Label("May be out of date: no newer price since then", systemImage: "clock.badge.exclamationmark")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
+            .foregroundStyle(.secondary)
             if let note = match.note {
                 Label(note, systemImage: "info.circle")
                     .font(.caption)

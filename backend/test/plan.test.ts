@@ -39,7 +39,7 @@ o = optionFor(cand({ name: "Greek Yogurt", size_text: "32 oz", price: 3.79 }), {
 ok(o.cost === 3.79 && o.estimate, "needed in ml, sold by weight → one pack, estimate");
 
 // ---- Choosing stores
-const line = (key: string, cost: number): PlanLine => ({ key, name: key, product: key, size_text: null, source: "shelf", note: null, valid_to: null, unit_price: null, unit_basis: null, observed_at: "", cost, buy: "", estimate: false });
+const line = (key: string, cost: number): PlanLine => ({ key, name: key, product: key, size_text: null, source: "shelf", note: null, valid_to: null, unit_price: null, unit_basis: null, cost, buy: "", estimate: false });
 const best = new Map<string, Map<string, PlanLine>>([
   ["rice", new Map([["aldi", line("rice", 7.1)], ["jewel", line("rice", 9.0)]])],
   ["potato", new Map([["aldi", line("potato", 3.49)], ["jewel", line("potato", 2.47)]])],
@@ -114,7 +114,6 @@ const main = async () => {
   ok(r.body.total === 12.57 && r.body.missing.map((m: any) => m.key).join() === "toor dal", `total $12.57, toor dal missing (${r.body.total})`);
   ok(r.body.single_store?.store_id === "aldi" && r.body.single_store.missing === 2 && r.body.savings === null, "single-store comparison reported (not comparable: it misses more items)");
   ok(r.body.stores[0].store_id === "aldi", "store with the most items first");
-  ok(aldi.items.every((l: any) => l.observed_at === now), "each line says when its price was seen");
 
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);
