@@ -12,6 +12,7 @@ import { BlockedError, checkPage, politePause } from "./guard";
 import { existsSync, readFileSync } from "node:fs";
 import { BROWSER_OPTIONS, cookieFile, profileDir } from "./stores";
 import type { StoreResult } from "./types";
+import { forget, keep, leftovers } from "./unsent";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
@@ -31,6 +32,20 @@ const log = (msg: string) => console.log(`[${stamp()}] ${msg}`);
 
 async function main() {
   log(`Foooood collector starting${DRY_RUN ? " (dry run: nothing will be sent)" : ""}`);
+  let failedSends = 0;
+  // First send what earlier runs couldn't (before asking for jobs, so flyers in them count as already read).
+  if (!DRY_RUN) {
+    for (const { file, result } of leftovers(log)) {
+      try {
+        const sent = await postResults(result);
+        forget(file);
+        log(`sent earlier ${result.store_id} result: ${sent.status}, ${sent.accepted} accepted${sent.deals ? `, ${sent.deals} deal(s)` : ""}`);
+      } catch (e) {
+        failedSends++;
+        log(`earlier ${result.store_id} result still not sent (kept): ${(e as Error).message}`);
+      }
+    }
+  }
   const jobs = await getJobs();
   const stores = jobs.stores.filter((s) => !ONLY_STORE || s.id === ONLY_STORE);
   const terms = ONLY_TERM ? [ONLY_TERM.toLowerCase()] : jobs.terms;
@@ -77,7 +92,12 @@ async function main() {
         reread: REREAD,
       });
       const out = Array.isArray(got) ? { items: got } : got;
-      results.push({ run_id: jobs.run_id, store_id: store.id, status: "ok", items: out.items, deals: out.deals, flyers: out.flyers });
+      const partial = "error" in out ? out.error : undefined;
+      results.push({
+        run_id: jobs.run_id, store_id: store.id, status: partial ? "error" : "ok", error: partial ?? null,
+        items: out.items, deals: out.deals, flyers: out.flyers,
+      });
+      if (partial) log(`${store.name}: ERROR (kept what was collected): ${partial}`);
       const dealNote = out.flyers ? `, ${out.deals?.length ?? 0} deal(s) from ${out.flyers.length} new flyer image(s)` : "";
       log(`${store.name}: ${out.items.length} price(s)${dealNote} in ${Math.round((Date.now() - started) / 1000)} s`);
     } catch (e) {
@@ -110,12 +130,20 @@ async function main() {
       }
       continue;
     }
-    const sent = await postResults(result);
-    log(
-      `sent ${result.store_id}: ${sent.status}, ${sent.accepted} accepted${sent.deals ? `, ${sent.deals} deal(s)` : ""}` +
-        `${sent.rejected.length ? `, ${sent.rejected.length} rejected` : ""}`
-    );
+    const file = keep(result); // on disk first: if sending fails, the next run sends it again
+    try {
+      const sent = await postResults(result);
+      forget(file);
+      log(
+        `sent ${result.store_id}: ${sent.status}, ${sent.accepted} accepted${sent.deals ? `, ${sent.deals} deal(s)` : ""}` +
+          `${sent.rejected.length ? `, ${sent.rejected.length} rejected` : ""}`
+      );
+    } catch (e) {
+      failedSends++;
+      log(`couldn't send ${result.store_id} (kept, will retry next run): ${(e as Error).message}`);
+    }
   }
+  if (failedSends) throw new Error(`${failedSends} result(s) not sent; they're kept and will be sent on the next run`);
   log("done");
 }
 

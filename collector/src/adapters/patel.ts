@@ -133,6 +133,7 @@ export const patelAdapter: StoreAdapter = {
     const known = new Set(ctx.reread ? [] : ctx.store.known_flyers ?? []);
     const deals: DealItem[] = [];
     const flyers: FlyerInfo[] = [];
+    let priceFlyerSeen = false;
     for (const url of found.images) {
       if (known.has(url)) {
         ctx.log(`already read: ${shortName(url)}`);
@@ -143,11 +144,14 @@ export const patelAdapter: StoreAdapter = {
       const pieces: FlyerPiece[] = [];
       for (const data of slices) pieces.push(await ctx.readFlyer({ media_type: "image/jpeg", data }));
       const merged = mergePieces(url, found.region, pieces);
+      priceFlyerSeen ||= pieces.some((p) => p.is_price_flyer);
       const dates = merged.info.valid_to ? `, sale ${merged.info.valid_from ?? "?"} → ${merged.info.valid_to}` : "";
       ctx.log(`${shortName(url)}: ${slices.length} piece(s), ${merged.deals.length} deal(s)${dates}`);
       deals.push(...merged.deals);
       flyers.push(merged.info);
     }
-    return { items: [], deals, flyers };
+    // A sale flyer with no deals read means the reading broke (ads like the WhatsApp banner legitimately have none).
+    const error = priceFlyerSeen && deals.length === 0 ? "read the sale flyer but found no deals" : undefined;
+    return { items: [], deals, flyers, error };
   },
 };

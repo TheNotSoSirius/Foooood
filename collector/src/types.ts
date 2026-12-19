@@ -98,6 +98,8 @@ export interface AdapterOutput {
   items: ResultItem[];
   deals?: DealItem[];
   flyers?: FlyerInfo[];
+  /** Something went wrong but what was collected is still worth keeping: sent with status "error". */
+  error?: string;
 }
 
 export interface AdapterContext {

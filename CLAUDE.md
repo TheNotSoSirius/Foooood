@@ -357,6 +357,25 @@ Progress:
   * deals.note (migration 0008) holds conditions ("with Jewel-Osco for U", "when you buy 4", "limit 2").
   * FLYER_DAILY_CAP 100 (Jewel ~30 batches/week; a dry run reads again). match.ts now accepts plurals (onion→onions).
   * Expect ~296 tiles read of 381 priced (64 meat + ~21 non-food skipped in the 12/16 ad).
+- 2026-12-17 Jewel dry run OK (deals, multi-buys, for-U conditions right). Fixes: Claude's category 'other' (alcohol,
+  household, flowers, toys, pet) is dropped; wider NON_FOOD pre-filter. Claude's URL image fetching is limited to
+  100 images/min per org -> reads are sequential, >=7 s apart, wait 65 s + retry on 429.
+- 2026-12-17 WALMART: walmart.com shows "Robot or human" -> out. Flipp has a small Walmart "Flyer" (38 items, ~13
+  distinct grocery). Generic Flipp adapter: collector/src/adapters/flipp.ts (flippAdapter(id, merchant, adName));
+  jewel = /weekly ad/, walmart = /flyer|weekly ad/; store_ref overrides the Flipp merchant name. Items repeated on
+  several pages are read once (same name + price).
+  COSTCO on Flipp = Costco.com online deals ("Flyer", "CP Grocery": gift sets, trees, sofas), NOT warehouse prices ->
+  Costco stays receipts-only.
+- 2026-12-18 ALL current flyers per Flipp store (owner asked): Jewel has 8 (Weekly Ad, Organics Guide, Bake the Season
+  Bright, 5 Specialty Publications); each read once (known_flyers), one at a time. Daily cap hit mid-run -> keep what's
+  read, the rest waits for the next run (isDailyCap is NOT retried; Claude's per-minute 429 is). A flyer with 0 priced
+  items is recorded (skipped next time). Adapter can return {error} with partial data -> sent as status 'error'.
+  Backend 'no deals' error now only when the collector claimed deals (items>0) and none were valid; the collector
+  itself flags a weekly ad / Patel sale flyer that yields 0 deals.
+- 2026-12-18 Jewel's 8 flyers gave >300 deals -> results rejected ("too many deals (max 300)") and the run's reads
+  were lost. MAX_DEALS now 3000 (ingest already writes 100 statements per batch). Collector keeps every result in
+  ~/Library/Application Support/Foooood/unsent/ before sending; a failed send stays there and is sent FIRST on the
+  next run (before jobs, so its flyers count as read); dropped after 7 days (src/unsent.ts).
 Note: Claude's workspace can't run Playwright from the owner's home connection; build/test live runs in
 Claude Code on the Mac.
 
@@ -377,6 +396,22 @@ Phase 3 sketch: shopping list (typed, or "add ingredients" from a recipe) → ma
 (Kroger API live; others from the collector or receipts) → cheapest plan with an "extra stop only if it saves
 > $X" threshold → list grouped by store (with aisles where known). Receipt scanning (photo → Claude) fills
 stores the collector can't reach. Instacart Partner API optional.
+
+Phase 3 PLAN (approved 2026-12-18):
+- S0 merge P2/P3 store work to main.
+- S1 shopping list (app): typed items + "Add ingredients" from a recipe; merge duplicates (sum when units match);
+  "Have it" skips pantry items; synced to backend; list items auto-join the watch list.
+- S2 matching (backend): candidates per store (Aldi products, flyer deals, receipt prices, Kroger API); Claude (text)
+  judges ambiguous matches ("potato" = russet, not chips) using produce/grocery category; matches cached; user can
+  reject a match ("not this") and it's remembered.
+- S3 receipts: photo/PDF/screenshot (incl. Jewel for U digital receipts) -> Claude vision -> store, date, items,
+  prices -> price_observations source=receipt (real shelf prices). Costco's only source; Jewel/Walmart regular prices.
+- S4 plan: cheapest by what you'd actually pay (whole packs), deal conditions flagged, add a store only if it saves
+  > threshold (all store combos brute-forced); grouped by store with totals, savings, "no price found".
+- S5 freshness labels (source + age; receipts > ~60 days flagged). S6 acceptance: a real week of 3 recipes.
+Owner answers 2026-12-18: ADD MARIANO'S via the Kroger Public API (official; owner registers an app at
+developer.kroger.com; client id/secret as Worker secrets). Extra-stop threshold: unknown -> default $5, adjustable
+in the app. Owner HAS a Jewel-Osco for U account (card-only deal prices count). Owner IS a Costco member.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
