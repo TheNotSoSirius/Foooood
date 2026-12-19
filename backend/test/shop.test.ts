@@ -2,7 +2,7 @@
 import Database from "better-sqlite3";
 import { readFileSync } from "node:fs";
 import worker from "../src/index";
-import { candKey, cleanKey } from "../src/shop";
+import { candKey, cleanKey, focusOf } from "../src/shop";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 let failures = 0;
@@ -12,6 +12,9 @@ const ok = (cond: unknown, msg: string) => {
 };
 
 ok(cleanKey(" Green  Chili ") === "green chili" && cleanKey("x".repeat(41)) === null && cleanKey("<b>") === null, "item keys cleaned");
+ok(focusOf("cucumber", "Fuyu Persimmons ea., Seedless Cucumbers ea., Zucchini Squash or Eggplant lb., Andy Boy Rapini bunch") === "Seedless Cucumbers", "multi-product deal → the part that is the item");
+ok(focusOf("eggplant", "Fuyu Persimmons ea., Seedless Cucumbers ea., Zucchini Squash or Eggplant lb.") === "Eggplant", "last 'or' part, unit word dropped");
+ok(focusOf("cucumber", "English Cucumbers") === null && focusOf("kiwi", "Hass Avocados, Lemons or Cucumbers") === null, "single product or no part → null");
 ok(candKey("aldi", "Russet Potatoes, 5 lb!", "5 lb") === "aldi|russet potatoes 5 lb|5 lb", "candidate key");
 
 const raw = new Database(":memory:");

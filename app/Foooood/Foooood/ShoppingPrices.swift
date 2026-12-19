@@ -47,6 +47,8 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
     let note: String?
     let validTo: String?
     let observedAt: String
+    /// For a deal covering several products, the one that is the item ("Seedless Cucumbers").
+    let focus: String?
 
     var id: String { candKey }
 
@@ -245,12 +247,19 @@ private struct MatchRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(match.name)
+                Text(match.focus ?? match.name)
                     .lineLimit(3)
                 Spacer(minLength: 8)
                 Text(match.priceText)
                     .font(.body.monospacedDigit())
                     .fontWeight(.semibold)
+            }
+            if match.focus != nil {
+                // The ad tile covers several products at this price.
+                Text("Same deal: \(match.name)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
             Text(([match.sizeText, match.unitText, match.sourceText].compactMap { $0 }).joined(separator: " · "))
             .font(.caption)

@@ -38,6 +38,8 @@ export interface Candidate {
   note: string | null; // deals: "with Jewel-Osco for U"
   valid_to: string | null;
   observed_at: string;
+  /** For a deal covering several products, the one that is the item ("Seedless Cucumbers"); else null. */
+  focus?: string | null;
 }
 
 export interface ItemMatches {
@@ -206,8 +208,9 @@ export async function matchItems(
   const cost = (c: Candidate) => c.unit_price ?? c.price / Math.max(c.quantity, 1);
   const items = keys.map((key) => {
     const cands = byItem.get(key) ?? [];
-    const matches = cands.filter((c) => verdicts.get(`${key}\n${c.cand_key}`) === "yes").sort((a, b) => cost(a) - cost(b));
-    const maybe = cands.filter((c) => !verdicts.has(`${key}\n${c.cand_key}`));
+    const withFocus = (c: Candidate) => ({ ...c, focus: focusOf(key, c.name) });
+    const matches = cands.filter((c) => verdicts.get(`${key}\n${c.cand_key}`) === "yes").sort((a, b) => cost(a) - cost(b)).map(withFocus);
+    const maybe = cands.filter((c) => !verdicts.has(`${key}\n${c.cand_key}`)).map(withFocus);
     return { key, matches, maybe };
   });
   return { items, judged, capped };
@@ -236,6 +239,17 @@ async function addWatchTerms(db: D1Database, keys: string[]) {
   if (room <= 0) return;
   const stmts = keys.slice(0, room).map((k) => db.prepare("INSERT OR IGNORE INTO watch_terms (term) VALUES (?1)").bind(k));
   for (const part of chunk(stmts, 100)) await db.batch(part);
+}
+
+/** "Fuyu Persimmons ea., Seedless Cucumbers ea., Zucchini or Eggplant lb." + "cucumber" → "Seedless Cucumbers". */
+export function focusOf(key: string, name: string): string | null {
+  const parts = name
+    .replace(/\s*\([^)]*\)\s*$/, "") // "(variants)" added for flyer variants
+    .split(/\s*,\s*|\s+or\s+|\s*;\s*/i)
+    .map((p) => p.replace(/\s+(ea|each|lb|lbs|bunch|bulb|bag)\.?$/i, "").trim())
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+  return parts.find((p) => matchesQuery(key, p)) ?? null;
 }
 
 const chunk = <T>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
