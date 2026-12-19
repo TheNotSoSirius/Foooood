@@ -7,10 +7,25 @@
 
 import SwiftUI
 import SwiftData
+import UserNotifications
+
+/// Shows Foooood's own notifications (cook timers, use-by reminders) even while the app is open.
+final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationPresenter()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
+    }
+}
 
 @main
 struct FooooodApp: App {
     @State private var prefs = PreferencesStore()
+
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+    }
 
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([KeptRecipe.self, ShoppingItem.self, InventoryItem.self])

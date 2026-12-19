@@ -20,6 +20,11 @@ struct RecipeView: View {
     @State private var justCooked = false
     @State private var showingAddToList = false
     @State private var addedToList: Int?
+    @State private var showingCookMode = false
+    /// Servings chosen with the scaler (nil = as written).
+    @State private var servings: Int?
+    @State private var dishTint: DishTint.HSB?
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
     @Environment(\.modelContext) private var context
 
@@ -69,7 +74,17 @@ struct RecipeView: View {
                 }
             }
         }
-        .themedList()
+        .scrollContentBackground(.hidden)
+        .background {
+            ZStack(alignment: .top) {
+                Theme.page
+                LinearGradient(colors: [tint.opacity(colorScheme == .dark ? 0.28 : 0.2), .clear],
+                               startPoint: .top, endPoint: .center)
+            }
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.6), value: dishTint)
+        }
+        .tint(tint)
         .safeAreaInset(edge: .bottom) { bottomBar }
         .navigationTitle(video.displayTitle)
         #if os(iOS)
@@ -94,11 +109,18 @@ struct RecipeView: View {
         }
         .sheet(isPresented: $showingAddToList) {
             if let recipe = video.recipe {
-                AddToListSheet(recipeTitle: recipe.title, ingredients: recipe.ingredients) { count in
+                AddToListSheet(recipeTitle: recipe.title, ingredients: scaledIngredients(recipe)) { count in
                     addedToList = count
                 }
             }
         }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showingCookMode) { cookMode }
+        #else
+        .sheet(isPresented: $showingCookMode) { cookMode.frame(minWidth: 560, minHeight: 640) }
+        #endif
+        .sensoryFeedback(.selection, trigger: checkedIngredients)
+        .task(id: video.thumbnailUrl) { dishTint = await DishTint.tint(for: video.thumbnailUrl) }
         .task {
             kept = context.kept(video.id)
             if video.recipe == nil || refreshIfStale { await loadRecipe() }
@@ -148,12 +170,22 @@ struct RecipeView: View {
             .disabled(video.recipe?.ingredients.isEmpty ?? true)
             .sensoryFeedback(.success, trigger: addedToList) { _, new in new != nil }
 
-            Button(action: markCooked) {
-                Label("I Cooked This", systemImage: "frying.pan")
-                    .frame(maxWidth: .infinity)
+            if canCook {
+                Button {
+                    showingCookMode = true
+                } label: {
+                    Label("Start Cooking", systemImage: "flame")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button(action: markCooked) {
+                    Label("I Cooked This", systemImage: "frying.pan")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .sensoryFeedback(.success, trigger: justCooked)
             }
-            .buttonStyle(.borderedProminent)
-            .sensoryFeedback(.success, trigger: justCooked)
         }
         .controlSize(.large)
         .buttonBorderShape(.capsule)
@@ -161,6 +193,33 @@ struct RecipeView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+    }
+
+    // MARK: Color, servings, cook mode
+
+    /// The dish photo's color, or saffron until it's worked out.
+    private var tint: Color {
+        dishTint.map { DishTint.color($0, dark: colorScheme == .dark) } ?? Theme.saffron
+    }
+
+    private var canCook: Bool { !(video.recipe?.steps.isEmpty ?? true) }
+
+    private func factor(_ recipe: Recipe) -> Double {
+        guard let base = recipe.servings, base > 0, let servings else { return 1 }
+        return Double(servings) / Double(base)
+    }
+
+    private func scaledIngredients(_ recipe: Recipe) -> [Recipe.Ingredient] {
+        let f = factor(recipe)
+        return recipe.ingredients.map { $0.scaled(by: f) }
+    }
+
+    @ViewBuilder
+    private var cookMode: some View {
+        if let recipe = video.recipe {
+            CookModeView(title: video.displayTitle, ingredients: scaledIngredients(recipe), steps: recipe.steps,
+                         tint: tint, onCooked: markCooked)
+        }
     }
 
     // MARK: Sections
@@ -194,7 +253,7 @@ struct RecipeView: View {
                 Text(([video.channel.title, video.recipe?.region].compactMap { $0 }).joined(separator: " · ").uppercased())
                     .font(.caption.weight(.semibold))
                     .tracking(1.2)
-                    .foregroundStyle(Theme.saffron)
+                    .foregroundStyle(tint)
                 Text(video.displayTitle)
                     .dishTitle(.largeTitle)
                 if let summary = video.recipe?.summary {
@@ -214,7 +273,7 @@ struct RecipeView: View {
     private func factsRow(_ recipe: Recipe) -> some View {
         let facts: [(String, String)] = [
             recipe.totalMinutes.map { ("Time", "\($0) min") },
-            recipe.servings.map { ("Serves", "\($0)") },
+            recipe.servings.map { ("Serves", "\(servings ?? $0)") },
             ("Diet", recipe.diet == "egg" ? "Egg" : "Veg"),
         ].compactMap { $0 }
         return HStack(alignment: .top, spacing: 0) {
@@ -225,8 +284,17 @@ struct RecipeView: View {
                         .font(.caption2.weight(.semibold))
                         .tracking(1)
                         .foregroundStyle(.secondary)
-                    Text(fact.1)
-                        .font(.system(.title3, design: .serif).weight(.bold))
+                    HStack(spacing: 6) {
+                        if fact.0 == "Serves", let base = recipe.servings {
+                            servingsButton("Fewer servings", "minus.circle.fill", base: base, step: -1)
+                        }
+                        Text(fact.1)
+                            .font(.system(.title3, design: .serif).weight(.bold))
+                            .contentTransition(.numericText())
+                        if fact.0 == "Serves", let base = recipe.servings {
+                            servingsButton("More servings", "plus.circle.fill", base: base, step: 1)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -237,9 +305,22 @@ struct RecipeView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func servingsButton(_ label: String, _ symbol: String, base: Int, step: Int) -> some View {
+        let value = (servings ?? base) + step
+        return Button(label, systemImage: symbol) {
+            withAnimation(.snappy) { servings = value == base ? nil : value }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .font(.title3)
+        .foregroundStyle(tint)
+        .disabled(value < 1 || value > 24)
+        .sensoryFeedback(.selection, trigger: servings)
+    }
+
     private func ingredientsSection(_ recipe: Recipe) -> some View {
         Section {
-            ForEach(Array(recipe.ingredients.enumerated()), id: \.offset) { index, ingredient in
+            ForEach(Array(scaledIngredients(recipe).enumerated()), id: \.offset) { index, ingredient in
                 let checked = checkedIngredients.contains(index)
                 Button {
                     if checked { checkedIngredients.remove(index) } else { checkedIngredients.insert(index) }
@@ -276,8 +357,11 @@ struct RecipeView: View {
                     .foregroundStyle(checkedIngredients.count == recipe.ingredients.count ? Theme.herb : .secondary)
             }
             .textCase(nil)
+            .sensoryFeedback(.success, trigger: checkedIngredients.count == recipe.ingredients.count) { _, new in new }
         } footer: {
-            if let added = addedToList {
+            if factor(recipe) != 1, let base = recipe.servings {
+                Text("Amounts changed from \(base) to \(servings ?? base) servings, and Add to List uses them too.")
+            } else if let added = addedToList {
                 Text("Added \(added) \(added == 1 ? "item" : "items") to your shopping list.")
             } else {
                 Text("Tap an ingredient to tick it off while you cook.")
@@ -291,7 +375,7 @@ struct RecipeView: View {
                 HStack(alignment: .top, spacing: 12) {
                     Text("\(index + 1)")
                         .font(.system(.title, design: .serif).weight(.bold).monospacedDigit())
-                        .foregroundStyle(Theme.saffron)
+                        .foregroundStyle(tint)
                         .frame(minWidth: 30, alignment: .leading)
                     Text(step)
                         .padding(.top, 6)
@@ -299,6 +383,11 @@ struct RecipeView: View {
                 .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
             }
+            // Cooked without cook mode? Mark it here (cook mode asks on its last page).
+            Button(action: markCooked) {
+                Label("I Cooked This", systemImage: "frying.pan")
+            }
+            .sensoryFeedback(.success, trigger: justCooked)
         } header: {
             Text("Method")
                 .dishTitle(.title3)

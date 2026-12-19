@@ -502,6 +502,13 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
 Round 1 – Cooking (app only): Cook mode (full-screen steps, screen awake, swipe; tap "8 min" in a step -> timer with
   a local notification when done), serving scaler (amounts on screen + Add to List), haptics/sounds on tick,
   "new tonight" shimmer, recipe tint from the dish photo (average color of the thumbnail, contrast-checked).
+  BUILT 2026-12-19 (Round 1): CookModeView (gather page, one page per step, paging ScrollView, Back/Next footer,
+  idle timer off, done page marks cooked), CookTimers + StepTimes (regex finds "8 minutes"/"2-3 mins" -> timer
+  button; local notification "cook-timer-<uuid>"), NotificationPresenter (banners while the app is open),
+  Scaling.swift (Ingredient.scaled, QuantityText fractions; −/+ on SERVES, Add to List uses scaled amounts),
+  DishTint (weighted average color of the thumbnail -> recipe tint + top wash), Shine modifier on a new Top 3
+  ("NEW TONIGHT", @AppStorage lastSeenTop3), haptics on ticks / pages / timers. Recipe bottom bar = Add to List +
+  Start Cooking (I Cooked This moved to the end of Method, or the cook mode done page).
 Round 2 – Kitchen smarts: At Home amounts ("used half"), waste tracker (Used / Tossed log -> monthly line), shop by
   aisle (backend shelf-life call also returns a store section; list groups by it in a "Shopping now" mode),
   "cook from what's at home" (have N of M on Tonight cards + filter), "use it up" (Tonight boosts dishes using

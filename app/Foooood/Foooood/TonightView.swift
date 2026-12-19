@@ -181,6 +181,11 @@ struct TonightView: View {
 struct PickCarousel: View {
     let picks: [FeedVideo]
     @State private var current: String?
+    /// The Top 3 last time Tonight was opened; a different Top 3 gets a shine on its first card.
+    @AppStorage("lastSeenTop3") private var lastSeenTop3 = ""
+    @State private var isNew = false
+
+    private var top3Signature: String { picks.filter { $0.pickGroup != "favorite" }.map(\.id).joined(separator: ",") }
 
     private var index: Int { picks.firstIndex { $0.id == current } ?? 0 }
     private var inTop3: Bool { picks.indices.contains(index) ? picks[index].pickGroup != "favorite" : true }
@@ -191,7 +196,8 @@ struct PickCarousel: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()).uppercased())
                 Spacer()
-                Text("DINNER EDITION")
+                Text(isNew ? "NEW TONIGHT" : "DINNER EDITION")
+                    .foregroundStyle(isNew ? Theme.saffron : .secondary)
             }
             .font(.caption.weight(.semibold))
             .tracking(1.4)
@@ -219,6 +225,7 @@ struct PickCarousel: View {
                     ForEach(picks) { video in
                         NavigationLink(value: video) {
                             PickCard(video: video)
+                                .shine(isNew && video.id == picks.first?.id)
                         }
                         .buttonStyle(.plain)
                         .favoriteChannelActions(for: video)
@@ -232,6 +239,12 @@ struct PickCarousel: View {
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
             .contentMargins(.horizontal, 16, for: .scrollContent)
+            .onAppear {
+                guard !top3Signature.isEmpty, top3Signature != lastSeenTop3 else { return }
+                isNew = !lastSeenTop3.isEmpty // not on the very first launch
+                lastSeenTop3 = top3Signature
+            }
+            .sensoryFeedback(.success, trigger: isNew) { _, new in new }
 
             // Page dots: the Top 3 in saffron, the extra favorites in gold.
             HStack(spacing: 6) {
