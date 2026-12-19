@@ -545,8 +545,8 @@ Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Acti
   Illustrated empty states (original drawings, cairo script like the icon), Mac 3-column layout + shortcuts.
 
   BUILT 2026-12-19 (Round 4, app side): [Illustrated empty states were built, then REVERTED: owner found them ugly;
-  keep the system ContentUnavailableView.] AdaptiveNavigation (Mac: NavigationSplitView list | recipe
-  for Tonight and Recipes). AppRouter (@Observable, in the environment): tab, ⌘N add item, Go menu ⌘1/⌘2/⇧⌘2/⌘3/⌘F,
+  keep the system ContentUnavailableView.] AdaptiveNavigation (Mac split view REVERTED 2026-12-19: tapping a recipe did
+  nothing; now a plain NavigationStack everywhere). AppRouter (@Observable, in the environment): tab, ⌘N add item, Go menu ⌘1/⌘2/⇧⌘2/⌘3/⌘F,
   onOpenURL foooood://tonight|kitchen|home|recipes. WidgetBridge: App Group group.com.smitthakkar.foooood (Tonight
   #1 JSON + tonight.jpg, soon items) + CookActivity (Live Activity per cook timer, CookTimerAttributes). Info.plist:
   NSSupportsLiveActivities, URL scheme foooood. Widget extension code waits in app/widgets-src/ until the owner adds

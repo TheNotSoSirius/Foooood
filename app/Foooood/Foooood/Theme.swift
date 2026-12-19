@@ -109,24 +109,14 @@ struct AddField: View {
     }
 }
 
-/// On the Mac, a list on the left and the recipe on the right (with the app's sidebar, three columns).
-/// Elsewhere, a regular navigation stack.
+/// The navigation for Tonight and Recipes: a regular stack on every device. (A Mac list | recipe split view was
+/// tried on 2026-12-19 and reverted: tapping a recipe in the list didn't open it.)
 struct AdaptiveNavigation<Content: View>: View {
     var placeholder = "Pick a Dish"
     @ViewBuilder var content: Content
 
     var body: some View {
-        #if os(macOS)
-        NavigationSplitView {
-            content
-                .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
-        } detail: {
-            ContentUnavailableView(placeholder, systemImage: "fork.knife", description: Text("Choose one on the left and its recipe opens here."))
-                .background(Theme.page)
-        }
-        #else
         NavigationStack { content }
-        #endif
     }
 }
 
