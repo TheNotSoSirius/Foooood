@@ -143,9 +143,10 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
   rejected.push(...flyerPart.rejected);
 
   // Store health: "ok" also needs at least one price, otherwise a silently broken adapter looks healthy.
-  // For flyer stores: flyers were read but not one deal came out of them.
+  // For flyer stores: the collector says it read deals, but none of them were valid here. (A flyer with 0 items,
+  // like an ad or a liquor catalog, is fine; the collector reports a sale flyer with no deals as an error itself.)
   const noPrices = rawItems.length > 0 && accepted === 0;
-  const noDeals = rawFlyers.length > 0 && flyerPart.accepted === 0;
+  const noDeals = rawFlyers.some((f) => Number(f?.items) > 0) && flyerPart.accepted === 0;
   const status = body.status === "ok" && (noPrices || noDeals) ? "error" : body.status;
   const error =
     status === "ok"

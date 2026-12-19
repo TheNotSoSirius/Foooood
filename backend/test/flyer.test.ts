@@ -136,9 +136,15 @@ const main = async () => {
   await call("POST", "/admin/collect/results", { run_id: "run-2", store_id: "patel", status: "ok", flyers: [{ url: FLYER, items: 1 }], deals: [deal({ name: "Cilantro", price: 1, quantity: 3, per: "bunch" })] });
   ok((raw.prepare("SELECT COUNT(*) n FROM deals WHERE name = 'Cilantro'").get() as any).n === 1, "same deal from the same flyer isn't duplicated");
 
-  // Flyers read but nothing came out → error (a broken reader shouldn't look healthy).
-  r = await call("POST", "/admin/collect/results", { store_id: "patel", status: "ok", flyers: [{ url: "https://cdn.example/new.avif", items: 0 }], deals: [] });
-  ok(r.body.status === "error" && /no deals/.test(raw.prepare("SELECT last_error e FROM stores WHERE id='patel'").get().e), "flyers with zero deals → error");
+  // The collector read deals but none were valid here → error (a broken pipeline shouldn't look healthy).
+  r = await call("POST", "/admin/collect/results", { store_id: "patel", status: "ok", flyers: [{ url: "https://cdn.example/new.avif", items: 3 }], deals: [{ name: "", price: 0 }] });
+  ok(r.body.status === "error" && /no deals/.test(raw.prepare("SELECT last_error e FROM stores WHERE id='patel'").get().e), "deals claimed but none valid → error");
+  // A flyer with nothing for us (an ad, a liquor catalog) is fine.
+  r = await call("POST", "/admin/collect/results", { store_id: "patel", status: "ok", flyers: [{ url: "https://cdn.example/ad2.avif", items: 0 }], deals: [] });
+  ok(r.body.status === "ok", "flyer with 0 items → ok (recorded so it's skipped next time)");
+  // The collector can keep partial results and still report a problem.
+  r = await call("POST", "/admin/collect/results", { store_id: "patel", status: "error", error: "Specialty Publication: Flipp answered 500", flyers: [], deals: [] });
+  ok(r.body.status === "error" && /Flipp answered 500/.test(raw.prepare("SELECT last_error e FROM stores WHERE id='patel'").get().e), "partial run's error kept");
   // Nothing new to read (all flyers known) → ok.
   r = await call("POST", "/admin/collect/results", { store_id: "patel", status: "ok", flyers: [], deals: [] });
   ok(r.body.status === "ok", "no new flyers this run → still ok");

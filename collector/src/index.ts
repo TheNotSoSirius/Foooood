@@ -77,7 +77,12 @@ async function main() {
         reread: REREAD,
       });
       const out = Array.isArray(got) ? { items: got } : got;
-      results.push({ run_id: jobs.run_id, store_id: store.id, status: "ok", items: out.items, deals: out.deals, flyers: out.flyers });
+      const partial = "error" in out ? out.error : undefined;
+      results.push({
+        run_id: jobs.run_id, store_id: store.id, status: partial ? "error" : "ok", error: partial ?? null,
+        items: out.items, deals: out.deals, flyers: out.flyers,
+      });
+      if (partial) log(`${store.name}: ERROR (kept what was collected): ${partial}`);
       const dealNote = out.flyers ? `, ${out.deals?.length ?? 0} deal(s) from ${out.flyers.length} new flyer image(s)` : "";
       log(`${store.name}: ${out.items.length} price(s)${dealNote} in ${Math.round((Date.now() - started) / 1000)} s`);
     } catch (e) {

@@ -2,7 +2,7 @@
 // Inline samples always run; Flipp responses saved by `npm run capture -- jewel` (collector/fixtures/jewel/, git-ignored)
 // are checked when present.
 import { existsSync, readFileSync } from "node:fs";
-import { chunks, isRateLimit, readPaced, flippAdsPage, flippData, flippItems, pickWeeklyAd, tilesFrom, toDeals } from "../src/adapters/flipp";
+import { chunks, isDailyCap, isRateLimit, readPaced, flippAdsPage, flippData, flippItems, pickAds, pickWeeklyAd, tilesFrom, toDeals } from "../src/adapters/flipp";
 
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -25,6 +25,8 @@ const data = {
 ok(pickWeeklyAd(data, "Jewel-Osco", "2026-12-17")?.id === 3, "current weekly ad picked (not specialty, old, other store, or preview)");
 ok(pickWeeklyAd(data, "jewel osco", "2026-12-24")?.id === 5, "overlap → the newest running ad; merchant match ignores punctuation/case");
 ok(pickWeeklyAd(data, "Jewel-Osco", "2027-02-01") === null && pickWeeklyAd({}, "Jewel-Osco", "2026-12-17") === null, "nothing running → null");
+ok(JSON.stringify(pickAds(data, "Jewel-Osco", "2026-12-17").map((f) => f.id)) === "[3,1]", "all current Jewel flyers: weekly ad + specialty (not old, preview or other store)");
+ok(isDailyCap(new Error('POST /admin/collect/flyer/tiles → 429: {"message":"daily flyer-reading cap (FLYER_DAILY_CAP) reached"}')) && !isDailyCap(new Error("Claude 429: rate limit")) && !isRateLimit(new Error('429: {"message":"daily flyer-reading cap (FLYER_DAILY_CAP) reached"}')), "daily cap told apart from Claude's per-minute limit (no waiting on the daily cap)");
 ok(flippAdsPage("60188") === "https://flipp.com/en-us/weekly_ads?postal_code=60188" && flippData("60188").endsWith("postal_code=60188") && flippItems(8268479).includes("/flyers/8268479/flyer_items"), "Flipp URLs");
 
 const items = [
@@ -67,6 +69,8 @@ const itemsFile = new URL("../fixtures/jewel/003-api.json", import.meta.url).pat
 if (existsSync(dataFile) && existsSync(itemsFile)) {
   const real = pickWeeklyAd(JSON.parse(readFileSync(dataFile, "utf8")).body, "Jewel-Osco", "2026-12-17");
   ok(real?.id === 8268479 && real.name === "Weekly Ad", `fixture: Jewel weekly ad ${real?.id}`);
+  const allJewel = pickAds(JSON.parse(readFileSync(dataFile, "utf8")).body, "Jewel-Osco", "2026-12-17");
+  ok(allJewel.length === 8, `fixture: all ${allJewel.length} current Jewel flyers (weekly ad, organics guide, specialty…)`);
   const t = tilesFrom(JSON.parse(readFileSync(itemsFile, "utf8")).body);
   ok(t.length > 300 && t.every((x) => x.image_url.startsWith("https://f.wishabi.net/")), `fixture: ${t.length} priced tiles`);
 } else {
