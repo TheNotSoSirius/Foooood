@@ -71,8 +71,13 @@ struct SearchView: View {
                             .favoriteChannelActions(for: video)
                         }
                     } header: {
-                        Label(section.title, systemImage: section.symbol)
-                            .foregroundStyle(section.symbol == "crown.fill" ? Theme.saffron : section.symbol == "star.fill" ? Theme.gold : .secondary)
+                        Label {
+                            Text(section.title).dishTitle(.title3).foregroundStyle(.primary)
+                        } icon: {
+                            Image(systemName: section.symbol)
+                                .foregroundStyle(section.symbol == "crown.fill" ? Theme.saffron : section.symbol == "star.fill" ? Theme.gold : .secondary)
+                        }
+                        .textCase(nil)
                     } footer: {
                         if section.title == sections.last?.title, let warnings = response.warnings, !warnings.isEmpty {
                             Text(warnings.joined(separator: " "))

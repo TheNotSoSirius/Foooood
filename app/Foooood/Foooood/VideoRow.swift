@@ -29,7 +29,7 @@ struct VideoRow: View {
     }
 
     private var thumbnail: some View {
-        ThumbnailView(url: video.thumbnailUrl, cornerRadius: 8)
+        ThumbnailView(url: video.thumbnailUrl, cornerRadius: 12)
             .frame(width: typeSize.isAccessibilitySize ? nil : thumbWidth)
             .frame(maxWidth: typeSize.isAccessibilitySize ? 480 : nil, alignment: .leading)
             .overlay(alignment: .bottomTrailing) {
@@ -49,7 +49,7 @@ struct VideoRow: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(video.displayTitle)
-                .font(.subheadline.weight(.semibold))
+                .dishTitle(.headline)
                 .foregroundStyle(.primary)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                 .multilineTextAlignment(.leading)

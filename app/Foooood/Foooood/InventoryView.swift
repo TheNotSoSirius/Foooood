@@ -25,15 +25,12 @@ struct InventoryView: View {
     var body: some View {
         NavigationStack {
             List {
+                Masthead(leading: "The pantry",
+                         trailing: soon.isEmpty ? "\(items.count) at home" : "\(items.count) at home · \(soon.count) use soon")
+                    .mastheadRow()
+
                 Section {
-                    TextField("Add something you bought today", text: $newItem)
-                        .focused($addFieldFocused)
-                        .submitLabel(.done)
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .onSubmit(addTyped)
+                    AddField(prompt: "Add something you bought today", text: $newItem, focus: $addFieldFocused, onSubmit: addTyped)
                 } footer: {
                     if remindersDenied {
                         Text("Reminders are off. Turn on notifications for Foooood in Settings to get them.")
@@ -46,13 +43,14 @@ struct InventoryView: View {
                     Section {
                         ForEach(soon) { row($0) }
                     } header: {
-                        Label("Use soon (\(soon.count))", systemImage: "clock.badge.exclamationmark")
-                            .foregroundStyle(Theme.chili)
+                        SectionHeading(title: "Use Soon", count: soon.count, color: Theme.chili)
                     }
                 }
                 if !later.isEmpty {
-                    Section("Later (\(later.count))") {
+                    Section {
                         ForEach(later) { row($0) }
+                    } header: {
+                        SectionHeading(title: "Later", count: later.count, color: Theme.herb)
                     }
                 }
             }
@@ -89,14 +87,15 @@ struct InventoryView: View {
                 HStack(alignment: .firstTextBaseline) {
                     FoodIconView(name: item.name)
                     Text(item.name.capitalized(with: .current))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)
                     Text(leftText(item))
                         .font(.caption.weight(.bold).monospacedDigit())
                         .foregroundStyle(item.daysLeft <= 2 ? .white : color(item))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(item.daysLeft <= 2 ? AnyShapeStyle(color(item)) : AnyShapeStyle(.clear), in: .capsule)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(item.daysLeft <= 2 ? AnyShapeStyle(color(item)) : AnyShapeStyle(color(item).opacity(0.14)), in: .capsule)
                 }
                 Text(detailText(item))
                     .font(.caption)

@@ -115,15 +115,14 @@ struct TonightView: View {
                     Section {
                         rows(favoriteVideos)
                     } header: {
-                        Label("Favorites", systemImage: "star.fill")
-                            .foregroundStyle(Theme.gold)
+                        SectionHeading(title: "From Your Favorites")
                     }
                 }
                 if !otherVideos.isEmpty {
                     Section {
                         rows(otherVideos)
                     } header: {
-                        Text(favoriteVideos.isEmpty && picks.isEmpty ? "Your Channels" : "More From Your Channels")
+                        SectionHeading(title: favoriteVideos.isEmpty && picks.isEmpty ? "Your Channels" : "More From Your Channels")
                     } footer: {
                         Text(footerText)
                     }

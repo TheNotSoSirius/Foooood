@@ -31,6 +31,84 @@ extension View {
     }
 }
 
+/// Menu-style masthead: small caps on the left and right over a hairline ("FRIDAY, DEC 18 · DINNER EDITION").
+struct Masthead: View {
+    let leading: String
+    var trailing: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(leading.uppercased())
+            Spacer(minLength: 8)
+            if let trailing { Text(trailing.uppercased()) }
+        }
+        .font(.caption.weight(.semibold))
+        .tracking(1.4)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) { Rectangle().fill(.primary.opacity(0.8)).frame(height: 1) }
+    }
+}
+
+extension View {
+    /// The masthead as the first row of a List: no row background, page margins.
+    func mastheadRow() -> some View {
+        listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 0, trailing: 20))
+            .listRowSeparator(.hidden)
+    }
+}
+
+/// A List section header in the menu style: serif title, with an optional count in the accent color.
+struct SectionHeading: View {
+    let title: String
+    var count: Int?
+    var color: Color = Theme.saffron
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .dishTitle(.title3)
+                .foregroundStyle(.primary)
+            if let count {
+                Text("\(count)")
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(color)
+            }
+        }
+        .textCase(nil)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The "add an item" field with a saffron plus.
+struct AddField: View {
+    let prompt: String
+    @Binding var text: String
+    var focus: FocusState<Bool>.Binding
+    let onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "plus.circle.fill")
+                .font(.title3)
+                .foregroundStyle(Theme.saffron)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .focused(focus)
+                .submitLabel(.done)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+                .onSubmit(onSubmit)
+        }
+    }
+}
+
 /// A small pill: "45 min", "Punjabi", "Serves 4".
 struct Chip: View {
     let text: String

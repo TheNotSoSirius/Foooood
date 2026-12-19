@@ -61,15 +61,18 @@ struct SavedView: View {
             }
         } else {
             List {
+                Masthead(leading: list == .saved ? "Your recipe box" : "Cooking history",
+                         trailing: "\(items.count) \(items.count == 1 ? "recipe" : "recipes")")
+                    .mastheadRow()
                 ForEach(items) { item in
                     if let video = item.video {
                         NavigationLink(value: KeptLink(video: video, stale: item.needsRefresh)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 VideoRow(video: video)
                                 if list == .cooked, let last = item.lastCooked {
-                                    Text(cookedLine(item, last: last))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    Label(cookedLine(item, last: last), systemImage: "frying.pan")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Theme.herb)
                                 }
                             }
                         }

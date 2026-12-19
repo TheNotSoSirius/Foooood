@@ -30,15 +30,24 @@ struct ShoppingListView: View {
     var body: some View {
         NavigationStack {
             List {
+                Masthead(leading: Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
+                         trailing: inCart.isEmpty ? "\(toBuy.count) to buy" : "\(toBuy.count) to buy · \(inCart.count) in cart")
+                    .mastheadRow()
+
                 Section {
-                    TextField("Add an item", text: $newItem)
-                        .focused($addFieldFocused)
-                        .submitLabel(.done)
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .onSubmit(addTyped)
+                    AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused, onSubmit: addTyped)
+                    if !toBuy.isEmpty {
+                        Button { showPlan = true } label: {
+                            Label("Where to Buy", systemImage: "map")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
+                        .fontWeight(.semibold)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
+                    }
                 } footer: {
                     if items.isEmpty {
                         Text("Or open a recipe and tap Add to List.")
@@ -58,7 +67,7 @@ struct ShoppingListView: View {
                                 .swipeActions(edge: .trailing) { deleteButton(item) }
                         }
                     } header: {
-                        Text("To buy (\(toBuy.count))")
+                        SectionHeading(title: "To Buy", count: toBuy.count)
                     } footer: {
                         if let pricesError {
                             Label(pricesError, systemImage: "exclamationmark.triangle")
@@ -79,7 +88,7 @@ struct ShoppingListView: View {
                                 .swipeActions(edge: .trailing) { deleteButton(item) }
                         }
                     } header: {
-                        Text("Have at home (\(atHome.count))")
+                        SectionHeading(title: "Have at Home", count: atHome.count, color: .teal)
                     } footer: {
                         Text("Not bought. Swipe right on an item to move it back to To buy.")
                     }
@@ -95,7 +104,7 @@ struct ShoppingListView: View {
                             withAnimation { for item in inCart { context.delete(item) } }
                         }
                     } header: {
-                        Text("In the cart (\(inCart.count))")
+                        SectionHeading(title: "In the Cart", count: inCart.count, color: Theme.herb)
                     }
                 }
             }
@@ -169,7 +178,8 @@ struct ShoppingListView: View {
                 toggleBought(item)
             } label: {
                 Image(systemName: item.bought ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(item.bought ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .font(.title3)
+                    .foregroundStyle(item.bought ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.tertiary))
                     .contentTransition(.symbolEffect(.replace))
                     .frame(minWidth: 28, minHeight: 28)
                     .contentShape(.rect)
