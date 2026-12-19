@@ -15,7 +15,7 @@ export const HISTORY_DAYS = 180;
 const PRICE_FRESH_DAYS = 30;
 const MAX_ITEMS = 500;
 const MAX_TERMS = 200;
-const MAX_DEALS = 300;
+const MAX_DEALS = 3000; // all of a store's flyers (Jewel has ~8 at a time); written 100 statements per batch
 
 export class CollectError extends Error {
   constructor(public status: number, message: string) {
