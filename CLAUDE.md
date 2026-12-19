@@ -447,6 +447,11 @@ S4 BUILT 2026-12-18 (deploy only, no migration):
   buy, cost, source, note, estimate}]}], missing, single_store, savings, estimates, capped.
   App: PlanView.swift ("Where to Buy" button on the list -> sheet: total + summary, threshold stepper
   (@AppStorage extraStopThreshold, default $5), sections per store with subtotals, missing items, ≈ estimates).
+  OWNER VERIFIED S4 RUNS (2026-12-18); merged to main (ae23d49).
+S5 BUILT 2026-12-18: price age everywhere. App PriceAge (ShoppingPrices.swift): "today"/"yesterday"/"N days ago"/
+  "Dec 10"; stale = shelf > 10 days (collector runs twice a week) or receipt > 60 days; ads never stale (end date).
+  Matches show "Shelf price, 2 days ago"; stale prices orange + "May be out of date" in the item screen and an age tag
+  on the list line; plan lines say "shelf, 3 days ago" / "ad" (orange when stale). Backend plan lines carry observed_at.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).

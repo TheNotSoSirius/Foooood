@@ -101,6 +101,8 @@ export interface PlanLine extends Option {
   valid_to: string | null;
   unit_price: number | null;
   unit_basis: string | null;
+  /** When the price was seen (S5: shown as "3 days ago", flagged when old). */
+  observed_at: string;
 }
 
 interface Choice {
@@ -182,7 +184,7 @@ export async function makePlan(
       if (!seen || o.cost < seen.cost) {
         perStore.set(c.store_id, {
           ...o, key: item.key, name, product: c.focus ?? c.name, size_text: c.size_text, source: c.source, note: c.note,
-          valid_to: c.valid_to, unit_price: c.unit_price, unit_basis: c.unit_basis,
+          valid_to: c.valid_to, unit_price: c.unit_price, unit_basis: c.unit_basis, observed_at: c.observed_at,
         });
       }
     }

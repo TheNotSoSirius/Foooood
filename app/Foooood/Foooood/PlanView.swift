@@ -46,6 +46,8 @@ struct PlanLine: Decodable, Sendable {
     let buy: String
     /// The amount couldn't be worked out from the list, so one pack (or one pound) is counted.
     let estimate: Bool
+    /// When the price was seen.
+    let observedAt: String?
 }
 
 struct PlanMissing: Decodable, Sendable {
@@ -199,10 +201,12 @@ private struct PlanLineRow: View {
     private var sourceTag: String? {
         switch line.source {
         case "flyer": "ad"
-        case "receipt": "receipt"
-        default: nil
+        case "receipt": "receipt, \(PriceAge.text(line.observedAt))"
+        default: "shelf, \(PriceAge.text(line.observedAt))"
         }
     }
+
+    private var stale: Bool { PriceAge.isStale(line.observedAt, source: line.source) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -219,7 +223,7 @@ private struct PlanLineRow: View {
                 .lineLimit(2)
             Text(([line.buy, sourceTag].compactMap { $0 }).joined(separator: " · "))
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(stale ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
             if let note = line.note {
                 Label(note, systemImage: "info.circle")
                     .font(.caption)
