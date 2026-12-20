@@ -70,14 +70,6 @@ struct InventoryView: View {
                             Text("Tossed: \(month.tossedNames.prefix(6).formatted(.list(type: .and))).")
                         }
                     }
-                    .confirmationDialog("Clear the tossed list?", isPresented: $confirmClearTossed, titleVisibility: .visible) {
-                        Button("Clear \(month.tossed) Tossed", role: .destructive) {
-                            PantryLog.clearTossed()
-                            withAnimation { logVersion += 1 }
-                        }
-                    } message: {
-                        Text("Forgets what was tossed (on both devices if sync is on). Used-up counts stay.")
-                    }
                 }
             }
             .overlay {
@@ -101,6 +93,15 @@ struct InventoryView: View {
                             .disabled(items.isEmpty)
                     }
                 }
+            }
+            // On the whole screen, not on a Section: a Section passes its modifiers to every row (two dialogs).
+            .confirmationDialog("Clear the tossed list?", isPresented: $confirmClearTossed, titleVisibility: .visible) {
+                Button("Clear \(month.tossed) Tossed", role: .destructive) {
+                    PantryLog.clearTossed()
+                    withAnimation { logVersion += 1 }
+                }
+            } message: {
+                Text("Forgets what was tossed (on both devices if sync is on). Used-up counts stay.")
             }
             .confirmationDialog("Clear everything at home?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Clear All \(items.count) Items", role: .destructive, action: clearAll)
