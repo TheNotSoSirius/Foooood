@@ -68,8 +68,10 @@ struct ContentView: View {
                 SearchView(api: api)
             }
         }
-        .tabViewStyle(.sidebarAdaptable) // a sidebar on the Mac (and iPad, if you like); tabs on iPhone
         #if os(iOS)
+        // Tabs on iPhone, a sidebar on iPad if you like. Not on the Mac: there the sidebar style wrapped each tab in
+        // a split view and tapping a recipe opened nothing (2026-12-20); the Mac keeps plain tabs.
+        .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
         .modifier(KitchenAccessory(useSoon: useSoon, toBuy: toBuy.count, open: openKitchen))
         #endif

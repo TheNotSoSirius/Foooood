@@ -491,7 +491,8 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   "N of M ticked", big serif saffron step numbers ("Method"), bottom bar Add to List + I Cooked This.
 2026-12-19 TABS (owner: "all of the above"): 2 tabs + search button. Tonight · Kitchen (KitchenView: List / At Home
   segmented switch in the nav bar, @AppStorage "kitchenSection"; badge = to buy + use soon) · Recipes (role .search;
-  shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) (sidebar on Mac).
+  shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) on iOS only (2026-12-20: on the Mac it broke opening recipes;
+  the Mac keeps plain tabs).
   iOS only: .tabBarMinimizeBehavior(.onScrollDown) and a tabViewBottomAccessory strip ("Use today: spinach…" →
   Kitchen/At Home, else "N to buy · Where to Buy" → Kitchen/List; hidden when nothing, iOS 26.1+).
 2026-12-19 Tonight: Back/Next arrows removed (owner: redundant; swipe + dots). List: no "Have at home" section
