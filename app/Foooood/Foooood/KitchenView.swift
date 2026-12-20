@@ -2,7 +2,7 @@
 //  KitchenView.swift
 //  Foooood
 //
-//  The Kitchen tab: the shopping list and what's at home, switched with a segmented control at the top.
+//  The Kitchen tab: the shopping list, what's at home and the staples, switched with a segmented control at the top.
 //
 
 import SwiftUI
@@ -10,6 +10,7 @@ import SwiftUI
 enum KitchenSection: String, CaseIterable, Identifiable {
     case list = "List"
     case pantry = "At Home"
+    case staples = "Staples"
     var id: Self { self }
     static let storageKey = "kitchenSection"
 }
@@ -21,6 +22,7 @@ struct KitchenView: View {
         switch section {
         case .list: ShoppingListView()
         case .pantry: InventoryView()
+        case .staples: StaplesView()
         }
     }
 }

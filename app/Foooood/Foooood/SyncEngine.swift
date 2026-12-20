@@ -208,7 +208,7 @@ final class SyncEngine {
 
     /// Settings that follow the owner between devices (not per-device things like which list view is open).
     static let settingKeys = ["favoriteChannelIDs", "prefs.maxMinutes", "prefs.dislikes", "prefs.regions", "pantryKeys",
-                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory"]
+                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory", "staples"]
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()

@@ -574,6 +574,12 @@ Instead of CloudKit (needs the paid program): Foooood's own Worker + D1, end-to-
   4 s after ModelContext.didSave / UserDefaults changes. UI: Preferences › Sync iPhone & Mac (SyncView: new key /
   join, QR + share link foooood://sync?key=…, status, Sync Now, turn off). Stores reload on .fooooodSettingsSynced.
 
+## Kitchen › Staples (built 2026-12-20, owner: "items that are used recurringly")
+StaplesView.swift: third Kitchen segment (KitchenSection.staples). StapleStore = UserDefaults "staples" [names]
+(starter list of 13 Indian-kitchen basics on first run; synced as a setting, whole-list LWW). Each row: status
+(At home · N days left / On your list / Not at home; key match like KitchenStock), Add to List, Got It (→ At Home,
+off the list). "Add Missing to List". Suggestions: keys bought/used ≥2× in 90 days (SpendLog + PantryLog).
+
 ## TABLED (owner 2026-12-20: "we will get back to this"): Jewel-Osco + Walmart prices into the database
 - Owner's Chrome (Claude in Chrome extension) loads both sites fine. On request, Claude read jewelosco.com once:
   home page, two searches, and the Fresh Vegetables & Herbs (356) + Fresh Fruits (231) aisles of the Carol Stream
