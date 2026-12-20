@@ -20,6 +20,7 @@ struct InventoryView: View {
     /// Bumped when the used/tossed log changes, so This Month redraws.
     @State private var logVersion = 0
     @State private var confirmClear = false
+    @State private var confirmClearTossed = false
 
     private var sorted: [InventoryItem] { items.sorted { $0.useBy < $1.useBy } }
     private var soon: [InventoryItem] { sorted.filter(\.useSoon) }
@@ -59,12 +60,23 @@ struct InventoryView: View {
                 if month.used + month.tossed > 0 {
                     Section {
                         wasteLine
+                        if month.tossed > 0 {
+                            Button("Clear Tossed", systemImage: "trash", role: .destructive) { confirmClearTossed = true }
+                        }
                     } header: {
                         SectionHeading(title: "This Month")
                     } footer: {
                         if !month.tossedNames.isEmpty {
                             Text("Tossed: \(month.tossedNames.prefix(6).formatted(.list(type: .and))).")
                         }
+                    }
+                    .confirmationDialog("Clear the tossed list?", isPresented: $confirmClearTossed, titleVisibility: .visible) {
+                        Button("Clear \(month.tossed) Tossed", role: .destructive) {
+                            PantryLog.clearTossed()
+                            withAnimation { logVersion += 1 }
+                        }
+                    } message: {
+                        Text("Forgets what was tossed (on both devices if sync is on). Used-up counts stay.")
                     }
                 }
             }

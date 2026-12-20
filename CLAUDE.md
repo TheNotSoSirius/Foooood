@@ -580,6 +580,10 @@ StaplesView.swift: third Kitchen segment (KitchenSection.staples). StapleStore =
 (At home · N days left / On your list / Not at home; key match like KitchenStock), Add to List, Got It (→ At Home,
 off the list). "Add Missing to List". Suggestions: keys bought/used ≥2× in 90 days (SpendLog + PantryLog).
 
+Clear Tossed (2026-12-20): At Home › This Month › Clear Tossed sets UserDefaults "tossedClearedAt" (seconds,
+synced, later wins); PantryLog.entries and the pantryLog sync merge drop tossed entries up to it (a mark, not a
+delete, because the log is merged as a union across devices). At Home › ⋯ › Clear All empties At Home.
+
 ## TABLED (owner 2026-12-20: "we will get back to this"): Jewel-Osco + Walmart prices into the database
 - Owner's Chrome (Claude in Chrome extension) loads both sites fine. On request, Claude read jewelosco.com once:
   home page, two searches, and the Fresh Vegetables & Herbs (356) + Fresh Fruits (231) aisles of the Carol Stream

@@ -208,7 +208,7 @@ final class SyncEngine {
 
     /// Settings that follow the owner between devices (not per-device things like which list view is open).
     static let settingKeys = ["favoriteChannelIDs", "prefs.maxMinutes", "prefs.dislikes", "prefs.regions", "pantryKeys",
-                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory", "staples"]
+                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory", "staples", "tossedClearedAt"]
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -367,9 +367,15 @@ enum SettingValue {
             let a = (local.flatMap { try? JSONDecoder().decode([PantryLog.Entry].self, from: $0) }) ?? []
             let b = (try? JSONDecoder().decode([PantryLog.Entry].self, from: remoteData)) ?? []
             var seen = Set<String>()
+            let cleared = PantryLog.tossedClearedAt
             let merged = (a + b).filter { seen.insert("\($0.date.timeIntervalSince1970)|\($0.key)|\($0.outcome.rawValue)").inserted }
+                .filter { PantryLog.keep($0, clearedAt: cleared) }
                 .sorted { $0.date < $1.date }
             return (try? JSONEncoder().encode(merged)) ?? remoteData
+        case "tossedClearedAt":
+            // The later Clear Tossed wins.
+            let mine = UserDefaults.standard.double(forKey: key)
+            return max(mine, (remote as? NSNumber)?.doubleValue ?? 0)
         case "pickHistory":
             // Tonight's Top 3 history from both devices: every video, with the earliest day it was a pick, so both
             // devices avoid the same dishes and get the same Top 3.
