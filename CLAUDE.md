@@ -493,6 +493,8 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   segmented switch in the nav bar, @AppStorage "kitchenSection"; badge = to buy + use soon) · Recipes (role .search;
   shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) on iOS only (2026-12-20: on the Mac it broke opening recipes;
   the Mac keeps plain tabs).
+  Mac tabs (2026-12-20, owner: two tab bars looked ugly): Tonight · List · At Home · Staples · Search — each
+  Kitchen part is its own tab and kitchenSwitcher() adds nothing on macOS; iPhone keeps Kitchen + switch. ⌘4 = Staples.
   iOS only: .tabBarMinimizeBehavior(.onScrollDown) and a tabViewBottomAccessory strip ("Use today: spinach…" →
   Kitchen/At Home, else "N to buy · Where to Buy" → Kitchen/List; hidden when nothing, iOS 26.1+).
 2026-12-19 Tonight: Back/Next arrows removed (owner: redundant; swipe + dots). List: no "Have at home" section

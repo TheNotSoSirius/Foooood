@@ -9,7 +9,8 @@ import SwiftUI
 /// Which tab is showing, shared with the menu bar commands (⌘1–3, ⌘N, ⌘F) and widget links (foooood://…).
 @Observable
 final class AppRouter {
-    enum Tab: Hashable { case tonight, kitchen, recipes }
+    /// On the Mac, Kitchen's three parts are tabs of their own (list, home, staples); on iPhone they're one Kitchen tab.
+    enum Tab: Hashable { case tonight, kitchen, list, home, staples, recipes }
     var tab: Tab = .tonight
     /// Bumped by ⌘N: the shopping list focuses its add field.
     var addItemRequest = 0
@@ -18,7 +19,15 @@ final class AppRouter {
 
     func openKitchen(_ section: KitchenSection) {
         UserDefaults.standard.set(section.rawValue, forKey: KitchenSection.storageKey)
+        #if os(macOS)
+        switch section {
+        case .list: tab = .list
+        case .pantry: tab = .home
+        case .staples: tab = .staples
+        }
+        #else
         tab = .kitchen
+        #endif
     }
 
     /// foooood://tonight, foooood://kitchen (the list), foooood://home (At Home).
@@ -60,10 +69,25 @@ struct ContentView: View {
             Tab("Tonight", systemImage: "fork.knife", value: AppTab.tonight) {
                 TonightView(api: api)
             }
+            #if os(macOS)
+            // One tab bar on the Mac: Kitchen's parts sit beside Tonight instead of a second switch under it.
+            Tab("List", systemImage: "cart", value: AppTab.list) {
+                ShoppingListView()
+            }
+            .badge(toBuy.count)
+            Tab("At Home", systemImage: "house", value: AppTab.home) {
+                InventoryView()
+            }
+            .badge(useSoon.count)
+            Tab("Staples", systemImage: "basket", value: AppTab.staples) {
+                StaplesView()
+            }
+            #else
             Tab("Kitchen", systemImage: "basket", value: AppTab.kitchen) {
                 KitchenView()
             }
             .badge(toBuy.count + useSoon.count)
+            #endif
             Tab("Search", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
                 SearchView(api: api)
             }

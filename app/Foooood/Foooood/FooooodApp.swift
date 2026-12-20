@@ -59,6 +59,7 @@ struct FooooodApp: App {
                 Button("Tonight") { router.tab = .tonight }.keyboardShortcut("1")
                 Button("Kitchen") { router.openKitchen(.list) }.keyboardShortcut("2")
                 Button("At Home") { router.openKitchen(.pantry) }.keyboardShortcut("2", modifiers: [.command, .shift])
+                Button("Staples") { router.openKitchen(.staples) }.keyboardShortcut("4")
                 Button("Recipes") { router.tab = .recipes }.keyboardShortcut("3")
                 Divider()
                 Button("Find a Recipe") { router.tab = .recipes }.keyboardShortcut("f")
