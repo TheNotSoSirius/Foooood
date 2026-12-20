@@ -25,7 +25,7 @@ struct SearchView: View {
     var body: some View {
         AdaptiveNavigation(placeholder: "Pick a Recipe") {
             content
-                .navigationTitle("Recipes")
+                .navigationTitle("Search")
                 .searchable(text: $query, prompt: "Dish or ingredient, like paneer")
                 .navigationDestination(for: FeedVideo.self) { video in
                     RecipeView(video: video, api: api)

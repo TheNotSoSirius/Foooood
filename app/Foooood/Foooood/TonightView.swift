@@ -25,6 +25,8 @@ struct TonightView: View {
     /// "Cook from what I have": every loaded dish, fewest missing ingredients first.
     @State private var fromWhatIHave = false
     @State private var showingWeek = false
+    /// Optional so previews work without it.
+    @Environment(AppRouter.self) private var router: AppRouter?
     @Query private var kept: [KeptRecipe]
     private var plannedTonight: [FeedVideo] {
         kept.filter { $0.plannedFor.map(Calendar.current.isDateInToday) ?? false }.compactMap(\.video)
@@ -47,6 +49,11 @@ struct TonightView: View {
             content
                 .navigationTitle("Tonight")
                 .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        // Jumps to the Search tab (YouTube search, with your saved recipes until you type).
+                        Button("Search", systemImage: "magnifyingglass") { router?.tab = .recipes }
+                            .help("Search YouTube for a recipe")
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button(fromWhatIHave ? "All Dinners" : "Cook From What I Have",
                                systemImage: fromWhatIHave ? "basket.fill" : "basket") {

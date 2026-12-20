@@ -64,7 +64,7 @@ struct ContentView: View {
                 KitchenView()
             }
             .badge(toBuy.count + useSoon.count)
-            Tab("Recipes", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
+            Tab("Search", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
                 SearchView(api: api)
             }
         }
