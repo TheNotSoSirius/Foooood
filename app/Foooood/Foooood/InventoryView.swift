@@ -19,6 +19,7 @@ struct InventoryView: View {
     @FocusState private var addFieldFocused: Bool
     /// Bumped when the used/tossed log changes, so This Month redraws.
     @State private var logVersion = 0
+    @State private var confirmClear = false
 
     private var sorted: [InventoryItem] { items.sorted { $0.useBy < $1.useBy } }
     private var soon: [InventoryItem] { sorted.filter(\.useSoon) }
@@ -81,6 +82,19 @@ struct InventoryView: View {
             .themedList()
             .navigationTitle("At Home")
             .kitchenSwitcher()
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("More", systemImage: "ellipsis.circle") {
+                        Button("Clear All", systemImage: "trash", role: .destructive) { confirmClear = true }
+                            .disabled(items.isEmpty)
+                    }
+                }
+            }
+            .confirmationDialog("Clear everything at home?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear All \(items.count) Items", role: .destructive, action: clearAll)
+            } message: {
+                Text("Removes all \(items.count) items and their use-by reminders. This month's used/tossed counts stay as they are.")
+            }
             .sheet(item: $editing) { item in
                 NavigationStack {
                     InventoryEditView(item: item)
@@ -182,6 +196,13 @@ struct InventoryView: View {
         PantryLog.record(item, outcome)
         logVersion += 1
         withAnimation { context.delete(item) }
+    }
+
+    /// Clear All: empties At Home (not counted as used or tossed). Reminders follow on their own.
+    private func clearAll() {
+        withAnimation {
+            for item in items { context.delete(item) }
+        }
     }
 
     /// All → half → a quarter → used up.

@@ -574,6 +574,16 @@ Instead of CloudKit (needs the paid program): Foooood's own Worker + D1, end-to-
   4 s after ModelContext.didSave / UserDefaults changes. UI: Preferences › Sync iPhone & Mac (SyncView: new key /
   join, QR + share link foooood://sync?key=…, status, Sync Now, turn off). Stores reload on .fooooodSettingsSynced.
 
+## TABLED (owner 2026-12-20: "we will get back to this"): Jewel-Osco + Walmart prices into the database
+- Owner's Chrome (Claude in Chrome extension) loads both sites fine. On request, Claude read jewelosco.com once:
+  home page, two searches, and the Fresh Vegetables & Herbs (356) + Fresh Fruits (231) aisles of the Carol Stream
+  store (750 Army Trail Rd, loc=2346) → Claude Sheet "Jewel-Osco produce prices (Carol Stream)"
+  (claude.ai/artifact/L5jsxRrxTScpBgJiBUfq5y). Walmart: one fresh-produce page, Bloomingdale store (60108).
+- Line Claude holds: reading pages the owner asks about, in his browser, on request, is fine; no scheduled or
+  unattended sweeps of these sites, and no getting around bot checks.
+- Next when resumed: ingest such reads (and for U coupon prices, marked as coupon-only) as price_observations so
+  Where to Buy compares them with Aldi/Patel/Flipp.
+
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
 - 2026-12-14: Branching: WorkingBranch → main via --no-ff merges.
