@@ -208,7 +208,7 @@ final class SyncEngine {
 
     /// Settings that follow the owner between devices (not per-device things like which list view is open).
     static let settingKeys = ["favoriteChannelIDs", "prefs.maxMinutes", "prefs.dislikes", "prefs.regions", "pantryKeys",
-                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold"]
+                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory"]
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -370,6 +370,17 @@ enum SettingValue {
             let merged = (a + b).filter { seen.insert("\($0.date.timeIntervalSince1970)|\($0.key)|\($0.outcome.rawValue)").inserted }
                 .sorted { $0.date < $1.date }
             return (try? JSONEncoder().encode(merged)) ?? remoteData
+        case "pickHistory":
+            // Tonight's Top 3 history from both devices: every video, with the earliest day it was a pick, so both
+            // devices avoid the same dishes and get the same Top 3.
+            guard let theirs = remote as? [String: Any] else { return remote }
+            var merged = (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:]
+            for (id, value) in theirs {
+                guard let day = value as? String else { continue }
+                if let mine = merged[id], mine <= day { continue }
+                merged[id] = day
+            }
+            return merged
         default:
             return remote
         }

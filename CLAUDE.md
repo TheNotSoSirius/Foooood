@@ -567,7 +567,9 @@ Instead of CloudKit (needs the paid program): Foooood's own Worker + D1, end-to-
   State file Application Support/Foooood/sync-state.json: cursor, per-record hash of what was last synced,
   dirtyAt (time a change was first seen). Each sync: mark changes → pull (skip remote if local change is newer;
   echoes skipped by hash) → merge duplicate open list items by key → push. Settings synced: favorites, prefs.*,
-  pantryKeys, shelfLifeDays, storeSections, spendLog + pantryLog (merged as unions), extraStopThreshold. A device's
+  pantryKeys, shelfLifeDays, storeSections, spendLog + pantryLog (merged as unions), extraStopThreshold. pickHistory
+  (2026-12-20: Top 3 differed between devices because each avoided its own history; merged keeping the earliest
+  day per video, and Tonight reloads when a sync changes the avoid list). A device's
   FIRST sync gives its settings the oldest time so existing favorites/prefs win. Triggers: app active, every 45 s,
   4 s after ModelContext.didSave / UserDefaults changes. UI: Preferences › Sync iPhone & Mac (SyncView: new key /
   join, QR + share link foooood://sync?key=…, status, Sync Now, turn off). Stores reload on .fooooodSettingsSynced.

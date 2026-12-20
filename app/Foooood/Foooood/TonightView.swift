@@ -99,11 +99,20 @@ struct TonightView: View {
             if case .loaded = phase, !changedSinceLoad { return }
             await load()
         }
+        // The other device's Top 3 history or cooked dishes arrived: if that changes what to avoid, ask again,
+        // so both devices show the same Top 3.
+        .onReceive(NotificationCenter.default.publisher(for: .fooooodSettingsSynced)) { _ in
+            guard case .loaded = phase, currentAvoid != loadedAvoid else { return }
+            Task { await load() }
+        }
     }
 
     /// Favorites + preferences: when this changes, Tonight reloads.
     private var reloadKey: String { favorites.sortedIDs.joined(separator: ",") + "|" + prefs.signature }
     @State private var loadedKey: String?
+    @State private var loadedAvoid: [String] = []
+    /// Earlier days' picks (from both devices) and anything cooked in the last two weeks stay out of the Top 3.
+    private var currentAvoid: [String] { Array(Set(history.avoidList() + context.recentlyCookedIDs())).sorted() }
     private var changedSinceLoad: Bool { loadedKey != nil && loadedKey != reloadKey }
 
     @ViewBuilder
@@ -275,7 +284,8 @@ struct TonightView: View {
         if case .loaded = previous {} else { phase = .loading }
         do {
             // Earlier days' picks and anything cooked in the last two weeks stay out of the Top 3.
-            let avoid = Array(Set(history.avoidList() + context.recentlyCookedIDs()))
+            let avoid = currentAvoid
+            loadedAvoid = avoid
             let response = try await api.tonight(
                 topChannel: FavoritesStore.topChannelID,
                 favorites: favoriteIDs,
