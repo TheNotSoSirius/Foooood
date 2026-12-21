@@ -262,7 +262,8 @@ struct CatalogView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title).font(.body.weight(.semibold))
-                    Text(item.kinds.count > 1 ? "\(item.kinds.count) kinds · \(item.productCount)" : "\(item.productCount)")
+                    let products = item.productCount == 1 ? "1 product" : "\(item.productCount) products"
+                    Text(item.kinds.count > 1 ? "\(item.kinds.count) kinds · \(products)" : products)
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 FlowLayout(spacing: 6) {
