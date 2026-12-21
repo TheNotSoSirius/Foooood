@@ -35,7 +35,6 @@ final class AppRouter {
 
 struct ContentView: View {
     private let api = APIClient()
-    @State private var favorites = FavoritesStore()
     @Query(filter: #Predicate<ShoppingItem> { !$0.haveIt && !$0.bought }) private var toBuy: [ShoppingItem]
     @Query private var inventory: [InventoryItem]
     @Environment(AppRouter.self) private var router
@@ -56,7 +55,6 @@ struct ContentView: View {
 
     var body: some View {
         root
-        .environment(favorites)
         .fontDesign(.rounded)
         .onOpenURL { router.open($0) }
         .sheet(isPresented: Binding(get: { router.pendingSyncKey != nil }, set: { if !$0 { router.pendingSyncKey = nil } })) {
@@ -235,5 +233,6 @@ private struct KitchenAccessory: ViewModifier {
     ContentView()
         .environment(AppRouter())
         .environment(PreferencesStore())
+        .environment(FavoritesStore())
         .modelContainer(for: [KeptRecipe.self, ShoppingItem.self, InventoryItem.self], inMemory: true)
 }
