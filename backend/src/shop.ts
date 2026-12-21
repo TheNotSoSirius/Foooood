@@ -9,7 +9,7 @@
 import { callTool, chicagoDay, FlyerError } from "./flyer";
 import { matchesQuery } from "./match";
 import { addQuota, quotaToday } from "./quota";
-import { fallbackItem, itemNames, normName } from "./items";
+import { canonName, fallbackItem, itemNames, normName } from "./items";
 
 const MAX_ITEMS = 80;
 const MAX_CANDIDATES = 25; // per item, before judging
@@ -134,7 +134,11 @@ export async function catalog(db: D1Database) {
     const raw = c.raw_name ?? c.name;
     const named = names.get(normName(raw));
     if (!named) unnamed++;
-    const { item, group, organic } = named ?? fallbackItem(raw);
+    const picked = named ?? fallbackItem(raw);
+    // One form per name, so names saved in different spellings still land in one row and one kind.
+    const group = canonName(picked.group) || canonName(picked.item);
+    const item = canonName(picked.item) || group;
+    const organic = picked.organic;
     c.organic = organic;
     delete c.raw_name;
     const kinds = groups.get(group) ?? new Map<string, Candidate[]>();

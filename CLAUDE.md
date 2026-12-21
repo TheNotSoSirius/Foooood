@@ -796,3 +796,10 @@ listing we already read for its price (matches the product, no extra crawling, n
   updated today (allUpdatedToday), red/chili = a store stopped (blocked/error/expired). The button is never disabled
   (so the tooltip always shows; the server skips stores done today). iPhone: the ⋯ menu has a "Jewel & Walmart"
   section with statusLines + the update button; the ⋯ icon carries the same dot.
+- 2026-12-21 owner: "brussel sprout" and "brussels sprouts" were separate rows (Claude's spelling drifts between
+  batches). items.ts canonName(): lowercase, strip accents, every word singular (NOT_PLURAL keeps asparagus, hummus,
+  citrus, swiss, brussels…; -ves → -f except olive/chive/clove/endive), ALIASES (brussel→brussels, chile/chilli→chili,
+  jalapeño→jalapeno, yoghurt→yogurt, aubergine→eggplant, garbanzo→chickpea, scallion→green onion…). Applied in
+  catalog() to every group/kind (old saved names merge at once), to Claude's answers before saving (validated with
+  ITEM_RE BEFORE canonicalizing), and to fallbackItem. nameItems' prompt lists up to 400 groups already in use so
+  Claude reuses them.

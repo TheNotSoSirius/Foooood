@@ -125,6 +125,10 @@ const main = async () => {
   // Claude named Aldi's russets and Walmart's deal the same item; Woodman's okra stays unnamed (fallback name).
   raw.prepare("INSERT INTO item_names (name_norm, item, organic, decided_at) VALUES ('russet potatoes', 'russet potato', 0, ?), ('fresh whole russet potatoes', 'russet potato', 0, ?)").run(now, now);
   raw.exec("UPDATE products SET image_url = 'https://img/russet.jpg' WHERE id = 1");
+  // Two stores' brussels sprouts, named in two spellings → one row
+  raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, size_text, updated_at) VALUES (91, 'woodmans', 'w91', 'Roastable Brussel Sprouts', '1 lb', ?), (92, 'aldi', 'a92', 'Brussels Sprouts 12 oz', '12 oz', ?)").run(now, now);
+  raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, unit_price, unit_basis, source, observed_at) VALUES (91, 'woodmans', 'fresh vegetables', 2.99, 6.59, 'kg', 'collector', ?), (92, 'aldi', 'fresh vegetables', 2.49, 7.32, 'kg', 'collector', ?)").run(now, now);
+  raw.prepare("INSERT INTO item_names (name_norm, item, grp, organic, decided_at) VALUES ('roastable brussel sprouts', 'brussel sprout', 'brussel sprout', 0, ?), ('brussels sprouts 12 oz', 'brussels sprouts', 'brussels sprouts', 0, ?)").run(now, now);
   const cat = await worker.fetch(new Request("https://w.test/v1/catalog"), env);
   const cj = (await cat.json()) as any;
   const potatoRow = cj.items.find((i: any) => i.item === "potato");
@@ -137,6 +141,8 @@ const main = async () => {
   const okra = cj.items.find((i: any) => i.item === "okra");
   ok(okra?.section === "vegetables" && okra.varieties[0].item === "okra" && okra.stores[0].best.price === 2.99 && okra.stores[0].best.regular_price === 3.49 && okra.stores[0].best.url === "https://shopwoodmans.com/x", "catalog: unnamed product grouped by its own words; newest price, sale, link");
   ok(cj.items.some((i: any) => i.item === "cilantro" && i.section === "produce"), "catalog: running deals included");
+  const sprouts = cj.items.filter((i: any) => /brussel/.test(i.item));
+  ok(sprouts.length === 1 && sprouts[0].item === "brussels sprout" && sprouts[0].stores.length === 2 && sprouts[0].varieties.length === 1, `catalog: brussel/brussels sprout(s) → one row, one kind, two stores (${sprouts.map((x: any) => x.item)})`);
   ok(!cj.items.some((i: any) => i.item === "russet potato"), "catalog: no separate row per variety");
   ok(!JSON.stringify(cj).match(/Old Gold|Ended Potato/), "catalog: stale prices and ended deals left out");
   const items = cj.items.map((i: any) => i.item);

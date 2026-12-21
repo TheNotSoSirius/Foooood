@@ -1,7 +1,7 @@
 // Shopping tab grouping: product names → plain items (Claude once, kept), fallback cleaning, best store per item.
 import Database from "better-sqlite3";
 import { readFileSync } from "node:fs";
-import { fallbackItem, nameItems } from "../src/items";
+import { canonName, fallbackItem, nameItems } from "../src/items";
 import { groupItem, type Candidate } from "../src/shop";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -57,6 +57,16 @@ const main = async () => {
   ok(fallbackItem("Grade A Assorted Peppers").group === "pepper" && fallbackItem("Apple Variety Pack").group === "apple", "fallback: one-letter and filler words skipped");
   ok(fallbackItem("Honeycrisp Apples 3 lb").group === "apple" && fallbackItem("Red Onion").group === "onion", "fallback: basic item found");
 
+  // One spelling per name
+  const same = (a: string, b: string, msg: string) => ok(canonName(a) === canonName(b), `${msg} (${canonName(a)} / ${canonName(b)})`);
+  same("Brussel Sprouts", "brussels sprout", "brussel/brussels, plural/singular");
+  same("brussels sprouts", "Brussels Sprout", "case and plural");
+  ok(canonName("Brussel Sprouts") === "brussels sprout", "canonical form: brussels sprout");
+  ok(canonName("Curry Leaves") === "curry leaf" && canonName("Olives") === "olive" && canonName("Cloves") === "clove", "-ves plurals");
+  ok(canonName("Asparagus") === "asparagus" && canonName("Hummus") === "hummus" && canonName("Swiss Chard") === "swiss chard", "words ending in -s that aren't plurals");
+  ok(canonName("Jalapeño Peppers") === "jalapeno pepper" && canonName("Cherries") === "cherry" && canonName("Tomatoes") === "tomato", "accents, -ies, -oes");
+  ok(canonName("Ground Coriander") === "ground coriander", "coriander (the spice) left alone");
+
   // Claude names new products once
   const now = new Date().toISOString();
   const add = (id: number, store: string, name: string) => raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, store, `p${id}`, name, now);
@@ -77,6 +87,7 @@ const main = async () => {
   ok(rows.find((x) => /spinach/.test(x.name_norm))?.organic === 1, "organic flag kept");
   ok(rows.find((x) => /^yellow onions 3 lb$/.test(x.name_norm))?.grp === "onion", "basic item (group) kept");
   ok(calls[0].tool_choice.name === "name_items", "forced tool call");
+  const n1 = calls.length;
   r = await nameItems(DB, { key: "k", dailyCap: 5 });
   ok(r.named === 0 && calls.length === 1, "already named → no Claude call");
   add(5, "aldi", "Mystery Thing");
@@ -91,6 +102,21 @@ const main = async () => {
   raw.exec("UPDATE item_names SET decided_at = '2000-01-01', attempts = 3 WHERE name_norm = 'mystery thing'");
   await nameItems(DB, { key: "k", dailyCap: 5 });
   ok(calls.length === 3, "…and given up on after 3 tries");
+  // Later batches see the basic items already in use, and Claude's names are saved in one spelling
+  add(7, "aldi", "Brussels Sprouts 12 oz");
+  answer = (lines) => ({ items: lines.map((l) => ({ id: l.split(":")[0], item: "Brussel Sprouts", group: "Brussel Sprouts", organic: false })) });
+  await nameItems(DB, { key: "k", dailyCap: 50 });
+  const last = calls[calls.length - 1];
+  ok(/already in use/.test(last.system) && /onion/.test(last.system), "prompt lists the basic items already in use");
+  ok((raw.prepare("SELECT item, grp FROM item_names WHERE name_norm = 'brussels sprouts 12 oz'").get() as any)?.grp === "brussels sprout", "Claude's 'Brussel Sprouts' saved as 'brussels sprout'");
+  answer = (lines) => ({
+    items: lines.map((l) => {
+      const [id, name] = [l.split(":")[0], l.slice(l.indexOf(":") + 2)];
+      const item = /spinach/i.test(name) ? "baby spinach" : /onion/i.test(name) ? "yellow onion" : "BAD NAME!!";
+      return { id, item, group: item.split(" ").pop(), organic: /organic/i.test(name) };
+    }),
+  });
+
   // A Claude row without a group (from before groups existed) → named again once
   raw.exec("UPDATE item_names SET grp = NULL WHERE name_norm = 'yellow onions 3 lb'");
   const n0 = calls.length;

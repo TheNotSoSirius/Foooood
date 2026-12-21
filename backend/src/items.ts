@@ -31,8 +31,44 @@ const NOISE = new Set(
   ).split(" ")
 );
 
+// Words that end in -s but aren't plurals.
+const NOT_PLURAL = new Set("asparagus hummus citrus hibiscus cactus octopus couscous molasses swiss brussels lemongrass grass bass".split(" "));
+
 const singular = (w: string) =>
-  w.length > 4 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.length > 4 && /(oes|ches|shes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
+  NOT_PLURAL.has(w) || /(us|is|ss)$/.test(w)
+    ? w
+    : w.length > 4 && w.endsWith("ies")
+      ? `${w.slice(0, -3)}y`
+      : w.length > 4 && w.endsWith("ves") && !/(olive|chive|clove|endive)s$/.test(w)
+        ? `${w.slice(0, -3)}f`
+        : w.length > 4 && /(oes|ches|shes|xes)$/.test(w)
+          ? w.slice(0, -2)
+          : w.length > 3 && w.endsWith("s")
+            ? w.slice(0, -1)
+            : w;
+
+// One spelling for words stores (and Claude) write several ways.
+const ALIASES: Record<string, string> = {
+  brussel: "brussels", chile: "chili", chilli: "chili", chilie: "chili", jalapeño: "jalapeno", yoghurt: "yogurt",
+  aubergine: "eggplant", garbanzo: "chickpea", scallion: "green onion", capsicum: "bell pepper", leafe: "leaf",
+  courgette: "zucchini", tomatoe: "tomato", potatoe: "potato", mangoe: "mango",
+};
+
+/**
+ * The one form of an item or group name, so "Brussel Sprouts", "brussels sprout" and "brussels sprouts" are one row:
+ * lowercase, every word singular, spelling variants mapped. Applied when grouping (catalog) and when saving.
+ */
+export function canonName(s: string): string {
+  const words = s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => ALIASES[singular(w)] ?? ALIASES[w] ?? singular(w));
+  return words.join(" ").replace(/\s+/g, " ").trim();
+}
 
 // Basic items a product name can mention, most specific first ("sweet potato" before "potato"). Stores write names
 // in any order ("Spinach Baby", "Pear Asian", "Bananas, approximately 1 lb"), so the basic item is FOUND in the
@@ -71,7 +107,7 @@ export function fallbackItem(name: string): ItemName {
   const found = madeFrom ? undefined : BASICS.find((b) => text.includes(` ${b} `));
   const basic = found === "brussel sprout" ? "brussels sprout" : found;
   // No known item in the name: the whole cleaned name is safer than guessing one word of it.
-  return { item, group: basic ?? item, organic };
+  return { item: canonName(item), group: canonName(basic ?? item), organic };
 }
 
 export interface ItemName {
@@ -167,6 +203,15 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
     const k = normName(n);
     if (k && !known.has(k) && !todo.has(k)) todo.set(k, n);
   }
+  // The basic items already in use: Claude reuses them, so batches don't drift ("onion" vs "onions" vs "onion bulb").
+  const existing = (
+    await db
+      .prepare("SELECT grp, COUNT(*) AS n FROM item_names WHERE source = 'claude' AND grp IS NOT NULL GROUP BY grp ORDER BY n DESC LIMIT 400")
+      .all<{ grp: string }>()
+  ).results.map((r) => r.grp);
+  const system = existing.length
+    ? `${SYSTEM}\nBasic items already in use — when one fits, use it exactly as written: ${existing.join(", ")}.`
+    : SYSTEM;
   const cap = Number(cfg.dailyCap ?? DEFAULT_CAP);
   const pending = [...todo.entries()];
   let named = 0;
@@ -178,7 +223,7 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
     calls++;
     let input: Record<string, unknown>;
     try {
-      input = await callTool(cfg, SYSTEM, TOOL, [
+      input = await callTool(cfg, system, TOOL, [
         { type: "text", text: batch.map(([, n], i) => `${i}: ${n}`).join("\n") },
       ]);
     } catch (e) {
@@ -201,9 +246,12 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
       const i = Number(r.id);
       const entry = Number.isInteger(i) ? batch[i] : undefined;
       const clean = (v: unknown) => (typeof v === "string" ? v.toLowerCase().replace(/\s+/g, " ").trim() : "");
-      const item = clean(r.item);
-      const group = clean(r.group) || item;
-      if (!entry || !ITEM_RE.test(item) || !ITEM_RE.test(group) || answered.has(i)) continue;
+      const rawItem = clean(r.item);
+      const rawGroup = clean(r.group) || rawItem;
+      // Check Claude's answer as given, then store it in the one spelling (so "BAD NAME!!" stays refused).
+      if (!entry || !ITEM_RE.test(rawItem) || !ITEM_RE.test(rawGroup) || answered.has(i)) continue;
+      const item = canonName(rawItem);
+      const group = canonName(rawGroup) || item;
       answered.add(i);
       stmts.push(save(entry[0], { item, group, organic: r.organic === true }, "claude"));
     }
