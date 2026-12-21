@@ -1,6 +1,7 @@
 // "Update Prices" (2026-12-20): fruits & vegetables prices from Jewel-Osco and Walmart, read in the owner's own
 // browser on his always-on Mac by our Chrome extension (extension/), only when he taps the button in the app.
-//   POST /v1/price-refresh           ← app: queue a refresh for jewel + walmart (at most REFRESHES_PER_DAY per store)
+//   POST /v1/price-refresh           ← app: queue a refresh for jewel + walmart; a store already updated today is
+//                                      skipped ("done_today"); failed tries are limited to REFRESHES_PER_DAY per store
 //   GET  /v1/price-refresh           → app: each store's latest refresh (status, when, how many prices)
 //   GET  /admin/browser/next         → extension: claim the oldest queued refresh, or { job: null }
 //   POST /admin/browser/result       ← extension: one store's prices, or why it stopped (blocked / error)
@@ -65,6 +66,16 @@ export async function requestRefresh(db: D1Database, body: { stores?: unknown },
       results.push({ store_id: store, status: open.status, id: open.id });
       continue;
     }
+    // Already updated today: don't read the store again (prices don't change during the day). A failed or
+    // blocked run doesn't count as updated, so it can be tried again within the daily limit.
+    const doneToday = await db
+      .prepare("SELECT finished_at FROM price_refreshes WHERE store_id = ?1 AND status = 'ok' AND requested_at >= ?2 ORDER BY finished_at DESC LIMIT 1")
+      .bind(store, dayStart)
+      .first<{ finished_at: string }>();
+    if (doneToday) {
+      results.push({ store_id: store, status: "done_today", message: "already updated today" });
+      continue;
+    }
     const n =
       (await db
         .prepare("SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND status != 'expired'")
@@ -108,6 +119,7 @@ export async function refreshStatus(db: D1Database, now = new Date(), expire = t
       last_ok_at: lastOk?.finished_at ?? null,
       last_ok_prices: lastOk?.accepted ?? null,
       left_today: Math.max(0, REFRESHES_PER_DAY - used),
+      updated_today: !!lastOk && lastOk.finished_at >= dayStart,
     });
   }
   return { stores };

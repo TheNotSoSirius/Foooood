@@ -94,13 +94,16 @@ const main = async () => {
   ok(st[job.store_id].last_ok_prices === 2 && st[job.store_id].left_today === 1, "status: last ok + 1 refresh left today");
   ok(st[job2.store_id].latest.status === "blocked" && st[job2.store_id].latest.error === "Robot or human check", "status: blocked reason shown");
 
-  // daily limit: 2 per store per day
-  r = await call("POST", "/v1/price-refresh", null, { stores: [job.store_id] });
-  ok(r.body.refreshes[0].status === "queued", "second refresh today allowed");
+  // a store updated today isn't read again; a blocked one can be retried, up to 2 tries a day
+  ok(st[job.store_id].updated_today === true && st[job2.store_id].updated_today === false, "status: updated_today");
+  r = await call("POST", "/v1/price-refresh", null, {});
+  const by = Object.fromEntries(r.body.refreshes.map((x: any) => [x.store_id, x.status]));
+  ok(by[job.store_id] === "done_today" && by[job2.store_id] === "queued", "tap again → updated store skipped, blocked store retried");
   const j3 = (await call("GET", "/admin/browser/next", "tok")).body.job;
+  ok(j3.store_id === job2.store_id, "only the blocked store is read again");
   await call("POST", "/admin/browser/result", "tok", { id: j3.id, status: "error", error: "x" });
-  r = await call("POST", "/v1/price-refresh", null, { stores: [job.store_id] });
-  ok(r.body.refreshes[0].status === "limit", "third refresh today refused");
+  r = await call("POST", "/v1/price-refresh", null, { stores: [job2.store_id] });
+  ok(r.body.refreshes[0].status === "limit", "third try today refused");
 
   // nobody picks up: queued request lapses after 30 min and doesn't count
   raw.exec("DELETE FROM price_refreshes");

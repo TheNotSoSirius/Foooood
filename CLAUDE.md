@@ -675,4 +675,8 @@ design: owner-triggered only.
   (chrome.storage.local), never in the repo.
 - Live checks 2026-12-20 (Claude in Chrome): Jewel fruits page 1 read 28/28 (Navel oranges $3.99 was $5.99, $1.00/Lb);
   Walmart fruits page 2 read 41 of 42 (1 marketplace item), store 1553.
+- 2026-12-20 owner: a store already updated OK today is not read again (POST answers "done_today"; status has
+  updated_today; the button is disabled when both are). Failed/blocked runs may be retried, 2 tries per store per day.
+- 2026-12-20 first live run: Jewel error "Cannot read properties of null (reading 'state')": Jewel rewrites its URL
+  after load and reloads, killing the injected reader → readPage() retries up to 4x, 2.5 s apart.
 - Needs: migration 0013 remote + deploy; load the extension + token; first live tap.

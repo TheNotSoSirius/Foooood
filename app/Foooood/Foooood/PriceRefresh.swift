@@ -27,11 +27,12 @@ struct PriceRefreshStatus: Decodable {
         let lastOkAt: String?
         let lastOkPrices: Int?
         let leftToday: Int
+        let updatedToday: Bool?
         var id: String { storeId }
     }
     struct Refresh: Decodable {
         let storeId: String
-        let status: String          // queued | running | limit
+        let status: String          // queued | running | done_today | limit
         let message: String?
     }
     let stores: [Store]
@@ -50,6 +51,8 @@ final class PriceUpdater {
     private let api = APIClient()
 
     var isWorking: Bool { stores.contains { ["queued", "running"].contains($0.latest?.status ?? "") } }
+    /// Both stores already have today's prices: nothing to read until tomorrow.
+    var allUpdatedToday: Bool { !stores.isEmpty && stores.allSatisfy { $0.updatedToday == true } }
 
     func load() async {
         guard let status = try? await api.priceRefreshStatus() else { return }
@@ -62,8 +65,12 @@ final class PriceUpdater {
         do {
             let status = try await api.requestPriceRefresh()
             apply(status)
+            let done = status.refreshes?.filter { $0.status == "done_today" }.map { Self.name($0.storeId) } ?? []
             let limited = status.refreshes?.filter { $0.status == "limit" }.map { Self.name($0.storeId) } ?? []
-            if !limited.isEmpty { message = "\(limited.joined(separator: " and ")) already updated twice today." }
+            var notes: [String] = []
+            if !done.isEmpty { notes.append("\(done.joined(separator: " and ")) already updated today.") }
+            if !limited.isEmpty { notes.append("\(limited.joined(separator: " and ")) already tried twice today; try again tomorrow.") }
+            message = notes.isEmpty ? nil : notes.joined(separator: " ")
             if isWorking { poll() }
         } catch {
             if !error.isCancellation { message = "Couldn't ask for an update: \(error.localizedDescription)" }
@@ -137,8 +144,9 @@ struct UpdatePricesButton: View {
                 Label("Update Prices", systemImage: "arrow.triangle.2.circlepath")
             }
         }
-        .disabled(updater.isWorking)
-        .help("Read today's Jewel-Osco and Walmart fruit & vegetable prices on your Mac")
+        .disabled(updater.isWorking || updater.allUpdatedToday)
+        .help(updater.allUpdatedToday ? "Jewel-Osco and Walmart are already updated today"
+                                      : "Read today's Jewel-Osco and Walmart fruit & vegetable prices on your Mac")
         .accessibilityLabel(updater.isWorking ? "Updating prices" : "Update Prices")
     }
 }
