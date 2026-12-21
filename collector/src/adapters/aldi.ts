@@ -246,17 +246,24 @@ async function readSection(page: Page, ctx: AdapterContext, url: string, shops: 
     await ctx.pause();
     const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
     await ctx.checkBlocked(res?.status());
-    await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => {});
+    await page.waitForResponse((r) => isGraphql(r) && /operationName=(Items|CollectionProducts)/.test(r.url()), { timeout: 20000 }).catch(() => null);
     let idle = 0;
+    const name = url.split("/").pop();
     for (let i = 0; i < MAX_SCROLLS && idle < 3; i++) {
       await ctx.pause();
+      // Wait for the next batch of products, not for the page to go quiet: these storefronts keep polling in the
+      // background, so "network idle" never comes and every scroll would sit out the full timeout.
+      const batch = page.waitForResponse((r) => isGraphql(r) && /operationName=Items/.test(r.url()), { timeout: 6000 }).catch(() => null);
       await page.mouse.wheel(0, 2400);
-      await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
+      await batch;
       await Promise.allSettled(pending);
       const now = bodies.reduce<number>((n, b) => n + parseItemsResponse(b).length, 0);
       idle = now > seen ? 0 : idle + 1;
       seen = now;
-      if (i % 10 === 9) await ctx.checkBlocked();
+      if (i % 10 === 9) {
+        ctx.log(`${name}: scrolled ${i + 1}×, ${now} product(s) so far`);
+        await ctx.checkBlocked();
+      }
     }
     await ctx.checkBlocked();
   } finally {

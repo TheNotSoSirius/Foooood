@@ -93,6 +93,7 @@ function fakeShop(batches: unknown[][], listed: number, loc = "130842", shop = "
       return { status: () => 200 };
     },
     waitForLoadState: async () => {},
+    waitForResponse: async () => null,
     mouse: { wheel: async () => { if (next < batches.length) respond("Items", { data: { items: batches[next++] } }); } },
   };
   return { page, visited };
