@@ -3,6 +3,7 @@
 // later "Items" responses. The adapter searches the way a person does (type in the search box, press Enter, scroll
 // twice) and reads every product object (__typename "ItemsItem") in the page's own GraphQL responses.
 // The local store comes from the saved profile (picked during capture).
+// Woodman's (shopwoodmans.com) is the same Instacart storefront: instacartAdapter() serves both.
 
 import type { Page, Response } from "playwright";
 import type { AdapterContext, ResultItem, StoreAdapter } from "../types";
@@ -102,15 +103,21 @@ export function nameMatches(name: string, term: string): boolean {
  * "shop" ids (e.g. Delivery vs Pickup, which are priced differently). store_ref is "<location>" or
  * "<location>:<shopId>" (e.g. "20764:360185"). Returns an error message, or null when it's fine / nothing to compare.
  */
-export function wrongStore(locations: Set<string>, expected: string | null, shops: Set<string> = new Set()): string | null {
+export function wrongStore(
+  locations: Set<string>,
+  expected: string | null,
+  shops: Set<string> = new Set(),
+  label = "Aldi",
+  storeId = "aldi"
+): string | null {
   if (!expected) return null;
   const [loc, shop] = expected.split(":");
-  const fix = "Run `npm run capture -- aldi`, pick your store and Pickup again, search once, then close the window.";
+  const fix = `Run \`npm run capture -- ${storeId}\`, pick your store and In-Store again, search once, then close the window.`;
   if (locations.size && !locations.has(loc)) {
-    return `priced at Aldi location ${[...locations].join(", ")}, but your store is ${loc}. ${fix}`;
+    return `priced at ${label} location ${[...locations].join(", ")}, but your store is ${loc}. ${fix}`;
   }
   if (shop && shops.size && !shops.has(shop)) {
-    return `priced under Aldi shop ${[...shops].join(", ")}, but yours is ${shop} (Pickup vs Delivery prices differ). ${fix}`;
+    return `priced under ${label} shop ${[...shops].join(", ")}, but yours is ${shop} (In-Store, Pickup and Delivery prices differ). ${fix}`;
   }
   return null;
 }
@@ -183,11 +190,11 @@ async function searchOnce(page: Page, ctx: AdapterContext, term: string, shops: 
   return bodies;
 }
 
-export const aldiAdapter: StoreAdapter = {
-  id: "aldi",
-  async collect(ctx) {
+/** Search every watch-list term on an Instacart-run storefront (Aldi, Woodman's) and return matching prices. */
+export async function collectInstacart(ctx: AdapterContext, site: string, label: string, storeId: string): Promise<ResultItem[]> {
+  {
     const { page } = ctx;
-    const first = await page.goto(SITE, { waitUntil: "domcontentloaded", timeout: 45000 });
+    const first = await page.goto(site, { waitUntil: "domcontentloaded", timeout: 45000 });
     await ctx.checkBlocked(first?.status());
     const all: ResultItem[] = [];
     const locations = new Set<string>();
@@ -202,17 +209,22 @@ export const aldiAdapter: StoreAdapter = {
         if (loc) locations.add(loc);
       }
       // Stop before sending anything if the site isn't pricing the owner's store.
-      const problem = wrongStore(locations, ctx.store.store_ref, shops);
+      const problem = wrongStore(locations, ctx.store.store_ref, shops, label, storeId);
       if (problem) throw new Error(problem);
       const found = resultsFor(bodies, term);
       ctx.log(`"${term}": ${found.length} matching product(s)`);
       all.push(...found);
     }
-    if (locations.size) ctx.log(`priced at Aldi location ${[...locations].join(", ")}, shop ${[...shops].join(", ") || "?"}`);
+    if (locations.size) ctx.log(`priced at ${label} location ${[...locations].join(", ")}, shop ${[...shops].join(", ") || "?"}`);
     if (ctx.terms.length && productsSeen === 0) {
       // Searches returned no product data at all: the site changed, not "Aldi doesn't sell these".
       throw new Error("no product data came back from any search (site may have changed)");
     }
     return all;
-  },
+  }
+}
+
+export const aldiAdapter: StoreAdapter = {
+  id: "aldi",
+  collect: (ctx) => collectInstacart(ctx, SITE, "Aldi", "aldi"),
 };

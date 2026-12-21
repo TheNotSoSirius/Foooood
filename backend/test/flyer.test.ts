@@ -34,7 +34,7 @@ ok(u({ price: 2.49, per: "pack" }).unit_basis === "each", "pack without a size â
 // ---- D1 stand-in
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -229,6 +229,28 @@ const main = async () => {
   p = await prices("cucumber");
   const jw = p.stores.find((s: any) => s.store_id === "jewel");
   ok(jw?.items[0]?.deal.note === "with Jewel-Osco for U" && jw.items[0].unit_price === 0.29, "Jewel deal found by 'cucumber', with its condition");
+
+  // Woodman's: one page of a PDF flyer; meat, fish and non-food are dropped
+  raw.exec("DELETE FROM quota_log");
+  ok((await call("POST", "/admin/collect/flyer/read", { store_id: "woodmans", media_type: "application/zip", data: IMG })).status === 400, "only images or PDF pages");
+  claudeAnswer = {
+    is_price_flyer: true, valid_from: "2026-12-17", valid_to: "2026-12-23",
+    items: [
+      { name: "Bagged Navel Oranges", variants: null, size_text: "3 lb", price: 2.99, quantity: 1, per: "pack", was_price: null, category: "produce", note: null },
+      { name: "Boneless Chicken Breast", variants: null, size_text: null, price: 1.99, quantity: 1, per: "lb", was_price: null, category: "grocery" },
+      { name: "Atlantic Salmon Fillet", variants: null, size_text: null, price: 7.99, quantity: 1, per: "lb", was_price: null, category: "other" },
+      { name: "Spiral Sliced Ham", variants: null, size_text: null, price: 1.49, quantity: 1, per: "lb", was_price: null, category: "grocery" },
+      { name: "Paper Towels", variants: null, size_text: "6 roll", price: 5.99, quantity: 1, per: "pack", was_price: null, category: "other" },
+      { name: "Food Club Large Eggs", variants: null, size_text: "1 dozen", price: 1.99, quantity: 1, per: "pack", was_price: 2.49, category: "grocery", note: "limit 2" },
+    ],
+  };
+  const nReq = claudeRequests.length;
+  r = await call("POST", "/admin/collect/flyer/read", { store_id: "woodmans", media_type: "application/pdf", data: IMG });
+  const sent = claudeRequests[nReq]?.body.messages[0].content;
+  ok(r.status === 200 && sent?.[0].type === "document" && sent[0].source.media_type === "application/pdf" && /page/.test(sent[1].text), "PDF page sent to Claude as a document");
+  const names = (r.body.items ?? []).map((i: any) => i.name);
+  ok(names.length === 2 && names.includes("Bagged Navel Oranges") && names.includes("Food Club Large Eggs"), `meat, fish and non-food dropped; eggs kept (${names.join(", ")})`);
+  ok(r.body.items.find((i: any) => i.name === "Food Club Large Eggs")?.note === "limit 2", "deal condition kept");
 
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);

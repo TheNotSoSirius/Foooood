@@ -158,6 +158,7 @@ struct StoreBadge: View {
         case "patel": Theme.saffron
         case "walmart": .blue
         case "costco": Theme.herb
+        case "woodmans": .teal
         default: .gray
         }
     }

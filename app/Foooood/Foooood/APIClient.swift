@@ -237,7 +237,7 @@ struct ReceiptResponse: Decodable, Sendable {
         let price: Double
         let food: Bool
     }
-    /// aldi | patel | jewel | walmart | costco | other
+    /// aldi | patel | jewel | walmart | costco | woodmans | other
     let store: String
     let storeName: String
     /// YYYY-MM-DD

@@ -680,3 +680,22 @@ design: owner-triggered only.
 - 2026-12-20 first live run: Jewel error "Cannot read properties of null (reading 'state')": Jewel rewrites its URL
   after load and reloads, killing the injected reader → readPage() retries up to 4x, 2.5 s apart.
 - Needs: migration 0013 remote + deploy; load the extension + token; first live tap.
+
+## Woodman's (Bloomingdale, 1 Stratford Dr) — added 2026-12-20
+Owner shops at Woodman's Bloomingdale; wanted all 3 sources.
+- Store row: migration 0014 ('woodmans', source collector, store_ref "130842:360246", "Woodman's Bloomingdale (in store)").
+- Regular prices: shopwoodmans.com = Instacart storefront (store/woodmans-food-markets/storefront), same GraphQL as
+  aldi.us (ItemsItem, price.viewSection.priceValueString, ids items_130842-…). It has an IN-STORE mode (store
+  "44 - Bloomingdale", open 24 h) = location 130842, shop 360246 (seen live in owner's Chrome). aldi.ts now exports
+  collectInstacart(ctx, site, label, storeId) used by both; wrongStore() takes label + store id. No robot check seen.
+  Collector profile: `npm run capture -- woodmans` (ZIP 60108 → In-Store, Bloomingdale; search 2 items; close).
+- Sale prices: weekly flyer = PDF on Google Drive behind http://woodmans.market/BloomingdaleFlyer (10 pages on
+  2026-12-20). collector/src/adapters/woodmans.ts follows the link, downloads drive.google.com/uc?export=download&id=,
+  splits pages with pdf-lib (new dependency: run `npm install` in collector/ on the Mac), sends each page as
+  application/pdf to /admin/collect/flyer/read (Claude document block), merges with Patel's mergePieces. Flyer key =
+  Drive URL + "#" + sha256[0:12] of the bytes (unchanged flyer not re-read). Flyer failure → run status error but
+  shop prices still sent; BlockedError still stops the store.
+- flyer.ts: accepts application/pdf; system prompt now any grocery flyer; tool has `note`; category other covers meat/
+  fish/alcohol/household; readFlyerPiece drops category other, isNonVeg and AD_MEAT names (all flyer stores).
+- Receipts: receipt.ts STORES includes woodmans. App StoreBadge color .teal.
+- Tests: backend flyer.test (PDF + meat/non-food drop), collector test/woodmans.test.ts (17).
