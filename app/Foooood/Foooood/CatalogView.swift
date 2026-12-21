@@ -56,19 +56,6 @@ enum CatalogSection: String, CaseIterable, Identifiable {
     case produce = "Produce", vegetables = "Vegetables", fruits = "Fruits", herbs = "Herbs", all = "Everything"
     var id: String { rawValue }
 
-    /// Fits five segments across an iPhone: "Veggies", "All".
-    var shortName: String {
-        #if os(macOS)
-        rawValue
-        #else
-        switch self {
-        case .vegetables: "Veggies"
-        case .all: "All"
-        default: rawValue
-        }
-        #endif
-    }
-
     func contains(_ section: String) -> Bool {
         switch self {
         case .produce: return ["vegetables", "fruits", "herbs", "produce"].contains(section)
@@ -167,25 +154,35 @@ struct CatalogView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.page)
                 .sectionTitle("Shopping")
-                #if os(macOS)
-                .safeAreaInset(edge: .top, spacing: 0) { filterBar.padding(.top, 8) }
-                #else
-                // iPhone: the filters are part of the page (top of the scroll), so pull-to-refresh moves everything
-                // together. Pinned to the screen they stayed put while the page slid under them.
+                #if os(iOS)
                 .searchable(text: $query, prompt: "Okra, mango, basmati…")
                 #endif
+                // Filters live in the top bar as two menus ("Produce ▾", "All stores ▾"), so the page is all cards
+                // (owner's pick, option C, 2026-12-21). Guarded by sectionActive: the Mac keeps hidden tabs alive.
                 .toolbar { if sectionActive {
-                    ToolbarItem(placement: .primaryAction) {
-                        Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                    #if os(macOS)
+                    ToolbarItem(placement: .primaryAction) { typeMenu }
+                    ToolbarItem(placement: .primaryAction) { storeMenu }
+                    ToolbarItem(placement: .primaryAction) { macSearchField }
+                    ToolbarItem(placement: .primaryAction) { sortMenu }
+                    ToolbarItem(placement: .primaryAction) { UpdatePricesButton() }
+                    #else
+                    ToolbarItem(placement: .topBarLeading) { typeMenu }
+                    ToolbarItem(placement: .topBarLeading) { storeMenu }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        // Sort and Update Prices share one menu on the iPhone, so the bar doesn't overflow.
+                        Menu("More", systemImage: "ellipsis") {
                             Picker("Sort", selection: $sort) {
                                 ForEach(CatalogSort.allCases) { Text($0.rawValue).tag($0) }
                             }
+                            Divider()
+                            Button("Update Jewel & Walmart Prices", systemImage: "arrow.triangle.2.circlepath") {
+                                Task { await PriceUpdater.shared.request() }
+                            }
+                            .disabled(PriceUpdater.shared.isWorking || PriceUpdater.shared.allUpdatedToday)
                         }
-                        .help("Sort by name or by the cheapest price per pound")
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        UpdatePricesButton()
-                    }
+                    #endif
                 } }
                 .navigationDestination(for: CatalogItem.self) { item in
                     CatalogItemView(item: item, api: api)
@@ -201,40 +198,7 @@ struct CatalogView: View {
         .onChange(of: PriceUpdater.shared.savedCount) { Task { await load() } }
     }
 
-    // MARK: Filters
-
-    private var filterBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            #if os(macOS)
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Okra, mango, basmati…", text: $query).textFieldStyle(.plain)
-                if !query.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
-                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 9)
-            .glassEffect(.regular, in: .capsule)
-            #endif
-            #if os(macOS)
-            HStack(spacing: 12) {
-                sectionPicker.fixedSize()
-                storeChips
-            }
-            #else
-            // iPhone: picker and store chips on their own rows, both within the screen's width. (In one row with a
-            // fixed-width picker they were wider than the screen and pushed the whole page sideways.)
-            sectionPicker
-            storeChips
-            #endif
-        }
-        .padding(.horizontal, horizontalPadding)
-        .padding(.bottom, 10)
-        #if os(macOS)
-        .background(.bar)
-        #endif
-    }
+    // MARK: Filters (top-bar menus)
 
     private var horizontalPadding: CGFloat {
         #if os(macOS)
@@ -244,45 +208,81 @@ struct CatalogView: View {
         #endif
     }
 
-    private var sectionPicker: some View {
-        Picker("Section", selection: $section) {
-            ForEach(CatalogSection.allCases) { Text($0.shortName).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+    private var stores: [CatalogResponse.Store] {
+        if case .loaded(let response) = phase { return response.stores }
+        return []
     }
 
-    @ViewBuilder
-    private var storeChips: some View {
-        if case .loaded(let response) = phase, response.stores.count > 1 {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    storeChip(id: nil, name: "All stores")
-                    ForEach(response.stores) { storeChip(id: $0.storeId, name: $0.name) }
+    /// "Produce ▾": which kinds of items to show.
+    private var typeMenu: some View {
+        Menu {
+            Picker("Show", selection: $section) {
+                ForEach(CatalogSection.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            menuLabel(section.rawValue)
+        }
+        .help("Which items to show")
+        .accessibilityLabel("Show \(section.rawValue)")
+    }
+
+    /// "All stores ▾" / "Woodman's ▾": one store, or every store.
+    private var storeMenu: some View {
+        let name = storeFilter.flatMap { id in stores.first { $0.storeId == id }?.name } ?? "All stores"
+        return Menu {
+            Picker("Store", selection: $storeFilter) {
+                Text("All stores").tag(String?.none)
+                ForEach(stores) { store in
+                    Text("\(store.name)  ·  \(store.items)").tag(Optional(store.storeId))
                 }
             }
-            .scrollClipDisabled()
-        }
-    }
-
-    private func storeChip(id: String?, name: String) -> some View {
-        let selected = storeFilter == id
-        let color = id.map(StoreBadge.color) ?? Theme.saffron
-        return Button {
-            withAnimation(.snappy) { storeFilter = selected && id != nil ? nil : id }
+            .pickerStyle(.inline)
         } label: {
             HStack(spacing: 5) {
-                if id != nil { Circle().fill(selected ? .white : color).frame(width: 7, height: 7) }
-                Text(name).lineLimit(1).fixedSize()
+                if let id = storeFilter {
+                    Circle().fill(StoreBadge.color(id)).frame(width: 8, height: 8)
+                }
+                menuLabel(name)
             }
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 11).padding(.vertical, 6)
-            .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .background(selected ? AnyShapeStyle(color) : AnyShapeStyle(.quaternary), in: .capsule)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help("Show one store's prices")
+        .accessibilityLabel("Store: \(name)")
     }
+
+    private func menuLabel(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title).fontWeight(.semibold).lineLimit(1)
+            Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+        }
+        .fixedSize()
+    }
+
+    private var sortMenu: some View {
+        Menu("Sort", systemImage: "arrow.up.arrow.down") {
+            Picker("Sort", selection: $sort) {
+                ForEach(CatalogSort.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.inline)
+        }
+        .help("Sort by name or by the cheapest price per pound")
+    }
+
+    #if os(macOS)
+    /// The Mac's search field, in the toolbar next to the filter menus.
+    private var macSearchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Okra, mango, basmati…", text: $query).textFieldStyle(.plain)
+            if !query.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 210)
+    }
+    #endif
 
     // MARK: Content
 
@@ -307,9 +307,6 @@ struct CatalogView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
-                        #if os(iOS)
-                        filterBar.padding(.top, 4)
-                        #endif
                         PriceUpdateStatus(card: true)
                             .padding(.horizontal, horizontalPadding)
                             .padding(.top, 12)

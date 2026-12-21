@@ -787,3 +787,7 @@ listing we already read for its price (matches the product, no extra crawling, n
   picker + store chips. Fix: iPhone stacks picker (short labels "Veggies", "All") and chips (scrollClipDisabled) on
   separate rows, 16 pt side padding; Mac keeps one row. Detail header uses ViewThatFits: picture+title+Add in one row
   when it fits, else Add under them; title lineLimit 2, minimumScaleFactor 0.7.
+- 2026-12-21 owner picked option C for Shopping filters on BOTH platforms: no filter strip on the page; top-bar menus
+  typeMenu ("Produce ▾", inline Picker of CatalogSection) and storeMenu ("All stores ▾" / colored dot + store name,
+  Picker over String?). Mac toolbar: type, store, search field (210 pt), sort, Update Prices. iPhone: type + store at
+  topBarLeading; one ⋯ menu (Sort picker + "Update Jewel & Walmart Prices") at topBarTrailing; .searchable as before.
