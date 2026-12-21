@@ -11,7 +11,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -48,10 +48,14 @@ const main = async () => {
   const org = fallbackItem("O Organics Organic Baby Carrots 16 oz");
   ok(org.item === "baby carrot" && org.organic, "fallback: brand + organic flag");
   ok(fallbackItem("Fresh Cherries").item === "cherry", "fallback: -ies → -y");
+  ok(fallbackItem("Roastable Brussel Sprouts Ha Ame").group === "brussels sprout", "fallback: brussel/brussels sprouts");
+  ok(fallbackItem("Celery Quality Rich Antioxidant").group === "celery" && fallbackItem("Celery Quality Rich Antioxidant").item === "celery", "fallback: marketing words dropped");
+  ok(fallbackItem("Ha Ame Mystery Root").group === "ha ame mystery root", "fallback: no known item → whole cleaned name, not one word");
+  ok(fallbackItem("Clancy's Wavy Potato Chips").group !== "potato" && fallbackItem("Mango Juice 52 oz").group === "mango juice", "fallback: processed foods keep their own row");
   ok(fallbackItem("Spinach Baby").group === "spinach" && fallbackItem("Pear Asian").group === "pear", "fallback: basic item found anywhere in the name");
   ok(fallbackItem("Bananas, approximately 1 lb").group === "banana" && fallbackItem("Sweet Potatoes 3 lb").group === "sweet potato", "fallback: 'approximately' ignored; most specific basic item wins");
   ok(fallbackItem("Grade A Assorted Peppers").group === "pepper" && fallbackItem("Apple Variety Pack").group === "apple", "fallback: one-letter and filler words skipped");
-  ok(fallbackItem("Honeycrisp Apples 3 lb").group === "apple" && fallbackItem("Red Onion").group === "onion", "fallback: basic item = last word");
+  ok(fallbackItem("Honeycrisp Apples 3 lb").group === "apple" && fallbackItem("Red Onion").group === "onion", "fallback: basic item found");
 
   // Claude names new products once
   const now = new Date().toISOString();
@@ -77,10 +81,17 @@ const main = async () => {
   ok(r.named === 0 && calls.length === 1, "already named → no Claude call");
   add(5, "aldi", "Mystery Thing");
   r = await nameItems(DB, { key: "k", dailyCap: 5 });
-  ok((raw.prepare("SELECT item FROM item_names WHERE name_norm = 'mystery thing'").get() as any)?.item === "mystery thing" && calls.length === 2, "bad answer → cleaned name kept instead (not asked again)");
+  const stop = raw.prepare("SELECT item, source, attempts FROM item_names WHERE name_norm = 'mystery thing'").get() as any;
+  ok(stop?.source === "fallback" && stop.attempts === 1 && calls.length === 2, "bad answer → saved as a stopgap, not as Claude's name");
   await nameItems(DB, { key: "k", dailyCap: 5 });
-  ok(calls.length === 2, "…and not sent to Claude again");
-  // Named before groups existed → named again once
+  ok(calls.length === 2, "…not sent again right away");
+  raw.exec("UPDATE item_names SET decided_at = '2000-01-01' WHERE name_norm = 'mystery thing'");
+  await nameItems(DB, { key: "k", dailyCap: 5 });
+  ok(calls.length === 3, "…but tried again after 6 hours");
+  raw.exec("UPDATE item_names SET decided_at = '2000-01-01', attempts = 3 WHERE name_norm = 'mystery thing'");
+  await nameItems(DB, { key: "k", dailyCap: 5 });
+  ok(calls.length === 3, "…and given up on after 3 tries");
+  // A Claude row without a group (from before groups existed) → named again once
   raw.exec("UPDATE item_names SET grp = NULL WHERE name_norm = 'yellow onions 3 lb'");
   const n0 = calls.length;
   r = await nameItems(DB, { key: "k", dailyCap: 5 });

@@ -23,7 +23,11 @@ const NOISE = new Set(
     "ct count lb lbs pound pounds oz ounce ounces kg g gram grams bunch bunches head heads large small medium jumbo mini " +
     "premium select farms farm signature o organics marketside food club simply nature great value little salad bar " +
     "the of and with in to for by est approx about value pk ready grade assorted assortment variety mix mixed medley " +
-    "approximately avg average per size sized whole count pieces piece wt weight sold"
+    "approximately avg average per size sized whole count pieces piece wt weight sold " +
+    // marketing words stores put in names
+    "quality rich antioxidant antioxidants roastable roasting crisp crispy crunchy healthy delicious tasty natural " +
+    "naturally grown locally local usda non gmo certified perfect best favorite family super ultra extra fancy choice " +
+    "hand picked picked washed trimmed ready snacking seasonal premium gourmet"
   ).split(" ")
 );
 
@@ -34,7 +38,7 @@ const singular = (w: string) =>
 // in any order ("Spinach Baby", "Pear Asian", "Bananas, approximately 1 lb"), so the basic item is FOUND in the
 // name rather than taken from its last word.
 const BASICS = (
-  "sweet potato|green onion|spring onion|bell pepper|chili pepper|hot pepper|bok choy|brussels sprout|collard green|" +
+  "sweet potato|green onion|spring onion|bell pepper|chili pepper|hot pepper|bok choy|brussels sprout|brussel sprout|collard green|" +
   "mustard green|turnip green|swiss chard|green bean|snap pea|snow pea|sugar snap|bean sprout|curry leaf|curry leave|" +
   "passion fruit|dragon fruit|star fruit|jack fruit|jackfruit|kiwi fruit|kiwifruit|grapefruit|watermelon|honeydew|" +
   "cantaloupe|pineapple|pomegranate|persimmon|clementine|mandarin|tangerine|nectarine|blackberry|blueberry|" +
@@ -48,6 +52,10 @@ const BASICS = (
   "salad|slaw"
 ).split("|");
 
+const PROCESSED = new Set(
+  "chip crisp juice sauce soup dip salsa jam jelly preserve pie cake bar snack dressing powder paste puree smoothie drink cookie bread muffin cracker candy chocolate syrup vinegar oil pickle".split(" ")
+);
+
 /**
  * Until Claude names a product: its words without brands, sizes, packaging or "organic", singular. The basic item is
  * the first known item found in the name ("Spinach Baby" → spinach, "Pear Asian" → pear); else its last real word.
@@ -58,8 +66,12 @@ export function fallbackItem(name: string): ItemName {
   const kept = words.filter((w) => w !== "organic" && w.length > 1 && !NOISE.has(w) && !/^\d/.test(w)).map(singular);
   const item = (kept.join(" ") || normName(name)).slice(0, 40);
   const text = ` ${kept.join(" ")} `;
-  const basic = BASICS.find((b) => text.includes(` ${b} `));
-  return { item, group: basic ?? kept[kept.length - 1] ?? item, organic };
+  // "Potato Chips", "Mango Juice": made from produce, but not the produce itself.
+  const madeFrom = kept.some((w) => PROCESSED.has(w));
+  const found = madeFrom ? undefined : BASICS.find((b) => text.includes(` ${b} `));
+  const basic = found === "brussel sprout" ? "brussels sprout" : found;
+  // No known item in the name: the whole cleaned name is safer than guessing one word of it.
+  return { item, group: basic ?? item, organic };
 }
 
 export interface ItemName {
@@ -70,14 +82,12 @@ export interface ItemName {
   organic: boolean;
 }
 
-/** Named products. A name from before groups existed (grp NULL) gets its variety's last word until it's renamed. */
+/** Names Claude gave. Stopgap rows aren't returned: catalog() works them out fresh with today's fallbackItem(). */
 export async function itemNames(db: D1Database): Promise<Map<string, ItemName>> {
   const rows = await db
-    .prepare("SELECT name_norm, item, grp, organic FROM item_names")
-    .all<{ name_norm: string; item: string; grp: string | null; organic: number }>();
-  return new Map(
-    rows.results.map((r) => [r.name_norm, { item: r.item, group: r.grp ?? r.item.split(" ").pop() ?? r.item, organic: r.organic === 1 }])
-  );
+    .prepare("SELECT name_norm, item, grp, organic FROM item_names WHERE source = 'claude' AND grp IS NOT NULL")
+    .all<{ name_norm: string; item: string; grp: string; organic: number }>();
+  return new Map(rows.results.map((r) => [r.name_norm, { item: r.item, group: r.grp, organic: r.organic === 1 }]));
 }
 
 const TOOL = {
@@ -132,9 +142,18 @@ const ITEM_RE = /^[a-z][a-z0-9 '&-]{1,39}$/;
  */
 export async function nameItems(db: D1Database, cfg: { key: string; model?: string; dailyCap?: string | number }) {
   if (!cfg.key) return { named: 0, left: 0, reason: "no ANTHROPIC_API_KEY" };
-  // Names from before groups existed (grp NULL) are named again too.
+  // Done: named by Claude (with a group), or a stopgap tried 3 times, or one tried in the last 6 hours.
+  const retryAfter = new Date(Date.now() - 6 * 3600000).toISOString();
   const known = new Set(
-    (await db.prepare("SELECT name_norm FROM item_names WHERE grp IS NOT NULL").all<{ name_norm: string }>()).results.map((r) => r.name_norm)
+    (
+      await db
+        .prepare(
+          `SELECT name_norm FROM item_names
+            WHERE (source = 'claude' AND grp IS NOT NULL) OR (source = 'fallback' AND (attempts >= 3 OR decided_at > ?1))`
+        )
+        .bind(retryAfter)
+        .all<{ name_norm: string }>()
+    ).results.map((r) => r.name_norm)
   );
   const since = new Date(Date.now() - FRESH_DAYS * 86400000).toISOString();
   const names = (
@@ -169,14 +188,14 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
     const now = new Date().toISOString();
     const stmts: D1PreparedStatement[] = [];
     const answered = new Set<number>();
-    const save = (norm: string, n: ItemName) =>
+    const save = (norm: string, n: ItemName, source: "claude" | "fallback") =>
       db
         .prepare(
-          `INSERT INTO item_names (name_norm, item, grp, organic, decided_at) VALUES (?1, ?2, ?3, ?4, ?5)
+          `INSERT INTO item_names (name_norm, item, grp, organic, decided_at, source, attempts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
            ON CONFLICT(name_norm) DO UPDATE SET item = excluded.item, grp = excluded.grp, organic = excluded.organic,
-                                                decided_at = excluded.decided_at`
+                  decided_at = excluded.decided_at, source = excluded.source, attempts = item_names.attempts + 1`
         )
-        .bind(norm, n.item, n.group, n.organic ? 1 : 0, now);
+        .bind(norm, n.item, n.group, n.organic ? 1 : 0, now, source);
     for (const raw of Array.isArray(input.items) ? input.items : []) {
       const r = raw as { id?: unknown; item?: unknown; group?: unknown; organic?: unknown };
       const i = Number(r.id);
@@ -186,12 +205,13 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
       const group = clean(r.group) || item;
       if (!entry || !ITEM_RE.test(item) || !ITEM_RE.test(group) || answered.has(i)) continue;
       answered.add(i);
-      stmts.push(save(entry[0], { item, group, organic: r.organic === true }));
+      stmts.push(save(entry[0], { item, group, organic: r.organic === true }, "claude"));
     }
-    // Names Claude skipped or answered badly keep the cleaned-up name, so they aren't sent again every run.
+    // Names Claude skipped or answered badly: marked as stopgaps (shown with today's fallback rules), tried again
+    // after 6 hours, at most 3 times — not sent again every run, and never kept as if Claude had named them.
     batch.forEach(([norm, name], i) => {
       if (answered.has(i)) return;
-      stmts.push(save(norm, fallbackItem(name)));
+      stmts.push(save(norm, fallbackItem(name), "fallback"));
     });
     for (let j = 0; j < stmts.length; j += 100) await db.batch(stmts.slice(j, j + 100));
     named += stmts.length;

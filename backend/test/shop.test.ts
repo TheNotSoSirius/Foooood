@@ -19,7 +19,7 @@ ok(candKey("aldi", "Russet Potatoes, 5 lb!", "5 lb") === "aldi|russet potatoes 5
 
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -130,7 +130,8 @@ const main = async () => {
   const russet = potatoRow?.varieties?.find((v: any) => v.item === "russet potato");
   ok(cat.status === 200 && potatoRow && russet?.stores.length === 2, "catalog: one 'potato' row; russet potatoes inside it, two stores");
   ok(potatoRow?.stores[0].store_id === "walmart" && potatoRow.stores[0].best.unit_price === 1.09, "catalog: row lists each store's cheapest potato, cheapest store first");
-  ok(russet?.options.length === 2 && potatoRow.options.length === 0 && potatoRow.varieties.length >= 2, "catalog: products live in the varieties (russet, sweet…)");
+  ok(russet?.options.length === 2 && potatoRow.options.length === 0, "catalog: products live in the varieties");
+  ok(cj.items.some((i: any) => i.item === "sweet potato") && !potatoRow.varieties.some((v: any) => /chip/.test(v.item)), "catalog: sweet potato its own row; chips not under potato");
   const okra = cj.items.find((i: any) => i.item === "okra");
   ok(okra?.section === "vegetables" && okra.varieties[0].item === "okra" && okra.stores[0].best.price === 2.99 && okra.stores[0].best.regular_price === 3.49 && okra.stores[0].best.url === "https://shopwoodmans.com/x", "catalog: unnamed product grouped by its own words; newest price, sale, link");
   ok(cj.items.some((i: any) => i.item === "cilantro" && i.section === "produce"), "catalog: running deals included");

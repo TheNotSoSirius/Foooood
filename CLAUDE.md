@@ -757,3 +757,9 @@ Owner: Search out of the tab bar (it's in Tonight); new Shopping tab browsing ev
   "Baby". Fix: PER_CALL 60, CALLS_PER_RUN 12 (720/run), CATALOG_DAILY_CAP 80. fallbackItem now FINDS a known basic item
   anywhere in the name (BASICS list, most specific first: "Spinach Baby" → spinach, "Pear Asian" → pear) and ignores
   approximately/avg/per/size….
+- 2026-12-21 BUG: skipped names were SAVED with the old last-word stopgap ("Roastable Brussel Sprouts Ha Ame" → "ame",
+  "Celery Quality Rich Antioxidant" → "antioxidant") and never retried. Migration 0018 clears item_names and adds
+  source ('claude' | 'fallback') + attempts. itemNames() returns Claude rows only; stopgaps are recomputed on read with
+  the current fallbackItem() and retried after 6 h, max 3 tries. fallbackItem: marketing words dropped (quality, rich,
+  antioxidant, roastable…), brussel→brussels sprout, PROCESSED words (chip, juice, sauce…) keep their own row, and with
+  no known item the group is the whole cleaned name (never one stray word).
