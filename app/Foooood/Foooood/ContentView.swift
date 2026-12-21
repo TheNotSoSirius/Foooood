@@ -9,6 +9,9 @@ import SwiftUI
 /// Which tab is showing, shared with the menu bar commands (⌘1–3, ⌘N, ⌘F) and widget links (foooood://…).
 @Observable
 final class AppRouter {
+    /// The one router every screen uses directly (see PreferencesStore.shared).
+    static let shared = AppRouter()
+
     enum Tab: Hashable { case tonight, kitchen, recipes }
     var tab: Tab = .tonight
     /// Bumped by ⌘N: the shopping list focuses its add field.
@@ -37,7 +40,7 @@ struct ContentView: View {
     private let api = APIClient()
     @Query(filter: #Predicate<ShoppingItem> { !$0.haveIt && !$0.bought }) private var toBuy: [ShoppingItem]
     @Query private var inventory: [InventoryItem]
-    @Environment(AppRouter.self) private var router
+    private var router: AppRouter { .shared }
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @State private var pendingSync: Task<Void, Never>?

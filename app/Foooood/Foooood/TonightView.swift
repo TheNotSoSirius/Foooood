@@ -12,7 +12,7 @@ import SwiftUI
 struct TonightView: View {
     let api: APIClient
     private var favorites: FavoritesStore { .shared }
-    @Environment(PreferencesStore.self) private var prefs
+    private var prefs: PreferencesStore { .shared }
     @Environment(\.modelContext) private var context
     @State private var showingPreferences = false
     @State private var phase: LoadPhase<[FeedVideo]>
@@ -26,7 +26,7 @@ struct TonightView: View {
     @State private var fromWhatIHave = false
     @State private var showingWeek = false
     /// Optional so previews work without it.
-    @Environment(AppRouter.self) private var router: AppRouter?
+    private var router: AppRouter? { .shared }
     @Query private var kept: [KeptRecipe]
     private var plannedTonight: [FeedVideo] {
         kept.filter { $0.plannedFor.map(Calendar.current.isDateInToday) ?? false }.compactMap(\.video)

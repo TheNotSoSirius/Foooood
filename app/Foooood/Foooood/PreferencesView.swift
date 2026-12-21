@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct PreferencesView: View {
-    @Environment(PreferencesStore.self) private var prefs
+    private var prefs: PreferencesStore { .shared }
     @Environment(\.dismiss) private var dismiss
     @State private var newDislike = ""
     @FocusState private var addingFocused: Bool

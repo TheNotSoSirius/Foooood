@@ -24,7 +24,7 @@ struct ShoppingListView: View {
     @AppStorage("listByAisle") private var byAisle = false
     @State private var showingReceipt = false
     /// Optional so previews work without it.
-    @Environment(AppRouter.self) private var router: AppRouter?
+    private var router: AppRouter? { .shared }
     @State private var showingSpending = false
     @State private var sectionByKey: [String: StoreSection] = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
     private let api = APIClient()

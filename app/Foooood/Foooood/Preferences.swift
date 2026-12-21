@@ -10,6 +10,9 @@ import Observation
 
 @Observable
 final class PreferencesStore {
+    /// The one store every screen uses directly (the Mac sidebar layout lost environment values on switching).
+    static let shared = PreferencesStore()
+
     /// Regional styles to choose from (matches how Claude labels recipes).
     static let allRegions = [
         "Punjabi", "South Indian", "Gujarati", "Maharashtrian", "Bengali",

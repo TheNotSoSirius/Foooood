@@ -12,7 +12,7 @@ import SwiftUI
 struct SearchView: View {
     let api: APIClient
     private var favorites: FavoritesStore { .shared }
-    @Environment(PreferencesStore.self) private var prefs
+    private var prefs: PreferencesStore { .shared }
     @State private var query: String
     @State private var phase: LoadPhase<SearchResponse>
 

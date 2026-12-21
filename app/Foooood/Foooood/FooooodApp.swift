@@ -21,8 +21,8 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
 
 @main
 struct FooooodApp: App {
-    @State private var prefs = PreferencesStore()
-    @State private var router = AppRouter()
+    @State private var prefs = PreferencesStore.shared
+    @State private var router = AppRouter.shared
     /// Favorite channels, for every window and sheet (provided here, at the top, so no screen is without them).
     @State private var favorites = FavoritesStore.shared
 
