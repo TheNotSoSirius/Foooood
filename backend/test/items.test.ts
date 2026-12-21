@@ -1,0 +1,96 @@
+// Shopping tab grouping: product names → plain items (Claude once, kept), fallback cleaning, best store per item.
+import Database from "better-sqlite3";
+import { readFileSync } from "node:fs";
+import { fallbackItem, nameItems } from "../src/items";
+import { groupItem, type Candidate } from "../src/shop";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+let failures = 0;
+const ok = (cond: unknown, msg: string) => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${msg}`);
+  if (!cond) failures++;
+};
+const raw = new Database(":memory:");
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql"]) {
+  raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
+}
+const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
+const stmt = (sql: string, params: unknown[] = []): any => ({
+  bind: (...p: unknown[]) => stmt(sql, p),
+  run: async () => ({ meta: { changes: raw.prepare(sql).run(...args(sql, params)).changes } }),
+  all: async () => ({ results: raw.prepare(sql).all(...args(sql, params)) }),
+  first: async () => raw.prepare(sql).get(...args(sql, params)) ?? null,
+  _run: () => {
+    const s = raw.prepare(sql);
+    return s.reader ? { results: s.all(...args(sql, params)), meta: {} } : { meta: { changes: s.run(...args(sql, params)).changes } };
+  },
+});
+const DB = { prepare: (sql: string) => stmt(sql), batch: async (x: any[]) => raw.transaction(() => x.map((s) => s._run()))() } as unknown as D1Database;
+
+let calls: any[] = [];
+let answer: (lines: string[]) => any = () => ({ items: [] });
+globalThis.fetch = (async (_input: any, init?: any) => {
+  const body = JSON.parse(init.body);
+  calls.push(body);
+  const lines = String(body.messages[0].content[0].text).split("\n");
+  return new Response(JSON.stringify({ content: [{ type: "tool_use", name: "name_items", input: answer(lines) }] }), { status: 200 });
+}) as typeof fetch;
+
+const cand = (store: string, name: string, price: number, unit: number | null, basis: string | null, extra: Partial<Candidate> = {}): Candidate => ({
+  cand_key: `${store}|${name}`, store_id: store, store_name: store, name, size_text: null, price, unit_price: unit, unit_basis: basis,
+  source: "shelf", quantity: 1, per: null, note: null, valid_to: null, observed_at: "2026-12-20", section: "vegetables", ...extra,
+});
+
+const main = async () => {
+  // fallback cleaning
+  ok(fallbackItem("Yellow Onion - 3 Lb").item === "yellow onion", "fallback: size dropped");
+  ok(fallbackItem("Fresh Yellow Onions, 3 lb Bag").item === "yellow onion", "fallback: fresh/bag/plural dropped");
+  const org = fallbackItem("O Organics Organic Baby Carrots 16 oz");
+  ok(org.item === "baby carrot" && org.organic, "fallback: brand + organic flag");
+  ok(fallbackItem("Fresh Cherries").item === "cherry", "fallback: -ies → -y");
+
+  // Claude names new products once
+  const now = new Date().toISOString();
+  const add = (id: number, store: string, name: string) => raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, store, `p${id}`, name, now);
+  add(1, "aldi", "Yellow Onions 3 lb");
+  add(2, "woodmans", "Fresh Yellow Onions, 3 lb Bag");
+  add(3, "walmart", "Yellow Onions 3 lb"); // same name as Aldi's: named once
+  add(4, "jewel", "O Organics Organic Baby Spinach - 5 Oz");
+  answer = (lines) => ({
+    items: lines.map((l) => {
+      const [id, name] = [l.split(":")[0], l.slice(l.indexOf(":") + 2)];
+      return { id, item: /spinach/i.test(name) ? "baby spinach" : /onion/i.test(name) ? "yellow onion" : "BAD NAME!!", organic: /organic/i.test(name) };
+    }),
+  });
+  let r = await nameItems(DB, { key: "k", dailyCap: 5 });
+  const rows = raw.prepare("SELECT name_norm, item, organic FROM item_names ORDER BY name_norm").all() as any[];
+  ok(r.named === 3 && rows.length === 3 && calls.length === 1, `3 distinct names named in one call (${r.named})`);
+  ok(rows.find((x) => /spinach/.test(x.name_norm))?.organic === 1, "organic flag kept");
+  ok(calls[0].tool_choice.name === "name_items", "forced tool call");
+  r = await nameItems(DB, { key: "k", dailyCap: 5 });
+  ok(r.named === 0 && calls.length === 1, "already named → no Claude call");
+  add(5, "aldi", "Mystery Thing");
+  r = await nameItems(DB, { key: "k", dailyCap: 5 });
+  ok((raw.prepare("SELECT item FROM item_names WHERE name_norm = 'mystery thing'").get() as any)?.item === "mystery thing" && calls.length === 2, "bad answer → cleaned name kept instead (not asked again)");
+  await nameItems(DB, { key: "k", dailyCap: 5 });
+  ok(calls.length === 2, "…and not sent to Claude again");
+  raw.exec("UPDATE quota_log SET count = 99 WHERE kind = 'catalog'");
+  const before = calls.length;
+  await nameItems(DB, { key: "k", dailyCap: 5 });
+  ok(calls.length === before, "daily cap respected");
+
+  // grouping: best per store in the row's unit
+  const g = groupItem("yellow onion", [
+    cand("aldi", "Yellow Onions 3 lb", 2.49, 1.83, "kg"),
+    cand("woodmans", "White Onion loose", 0.99, 2.18, "kg"),
+    cand("woodmans", "Yellow Onion Bag 5 lb", 3.99, 1.76, "kg"),
+    cand("walmart", "Fresh Yellow Onion, Each", 0.75, 0.75, "each"),
+  ]);
+  ok(g.stores.map((s) => s.store_id).join(",") === "woodmans,aldi,walmart", `stores by cost per kg, per-each store last (${g.stores.map((s) => s.store_id)})`);
+  ok(g.stores[0].best.name === "Yellow Onion Bag 5 lb", "each store's cheapest per kg option");
+  ok(g.options.length === 4 && g.section === "vegetables", "all options kept, section");
+
+  console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
+  process.exit(failures ? 1 : 0);
+};
+main();

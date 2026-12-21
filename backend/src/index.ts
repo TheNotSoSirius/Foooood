@@ -8,7 +8,8 @@
 //              POST /admin/collect/flyer/tiles (Flipp weekly-ad tiles → deal terms, via Claude)
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Shopping (S2): POST /v1/match (list items → matching products, judged by Claude once), POST /v1/match/feedback
-// Shopping tab: GET /v1/catalog (every current price at every store + running deals, for browsing)
+// Shopping tab: GET /v1/catalog (one row per item: every store's best price + all products behind it);
+//   products are named by Claude once (items.ts, cron + GET /admin/catalog/name)
 // Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
 // Sync: POST /v1/sync/push, GET /v1/sync/pull?since=N (Bearer token; device-encrypted records, newest change wins)
 // Update Prices: POST+GET /v1/price-refresh (app), GET /admin/browser/next + POST /admin/browser/result (our Chrome
@@ -28,6 +29,7 @@ import {
 } from "./collect";
 import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
 import { catalog, matchItems, saveFeedback } from "./shop";
+import { nameItems } from "./items";
 import { makePlan } from "./plan";
 import { shelfLife } from "./shelf";
 import { readReceipt } from "./receipt";
@@ -45,6 +47,7 @@ export interface Env {
   MATCH_DAILY_CAP?: string;
   SHELF_DAILY_CAP?: string;
   RECEIPT_DAILY_CAP?: string;
+  CATALOG_DAILY_CAP?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -92,6 +95,9 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
         return json(await listWatch(env.DB));
       case "/admin/browser/next":
         return json(await nextJob(env.DB));
+      case "/admin/catalog/name":
+        // Name the product backlog now instead of waiting for the 30-minute cron (same daily cap).
+        return json(await nameItems(env.DB, { ...claudeConfig(env), dailyCap: env.CATALOG_DAILY_CAP }));
       default:
         return json({ error: "method_not_allowed" }, 405);
     }
@@ -329,7 +335,14 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     // "*/30 * * * *": read the recipe backlog. Daily "0 11 * * *": 30-day purge + channel refresh.
     if (controller.cron === EXTRACT_CRON) {
-      ctx.waitUntil(extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))));
+      // Read the recipe backlog; and for the Shopping tab, name new products ("Fresh Yellow Onions, 3 lb Bag" →
+      // "yellow onion"), a few hundred per run. One promise, so the run lasts until both are done.
+      ctx.waitUntil(
+        Promise.all([
+          extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))),
+          nameItems(env.DB, { ...claudeConfig(env), dailyCap: env.CATALOG_DAILY_CAP }).then((r) => console.log("name items", JSON.stringify(r))),
+        ])
+      );
     } else {
       ctx.waitUntil(
         Promise.all([purge(env.DB, env.YOUTUBE_API_KEY), purgePrices(env.DB)]).then(([youtube, prices]) =>
