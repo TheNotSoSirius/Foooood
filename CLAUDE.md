@@ -778,3 +778,8 @@ listing we already read for its price (matches the product, no extra crawling, n
 - 2026-12-21 owner: Jewel/Walmart "Update Prices" button + status moved from Kitchen › List to the Shopping tab
   (status = PriceUpdateStatus(card: true) at the top of the grid; CatalogView .task loads PriceUpdater). The List
   still reloads its prices when PriceUpdater.savedCount changes.
+- 2026-12-21 owner: Mac navigation should look like the iPhone's tab bar. MacSidebar replaced by MacTabBar: floating
+  glass capsule (glassEffect .capsule + soft shadow) centered at the bottom via .safeAreaInset(edge: .bottom) on the
+  kept-alive sections ZStack, so pages scroll under it. Each tab = SF Symbol (fill when selected) over a caption label,
+  88×50, accent color + matchedGeometry glass highlight when selected; Kitchen shows a red count badge like iOS.
+  Sections are still kept alive (never torn down) — see the AttributeGraph note above.
