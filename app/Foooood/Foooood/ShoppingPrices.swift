@@ -55,6 +55,8 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
     var regularPrice: Double? = nil
     /// Catalog only: the product's page at the store.
     var url: String? = nil
+    /// Catalog only: an organic product.
+    var organic: Bool? = nil
 
     var id: String { candKey }
 

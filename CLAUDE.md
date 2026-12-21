@@ -727,3 +727,13 @@ Owner: Search out of the tab bar (it's in Tonight); new Shopping tab browsing ev
   addToShoppingList(name:) + matchFeedback(yes) so the list shows that product. ✓ when already on the list.
   Update Prices button in its toolbar too; reloads when new Jewel/Walmart prices land. StoreMatch gained optional
   section / regularPrice / url.
+- 2026-12-20 owner: ONE ROW PER ITEM with all stores' prices. Backend items.ts + migration 0016 item_names
+  (name_norm → item, organic): Claude (tool name_items, 150 names/call, ≤3 calls per 30-min cron, CATALOG_DAILY_CAP 40,
+  quota kind 'catalog'; GET /admin/catalog/name runs it now) names each product name once ("Fresh Yellow Onions, 3 lb
+  Bag" → "yellow onion"); bad/missing answers keep fallbackItem() (drops brands/sizes/packaging/organic, singular) so
+  they aren't re-sent. /v1/catalog now returns { items: [{ item, section, stores: [{store_id, store_name, best}],
+  options }], stores, products, unnamed }; groupItem(): row unit = most common unit_basis; each store's best = an option
+  in that unit first, then lowest cost; stores cheapest first. Cron extract + naming share ONE waitUntil (tests await
+  the last waitUntil). App CatalogView: rows = item title + FoodIcon + FlowLayout of "StoreBadge $0.89/lb" per store
+  (cheapest green bold, tag icon for ads); ＋/swipe/context adds the ITEM name to the list; tap → CatalogItemView: every
+  option by store with its own ＋ (adds that product name + matchFeedback yes). Sort: Name / Cheapest per lb.
