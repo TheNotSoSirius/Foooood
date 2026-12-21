@@ -648,3 +648,31 @@ delete, because the log is merged as a union across devices). At Home › ⋯ �
 ## Open questions
 - Extraction model: Claude Haiku-class (default, better with Hindi) vs Cloudflare Workers AI (free tier).
   Owner leaning Claude; revisit after M3 by comparing a sample.
+
+## Update Prices: Jewel + Walmart fruits & vegetables (2026-12-20)
+Owner wants live Jewel/Walmart produce prices. Claude DECLINED any scheduled/unattended read of those sites (they block
+automated browsing; a timer driving his logged-in browser would route around that), also at twice a week. AGREED
+design: owner-triggered only.
+- App: List toolbar "Update Prices" (UpdatePricesButton, PriceRefresh.swift; PriceUpdater.shared polls every 5 s while
+  queued/running, reloads list prices when a store's new prices land). PriceUpdateStatus row under Where to Buy: per
+  store "312 prices · today 7:12 PM" / "waiting for the Mac…" / "reading prices…" / "needs you: …" (chili).
+- Server (src/browser.ts, migration 0013 price_refreshes): POST /v1/price-refresh queues jewel + walmart (one open
+  request per store; REFRESHES_PER_DAY = 2 per store per Chicago day, expired ones don't count); GET /v1/price-refresh =
+  status; GET /admin/browser/next (extension claims oldest queued → running); POST /admin/browser/result. Queued >30 min
+  → expired (Mac asleep); running >20 min → error. A blocked/error run saves NOTHING; "ok" with 0 usable prices =
+  error. Prices → products + price_observations (source 'collector', term "fresh vegetables"/"fresh fruits",
+  run_id "refresh:<id>"), so /v1/match and plans use them like Aldi's. Meat names dropped (isNonVeg). Size: weight in
+  the name wins, else price ÷ weight unit price ($1.08 at $1.54/lb → 0.7 lb), else count. test/browser.test.ts.
+- Extension (extension/, MV3 "Foooood Price Reader", load unpacked on the always-on Mac): alarm every minute asks OUR
+  server only; on a job opens a background tab, pages through Jewel (…/fresh-vegetables-herbs.html and
+  fresh-fruits.html ?page=N&loc=2346, 28/page, cards product-item-al-v2: id from #pg<id>container, name
+  [data-qa=prd-itm-pttl], .sr-only "Your Price $", "Original Price $", "price per Lb $") and Walmart
+  (/browse/food/fresh-vegetables/976759_976793_8910423 and fresh-fruits/976759_976793_9756351 ?page=N; __NEXT_DATA__
+  searchResult.itemStacks items: priceInfo.priceDetails.priceLines CURRENT_PRICE / DISCOUNTED_PRICE / COMPARISON
+  WAS_PRICE / UNIT_PRICE; store id 1553 = Bloomingdale; marketplace sellers skipped; paginationV2.maxPage), 4 s between
+  pages. Stops at a VISIBLE check (Jewel always has a hidden reCAPTCHA iframe: not a check), "Robot or human",
+  products never loading, or a wrong store id; never retries. Admin token pasted once into the extension popup
+  (chrome.storage.local), never in the repo.
+- Live checks 2026-12-20 (Claude in Chrome): Jewel fruits page 1 read 28/28 (Navel oranges $3.99 was $5.99, $1.00/Lb);
+  Walmart fruits page 2 read 41 of 42 (1 marketplace item), store 1553.
+- Needs: migration 0013 remote + deploy; load the extension + token; first live tap.

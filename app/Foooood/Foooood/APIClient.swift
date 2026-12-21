@@ -104,6 +104,17 @@ struct APIClient: Sendable {
         try await post("v1/shelf-life", MatchBody(items: items))
     }
 
+    /// Update Prices: ask the always-on Mac's browser to read Jewel's and Walmart's fruits & vegetables.
+    func requestPriceRefresh() async throws -> PriceRefreshStatus {
+        try await post("v1/price-refresh", EmptyBody())
+    }
+
+    /// Update Prices: each store's latest refresh (queued, reading, done, stopped) and when prices last came in.
+    func priceRefreshStatus() async throws -> PriceRefreshStatus {
+        try await get("v1/price-refresh", [])
+    }
+
+    private struct EmptyBody: Encodable {}
     private struct PlanBody: Encodable { let items: [PlanRequestItem]; let threshold: Double }
     private struct MatchBody: Encodable { let items: [MatchRequestItem] }
     private struct ReceiptBody: Encodable { let images: [ReceiptImage] }
