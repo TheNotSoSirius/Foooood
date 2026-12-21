@@ -783,3 +783,7 @@ listing we already read for its price (matches the product, no extra crawling, n
   kept-alive sections ZStack, so pages scroll under it. Each tab = SF Symbol (fill when selected) over a caption label,
   88×50, accent color + matchedGeometry glass highlight when selected; Kitchen shows a red count badge like iOS.
   Sections are still kept alive (never torn down) — see the AttributeGraph note above.
+- 2026-12-21 BUG (iPhone): Shopping wider than the screen. Cause: filter bar HStack with a .fixedSize() 5-segment
+  picker + store chips. Fix: iPhone stacks picker (short labels "Veggies", "All") and chips (scrollClipDisabled) on
+  separate rows, 16 pt side padding; Mac keeps one row. Detail header uses ViewThatFits: picture+title+Add in one row
+  when it fits, else Add under them; title lineLimit 2, minimumScaleFactor 0.7.

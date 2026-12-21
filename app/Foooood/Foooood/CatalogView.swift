@@ -56,6 +56,19 @@ enum CatalogSection: String, CaseIterable, Identifiable {
     case produce = "Produce", vegetables = "Vegetables", fruits = "Fruits", herbs = "Herbs", all = "Everything"
     var id: String { rawValue }
 
+    /// Fits five segments across an iPhone: "Veggies", "All".
+    var shortName: String {
+        #if os(macOS)
+        rawValue
+        #else
+        switch self {
+        case .vegetables: "Veggies"
+        case .all: "All"
+        default: rawValue
+        }
+        #endif
+    }
+
     func contains(_ section: String) -> Bool {
         switch self {
         case .produce: return ["vegetables", "fruits", "herbs", "produce"].contains(section)
@@ -203,26 +216,50 @@ struct CatalogView: View {
             .padding(.horizontal, 14).padding(.vertical, 9)
             .glassEffect(.regular, in: .capsule)
             #endif
+            #if os(macOS)
             HStack(spacing: 12) {
-                Picker("Section", selection: $section) {
-                    ForEach(CatalogSection.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                if case .loaded(let response) = phase, response.stores.count > 1 {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            storeChip(id: nil, name: "All stores")
-                            ForEach(response.stores) { storeChip(id: $0.storeId, name: $0.name) }
-                        }
-                    }
-                }
+                sectionPicker.fixedSize()
+                storeChips
             }
+            #else
+            // iPhone: picker and store chips on their own rows, both within the screen's width. (In one row with a
+            // fixed-width picker they were wider than the screen and pushed the whole page sideways.)
+            sectionPicker
+            storeChips
+            #endif
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, horizontalPadding)
         .padding(.bottom, 10)
         .background(.bar)
+    }
+
+    private var horizontalPadding: CGFloat {
+        #if os(macOS)
+        20
+        #else
+        16
+        #endif
+    }
+
+    private var sectionPicker: some View {
+        Picker("Section", selection: $section) {
+            ForEach(CatalogSection.allCases) { Text($0.shortName).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    @ViewBuilder
+    private var storeChips: some View {
+        if case .loaded(let response) = phase, response.stores.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    storeChip(id: nil, name: "All stores")
+                    ForEach(response.stores) { storeChip(id: $0.storeId, name: $0.name) }
+                }
+            }
+            .scrollClipDisabled()
+        }
     }
 
     private func storeChip(id: String?, name: String) -> some View {
@@ -270,7 +307,7 @@ struct CatalogView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
                         PriceUpdateStatus(card: true)
-                            .padding(.horizontal, 20)
+                            .padding(.horizontal, horizontalPadding)
                             .padding(.top, 12)
                         if let unnamed = response.unnamed, unnamed > 0 {
                             sortingNote(unnamed)
@@ -289,7 +326,7 @@ struct CatalogView: View {
                                         }
                                     }
                                 }
-                                .padding(.horizontal, 20)
+                                .padding(.horizontal, horizontalPadding)
                             } header: {
                                 sectionHeader(group.title, count: group.items.count)
                             }
@@ -546,17 +583,38 @@ struct CatalogItemView: View {
 
     private var header: some View {
         let listed = onList.contains(ShoppingKey.make(item.item))
-        return HStack(alignment: .center, spacing: 16) {
+        // Picture and title side by side; the Add button beside them when there's room (Mac), under them on an iPhone.
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                headerTitle
+                Spacer()
+                addButton(listed)
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                headerTitle
+                addButton(listed)
+            }
+        }
+    }
+
+    private var headerTitle: some View {
+        HStack(alignment: .center, spacing: 16) {
             ItemArt(item: item.item, image: item.image, size: 88)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.title).dishTitle(.largeTitle)
+                Text(item.title)
+                    .dishTitle(.largeTitle)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
                 if let best = item.stores.first {
                     Text("From \(compareText(best.best)) at \(best.storeName)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
             }
-            Spacer()
+        }
+    }
+
+    private func addButton(_ listed: Bool) -> some View {
             Button {
                 if context.addToShoppingList(name: item.item) != nil { added += 1 }
             } label: {
@@ -567,7 +625,6 @@ struct CatalogItemView: View {
             .buttonBorderShape(.capsule)
             .tint(listed ? Theme.herb : Theme.saffron)
             .disabled(listed)
-        }
     }
 
     /// Every store's best price as a bar: shorter is cheaper; the cheapest in green.
