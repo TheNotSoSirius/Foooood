@@ -112,7 +112,13 @@ extension ContentView {
     /// split view and opened no recipe; this is the standard sidebar and content layout instead.)
     var root: some View {
         NavigationSplitView {
-            List(selection: Binding<AppTab?>(get: { router.tab }, set: { if let tab = $0 { router.tab = tab } })) {
+            // The switch waits one turn of the run loop: done during the sidebar's own selection and layout pass,
+            // macOS tore down the old section's list mid-layout and SwiftUI crashed ("AttributeGraph precondition
+            // failure: invalid type ID 0", seen in destroyTableView under NSView layout).
+            List(selection: Binding<AppTab?>(get: { router.tab }, set: { new in
+                guard let tab = new, tab != router.tab else { return }
+                DispatchQueue.main.async { router.tab = tab }
+            })) {
                 Label("Tonight", systemImage: "fork.knife").tag(AppTab.tonight)
                 Label("Kitchen", systemImage: "basket").tag(AppTab.kitchen)
                     .badge(toBuy.count + useSoon.count)
