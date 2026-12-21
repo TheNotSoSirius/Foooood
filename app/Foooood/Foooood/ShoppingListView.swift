@@ -12,6 +12,8 @@ import SwiftData
 import SwiftUI
 
 struct ShoppingListView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query(sort: \ShoppingItem.addedAt) private var items: [ShoppingItem]
     @State private var newItem = ""
@@ -118,7 +120,7 @@ struct ShoppingListView: View {
                 }
             }
             .themedList()
-            .navigationTitle("Shopping List")
+            .navigationTitle(sectionActive ? "Shopping List" : "")
             .kitchenSwitcher()
             .navigationDestination(for: String.self) { key in
                 ItemPricesView(
@@ -145,7 +147,7 @@ struct ShoppingListView: View {
                 .frame(minWidth: 480, minHeight: 560)
                 #endif
             }
-            .toolbar {
+            .toolbar { if sectionActive {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)
@@ -172,7 +174,7 @@ struct ShoppingListView: View {
                         .disabled(items.isEmpty)
                     }
                 }
-            }
+            } }
             .sheet(isPresented: $showingReceipt) {
                 ReceiptSheet(api: api)
                     #if os(macOS)

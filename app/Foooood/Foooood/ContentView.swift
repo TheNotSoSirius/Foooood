@@ -12,7 +12,8 @@ final class AppRouter {
     /// The one router every screen uses directly (see PreferencesStore.shared).
     static let shared = AppRouter()
 
-    enum Tab: Hashable { case tonight, kitchen, recipes }
+    enum Tab: Hashable { case tonight, kitchen, recipes
+        static let macOrder: [Tab] = [.tonight, .kitchen, .recipes] }
     var tab: Tab = .tonight
     /// Bumped by ⌘N: the shopping list focuses its add field.
     var addItemRequest = 0
@@ -44,6 +45,9 @@ struct ContentView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @State private var pendingSync: Task<Void, Never>?
+    #if os(macOS)
+    @State private var openedTabs: Set<AppTab> = []
+    #endif
 
     typealias AppTab = AppRouter.Tab
 
@@ -107,36 +111,35 @@ struct ContentView: View {
 
 extension ContentView {
     #if os(macOS)
-    /// The Mac: a floating sidebar (Tonight, Kitchen, Search) beside the section, which keeps its own navigation
-    /// stack, so a recipe opens in place with a back button. (The tab bar's sidebar style wrapped each tab in a
-    /// split view and opened no recipe; this is the standard sidebar and content layout instead.)
+    /// The Mac: a floating sidebar (Tonight, Kitchen, Search) beside the section. Each section keeps its own
+    /// navigation stack, so a recipe opens in place with a back button.
+    /// No NavigationSplitView and no tearing down: a section is built the first time it is opened and then kept,
+    /// only hidden, like tabs are. Switching sections in a split view destroyed the old section's list while macOS
+    /// was laying out the window, and SwiftUI crashed ("AttributeGraph precondition failure: invalid type ID 0").
     var root: some View {
-        NavigationSplitView {
-            // The switch waits one turn of the run loop: done during the sidebar's own selection and layout pass,
-            // macOS tore down the old section's list mid-layout and SwiftUI crashed ("AttributeGraph precondition
-            // failure: invalid type ID 0", seen in destroyTableView under NSView layout).
-            List(selection: Binding<AppTab?>(get: { router.tab }, set: { new in
-                guard let tab = new, tab != router.tab else { return }
-                DispatchQueue.main.async { router.tab = tab }
-            })) {
-                Label("Tonight", systemImage: "fork.knife").tag(AppTab.tonight)
-                Label("Kitchen", systemImage: "basket").tag(AppTab.kitchen)
-                    .badge(toBuy.count + useSoon.count)
-                Label("Search", systemImage: "magnifyingglass").tag(AppTab.recipes)
+        HStack(spacing: 0) {
+            MacSidebar(badge: toBuy.count + useSoon.count)
+                .padding(10)
+            ZStack {
+                ForEach(AppTab.macOrder, id: \.self) { tab in
+                    if openedTabs.contains(tab) {
+                        NavigationStack { macSection(tab) }
+                            .environment(\.sectionActive, router.tab == tab)
+                            .opacity(router.tab == tab ? 1 : 0)
+                            .allowsHitTesting(router.tab == tab)
+                            .accessibilityHidden(router.tab != tab)
+                    }
+                }
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
-        } detail: {
-            // Apple's pattern: one navigation stack for the content area, started fresh for each section.
-            NavigationStack {
-                macSection
-            }
-            .id(router.tab)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onAppear { openedTabs.insert(router.tab) }
+        .onChange(of: router.tab) { _, tab in openedTabs.insert(tab) }
     }
 
     @ViewBuilder
-    private var macSection: some View {
-        switch router.tab {
+    private func macSection(_ tab: AppTab) -> some View {
+        switch tab {
         case .tonight: TonightView(api: api)
         case .kitchen: KitchenView()
         case .recipes: SearchView(api: api)
@@ -252,3 +255,49 @@ private struct KitchenAccessory: ViewModifier {
         .environment(FavoritesStore())
         .modelContainer(for: [KeptRecipe.self, ShoppingItem.self, InventoryItem.self], inMemory: true)
 }
+
+#if os(macOS)
+/// The Mac's floating sidebar: a rounded glass panel with the three sections.
+private struct MacSidebar: View {
+    let badge: Int
+    private var router: AppRouter { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row(.tonight, "Tonight", "fork.knife", count: 0)
+            row(.kitchen, "Kitchen", "basket", count: badge)
+            row(.recipes, "Search", "magnifyingglass", count: 0)
+            Spacer()
+        }
+        .padding(8)
+        .frame(width: 180)
+        .frame(maxHeight: .infinity)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    }
+
+    private func row(_ tab: AppRouter.Tab, _ title: String, _ symbol: String, count: Int) -> some View {
+        let selected = router.tab == tab
+        return Button {
+            router.tab = tab
+        } label: {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                if count > 0 {
+                    Text(count, format: .number)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .contentShape(.rect)
+            .background(selected ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.clear),
+                        in: .rect(cornerRadius: 8))
+            .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+#endif

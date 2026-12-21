@@ -10,6 +10,8 @@
 import SwiftUI
 
 struct SearchView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     let api: APIClient
     private var favorites: FavoritesStore { .shared }
     private var prefs: PreferencesStore { .shared }
@@ -25,8 +27,15 @@ struct SearchView: View {
     var body: some View {
         AdaptiveNavigation(placeholder: "Pick a Recipe") {
             content
-                .navigationTitle("Search")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(sectionActive ? "Search" : "")
+                #if os(macOS)
+                // On the Mac the box sits in the page: a toolbar search field would stay in the window's toolbar
+                // while another section shows (the Mac keeps all three sections alive).
+                .safeAreaInset(edge: .top, spacing: 0) { macSearchField }
+                #else
                 .searchable(text: $query, prompt: "Dish or ingredient, like paneer")
+                #endif
                 .navigationDestination(for: FeedVideo.self) { video in
                     RecipeView(video: video, api: api)
                 }
@@ -39,6 +48,28 @@ struct SearchView: View {
                 }
         }
     }
+
+    #if os(macOS)
+    private var macSearchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Dish or ingredient, like paneer", text: $query)
+                .textFieldStyle(.plain)
+                .onSubmit { Task { await run() } }
+            if !query.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+    #endif
 
     @ViewBuilder
     private var content: some View {

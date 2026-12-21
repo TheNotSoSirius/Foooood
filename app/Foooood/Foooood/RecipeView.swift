@@ -10,6 +10,8 @@ import SwiftData
 import SwiftUI
 
 struct RecipeView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     let api: APIClient
     /// Opened from Saved with a snapshot older than 25 days: refresh it from the server.
     let refreshIfStale: Bool
@@ -91,7 +93,7 @@ struct RecipeView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
+        .toolbar { if sectionActive {
             ToolbarItem(placement: .primaryAction) {
                 Button(isSaved ? "Saved" : "Save", systemImage: isSaved ? "bookmark.fill" : "bookmark") {
                     toggleSaved()
@@ -110,7 +112,7 @@ struct RecipeView: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
             }
-        }
+        } }
         .sheet(isPresented: $showingAddToList) {
             if let recipe = video.recipe {
                 AddToListSheet(recipeTitle: recipe.title, ingredients: scaledIngredients(recipe)) { count in

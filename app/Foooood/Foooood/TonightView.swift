@@ -10,6 +10,8 @@ import SwiftData
 import SwiftUI
 
 struct TonightView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     let api: APIClient
     private var favorites: FavoritesStore { .shared }
     private var prefs: PreferencesStore { .shared }
@@ -47,8 +49,8 @@ struct TonightView: View {
     var body: some View {
         AdaptiveNavigation(placeholder: "Tonight's Dinner") {
             content
-                .navigationTitle("Tonight")
-                .toolbar {
+                .navigationTitle(sectionActive ? "Tonight" : "")
+                .toolbar { if sectionActive {
                     ToolbarItem(placement: .primaryAction) {
                         // Jumps to the Search tab (YouTube search, with your saved recipes until you type).
                         Button("Search", systemImage: "magnifyingglass") { router?.tab = .recipes }
@@ -75,7 +77,7 @@ struct TonightView: View {
                             .disabled(isLoading)
                         }
                     }
-                }
+                } }
                 .sheet(isPresented: $showingFavorites) {
                     FavoritesSheet(api: api)
                 }

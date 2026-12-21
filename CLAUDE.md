@@ -493,12 +493,18 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   segmented switch in the nav bar, @AppStorage "kitchenSection"; badge = to buy + use soon) · Recipes (role .search;
   shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) on iOS only (2026-12-20: on the Mac it broke opening recipes;
   the Mac keeps plain tabs).
-  Mac layout (2026-12-20, owner liked the side bar, not five tabs): ContentView.root on macOS is a
-  NavigationSplitView: floating sidebar List (Tonight, Kitchen with badge, Search) + detail = that section with its
-  one NavigationStack in the content area
-  (.id(tab), fresh per section; AdaptiveNavigation adds no stack on macOS). A stack per section swapped inside the
-  split view crashed SwiftUI: "AttributeGraph precondition failure: invalid type ID: 0", and before that lost
-  environment objects (FavoritesStore/PreferencesStore/AppRouter are now .shared singletons used directly). Kitchen keeps its List/At Home/Staples switch. ⌘4 = Staples.
+  Mac layout (2026-12-20, owner liked the side bar, not five tabs): ContentView.root on macOS is NO split view: HStack of
+  MacSidebar (custom floating glass panel, buttons Tonight / Kitchen with badge / Search) + a ZStack holding one
+  NavigationStack per section, each built on first visit and then KEPT (opacity 0 + no hit testing when hidden).
+  NEVER tear sections down on the Mac: removing a section's List during window layout crashes SwiftUI on macOS 26
+  ("AttributeGraph precondition failure: invalid type ID: 0", stack: destroyTableView under NSView layout). It crashed
+  with NavigationSplitView + .id(tab), and also with the switch deferred a run-loop turn. Because hidden sections stay
+  alive, \.sectionActive (EnvironmentValues @Entry, Theme.swift) is false in them: their .toolbar contents are wrapped
+  in `if sectionActive` (Tonight, KitchenSwitcher, ShoppingList, Inventory, RecipeView) and root titles are
+  `sectionActive ? "X" : ""`. Any NEW toolbar on a screen pushed inside a section must do the same. On the Mac, Search
+  uses an in-page glass search field (safeAreaInset), not .searchable (that would sit in the shared toolbar).
+  FavoritesStore/PreferencesStore/AppRouter are .shared singletons used directly. Kitchen keeps its List/At Home/Staples
+  switch. ⌘4 = Staples. AdaptiveNavigation adds no stack on macOS.
   iOS only: .tabBarMinimizeBehavior(.onScrollDown) and a tabViewBottomAccessory strip ("Use today: spinach…" →
   Kitchen/At Home, else "N to buy · Where to Buy" → Kitchen/List; hidden when nothing, iOS 26.1+).
 2026-12-19 Tonight: Back/Next arrows removed (owner: redundant; swipe + dots). List: no "Have at home" section

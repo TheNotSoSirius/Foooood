@@ -11,6 +11,8 @@ import SwiftData
 import SwiftUI
 
 struct InventoryView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query(sort: \InventoryItem.boughtAt) private var items: [InventoryItem]
     @State private var newItem = ""
@@ -84,16 +86,16 @@ struct InventoryView: View {
                 }
             }
             .themedList()
-            .navigationTitle("At Home")
+            .navigationTitle(sectionActive ? "At Home" : "")
             .kitchenSwitcher()
-            .toolbar {
+            .toolbar { if sectionActive {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Clear All", systemImage: "trash", role: .destructive) { confirmClear = true }
                             .disabled(items.isEmpty)
                     }
                 }
-            }
+            } }
             // On the whole screen, not on a Section: a Section passes its modifiers to every row (two dialogs).
             .confirmationDialog("Clear the tossed list?", isPresented: $confirmClearTossed, titleVisibility: .visible) {
                 Button("Clear \(month.tossed) Tossed", role: .destructive) {

@@ -28,10 +28,12 @@ struct KitchenView: View {
 }
 
 private struct KitchenSwitcher: ViewModifier {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     @AppStorage(KitchenSection.storageKey) private var section: KitchenSection = .list
 
     func body(content: Content) -> some View {
-        content.toolbar {
+        content.toolbar { if sectionActive {
             ToolbarItem(placement: .principal) {
                 Picker("Kitchen", selection: $section.animation()) {
                     ForEach(KitchenSection.allCases) { Text($0.rawValue).tag($0) }
@@ -39,7 +41,7 @@ private struct KitchenSwitcher: ViewModifier {
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
-        }
+        } }
     }
 }
 

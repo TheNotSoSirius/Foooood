@@ -207,3 +207,10 @@ struct FoodIconView: View {
             .accessibilityHidden(true)
     }
 }
+
+
+extension EnvironmentValues {
+    /// Whether this screen's section is the one showing. The Mac keeps all three sections alive (only the visible
+    /// one takes clicks), so hidden ones use this to keep their toolbar items out of the shared window toolbar.
+    @Entry var sectionActive: Bool = true
+}
