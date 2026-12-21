@@ -11,7 +11,7 @@ import SwiftUI
 
 struct SearchView: View {
     let api: APIClient
-    @Environment(FavoritesStore.self) private var favorites
+    private var favorites: FavoritesStore { .shared }
     @Environment(PreferencesStore.self) private var prefs
     @State private var query: String
     @State private var phase: LoadPhase<SearchResponse>

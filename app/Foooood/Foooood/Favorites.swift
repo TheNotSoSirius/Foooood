@@ -14,6 +14,9 @@ final class FavoritesStore {
     private static let key = "favoriteChannelIDs"
 
     /// Search always shows this channel's best match first (Your Food Lab).
+    /// The one store every screen uses (not looked up in the environment, which the Mac's sidebar layout lost).
+    static let shared = FavoritesStore()
+
     static let topChannelID = "UCe2JAC5FUfbxLCfAvBWmNJA"
 
     /// Starting favorites, used only the first time the app runs.

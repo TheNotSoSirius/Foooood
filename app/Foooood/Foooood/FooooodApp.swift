@@ -24,7 +24,7 @@ struct FooooodApp: App {
     @State private var prefs = PreferencesStore()
     @State private var router = AppRouter()
     /// Favorite channels, for every window and sheet (provided here, at the top, so no screen is without them).
-    @State private var favorites = FavoritesStore()
+    @State private var favorites = FavoritesStore.shared
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared

@@ -9,7 +9,7 @@ import SwiftUI
 
 struct FavoritesSheet: View {
     let api: APIClient
-    @Environment(FavoritesStore.self) private var favorites
+    private var favorites: FavoritesStore { .shared }
     @Environment(\.dismiss) private var dismiss
     @State private var phase: LoadPhase<[ChannelInfo]>
 

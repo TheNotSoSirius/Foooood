@@ -11,7 +11,7 @@ import SwiftUI
 
 struct TonightView: View {
     let api: APIClient
-    @Environment(FavoritesStore.self) private var favorites
+    private var favorites: FavoritesStore { .shared }
     @Environment(PreferencesStore.self) private var prefs
     @Environment(\.modelContext) private var context
     @State private var showingPreferences = false
