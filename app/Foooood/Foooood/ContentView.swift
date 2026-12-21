@@ -9,8 +9,7 @@ import SwiftUI
 /// Which tab is showing, shared with the menu bar commands (⌘1–3, ⌘N, ⌘F) and widget links (foooood://…).
 @Observable
 final class AppRouter {
-    /// On the Mac, Kitchen's three parts are tabs of their own (list, home, staples); on iPhone they're one Kitchen tab.
-    enum Tab: Hashable { case tonight, kitchen, list, home, staples, recipes }
+    enum Tab: Hashable { case tonight, kitchen, recipes }
     var tab: Tab = .tonight
     /// Bumped by ⌘N: the shopping list focuses its add field.
     var addItemRequest = 0
@@ -19,15 +18,7 @@ final class AppRouter {
 
     func openKitchen(_ section: KitchenSection) {
         UserDefaults.standard.set(section.rawValue, forKey: KitchenSection.storageKey)
-        #if os(macOS)
-        switch section {
-        case .list: tab = .list
-        case .pantry: tab = .home
-        case .staples: tab = .staples
-        }
-        #else
         tab = .kitchen
-        #endif
     }
 
     /// foooood://tonight, foooood://kitchen (the list), foooood://home (At Home).
@@ -64,41 +55,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        @Bindable var nav = router
-        TabView(selection: $nav.tab) {
-            Tab("Tonight", systemImage: "fork.knife", value: AppTab.tonight) {
-                TonightView(api: api)
-            }
-            #if os(macOS)
-            // One tab bar on the Mac: Kitchen's parts sit beside Tonight instead of a second switch under it.
-            Tab("List", systemImage: "cart", value: AppTab.list) {
-                ShoppingListView()
-            }
-            .badge(toBuy.count)
-            Tab("At Home", systemImage: "house", value: AppTab.home) {
-                InventoryView()
-            }
-            .badge(useSoon.count)
-            Tab("Staples", systemImage: "basket", value: AppTab.staples) {
-                StaplesView()
-            }
-            #else
-            Tab("Kitchen", systemImage: "basket", value: AppTab.kitchen) {
-                KitchenView()
-            }
-            .badge(toBuy.count + useSoon.count)
-            #endif
-            Tab("Search", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
-                SearchView(api: api)
-            }
-        }
-        #if os(iOS)
-        // Tabs on iPhone, a sidebar on iPad if you like. Not on the Mac: there the sidebar style wrapped each tab in
-        // a split view and tapping a recipe opened nothing (2026-12-20); the Mac keeps plain tabs.
-        .tabViewStyle(.sidebarAdaptable)
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .modifier(KitchenAccessory(useSoon: useSoon, toBuy: toBuy.count, open: openKitchen))
-        #endif
+        root
         .environment(favorites)
         .fontDesign(.rounded)
         .onOpenURL { router.open($0) }
@@ -148,6 +105,51 @@ struct ContentView: View {
 }
 
 extension ContentView {
+    #if os(macOS)
+    /// The Mac: a floating sidebar (Tonight, Kitchen, Search) beside the section, which keeps its own navigation
+    /// stack, so a recipe opens in place with a back button. (The tab bar's sidebar style wrapped each tab in a
+    /// split view and opened no recipe; this is the standard sidebar and content layout instead.)
+    @ViewBuilder
+    var root: some View {
+        @Bindable var nav = router
+        NavigationSplitView {
+            List(selection: Binding<AppTab?>(get: { nav.tab }, set: { if let tab = $0 { nav.tab = tab } })) {
+                Label("Tonight", systemImage: "fork.knife").tag(AppTab.tonight)
+                Label("Kitchen", systemImage: "basket").tag(AppTab.kitchen)
+                    .badge(toBuy.count + useSoon.count)
+                Label("Search", systemImage: "magnifyingglass").tag(AppTab.recipes)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+        } detail: {
+            switch nav.tab {
+            case .tonight: TonightView(api: api)
+            case .kitchen: KitchenView()
+            case .recipes: SearchView(api: api)
+            }
+        }
+    }
+    #else
+    /// iPhone and iPad: tabs (a sidebar on iPad if you like), the bar shrinking as you scroll.
+    var root: some View {
+        @Bindable var nav = router
+        return TabView(selection: $nav.tab) {
+            Tab("Tonight", systemImage: "fork.knife", value: AppTab.tonight) {
+                TonightView(api: api)
+            }
+            Tab("Kitchen", systemImage: "basket", value: AppTab.kitchen) {
+                KitchenView()
+            }
+            .badge(toBuy.count + useSoon.count)
+            Tab("Search", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
+                SearchView(api: api)
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(KitchenAccessory(useSoon: useSoon, toBuy: toBuy.count, open: openKitchen))
+    }
+    #endif
+
     /// Waits for things to settle (several quick edits → one sync).
     fileprivate func scheduleSync() {
         guard SyncEngine.shared.isOn, SyncEngine.shared.status != .syncing else { return }

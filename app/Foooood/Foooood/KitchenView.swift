@@ -31,10 +31,6 @@ private struct KitchenSwitcher: ViewModifier {
     @AppStorage(KitchenSection.storageKey) private var section: KitchenSection = .list
 
     func body(content: Content) -> some View {
-        #if os(macOS)
-        // The Mac has a tab for each part, so no second switch.
-        content
-        #else
         content.toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Kitchen", selection: $section.animation()) {
@@ -44,7 +40,6 @@ private struct KitchenSwitcher: ViewModifier {
                 .fixedSize()
             }
         }
-        #endif
     }
 }
 
