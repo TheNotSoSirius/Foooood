@@ -118,7 +118,7 @@ struct StaplesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        AdaptiveNavigation {
             List {
                 Masthead(leading: "Kitchen staples",
                          trailing: missing.isEmpty ? "\(store.names.count) · all stocked" : "\(store.names.count) · \(missing.count) out")

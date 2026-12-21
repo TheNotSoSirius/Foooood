@@ -495,7 +495,10 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   the Mac keeps plain tabs).
   Mac layout (2026-12-20, owner liked the side bar, not five tabs): ContentView.root on macOS is a
   NavigationSplitView: floating sidebar List (Tonight, Kitchen with badge, Search) + detail = that section with its
-  own NavigationStack (recipes open in place). Kitchen keeps its List/At Home/Staples switch. ⌘4 = Staples.
+  one NavigationStack in the content area
+  (.id(tab), fresh per section; AdaptiveNavigation adds no stack on macOS). A stack per section swapped inside the
+  split view crashed SwiftUI: "AttributeGraph precondition failure: invalid type ID: 0", and before that lost
+  environment objects (FavoritesStore/PreferencesStore/AppRouter are now .shared singletons used directly). Kitchen keeps its List/At Home/Staples switch. ⌘4 = Staples.
   iOS only: .tabBarMinimizeBehavior(.onScrollDown) and a tabViewBottomAccessory strip ("Use today: spinach…" →
   Kitchen/At Home, else "N to buy · Where to Buy" → Kitchen/List; hidden when nothing, iOS 26.1+).
 2026-12-19 Tonight: Back/Next arrows removed (owner: redundant; swipe + dots). List: no "Have at home" section

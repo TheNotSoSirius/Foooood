@@ -116,7 +116,13 @@ struct AdaptiveNavigation<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
+        #if os(macOS)
+        // On the Mac the content area next to the sidebar holds the one navigation stack (ContentView.root):
+        // a stack per section, swapped inside the split view, crashed SwiftUI (AttributeGraph "invalid type ID").
+        content
+        #else
         NavigationStack { content }
+        #endif
     }
 }
 

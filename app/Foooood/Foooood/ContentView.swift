@@ -110,11 +110,9 @@ extension ContentView {
     /// The Mac: a floating sidebar (Tonight, Kitchen, Search) beside the section, which keeps its own navigation
     /// stack, so a recipe opens in place with a back button. (The tab bar's sidebar style wrapped each tab in a
     /// split view and opened no recipe; this is the standard sidebar and content layout instead.)
-    @ViewBuilder
     var root: some View {
-        @Bindable var nav = router
         NavigationSplitView {
-            List(selection: Binding<AppTab?>(get: { nav.tab }, set: { if let tab = $0 { nav.tab = tab } })) {
+            List(selection: Binding<AppTab?>(get: { router.tab }, set: { if let tab = $0 { router.tab = tab } })) {
                 Label("Tonight", systemImage: "fork.knife").tag(AppTab.tonight)
                 Label("Kitchen", systemImage: "basket").tag(AppTab.kitchen)
                     .badge(toBuy.count + useSoon.count)
@@ -122,11 +120,20 @@ extension ContentView {
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
-            switch nav.tab {
-            case .tonight: TonightView(api: api)
-            case .kitchen: KitchenView()
-            case .recipes: SearchView(api: api)
+            // Apple's pattern: one navigation stack for the content area, started fresh for each section.
+            NavigationStack {
+                macSection
             }
+            .id(router.tab)
+        }
+    }
+
+    @ViewBuilder
+    private var macSection: some View {
+        switch router.tab {
+        case .tonight: TonightView(api: api)
+        case .kitchen: KitchenView()
+        case .recipes: SearchView(api: api)
         }
     }
     #else

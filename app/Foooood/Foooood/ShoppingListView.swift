@@ -37,7 +37,7 @@ struct ShoppingListView: View {
     private var toBuyKeys: [String] { toBuy.map(\.key).sorted() }
 
     var body: some View {
-        NavigationStack {
+        AdaptiveNavigation {
             List {
                 Masthead(leading: Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
                          trailing: inCart.isEmpty ? "\(toBuy.count) to buy" : "\(toBuy.count) to buy · \(inCart.count) in cart")

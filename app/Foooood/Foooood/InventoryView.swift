@@ -27,7 +27,7 @@ struct InventoryView: View {
     private var later: [InventoryItem] { sorted.filter { !$0.useSoon } }
 
     var body: some View {
-        NavigationStack {
+        AdaptiveNavigation {
             List {
                 Masthead(leading: "The pantry",
                          trailing: soon.isEmpty ? "\(items.count) at home" : "\(items.count) at home · \(soon.count) use soon")
