@@ -48,6 +48,8 @@ const main = async () => {
   const org = fallbackItem("O Organics Organic Baby Carrots 16 oz");
   ok(org.item === "baby carrot" && org.organic, "fallback: brand + organic flag");
   ok(fallbackItem("Fresh Cherries").item === "cherry", "fallback: -ies → -y");
+  ok(fallbackItem("Spinach Baby").group === "spinach" && fallbackItem("Pear Asian").group === "pear", "fallback: basic item found anywhere in the name");
+  ok(fallbackItem("Bananas, approximately 1 lb").group === "banana" && fallbackItem("Sweet Potatoes 3 lb").group === "sweet potato", "fallback: 'approximately' ignored; most specific basic item wins");
   ok(fallbackItem("Grade A Assorted Peppers").group === "pepper" && fallbackItem("Apple Variety Pack").group === "apple", "fallback: one-letter and filler words skipped");
   ok(fallbackItem("Honeycrisp Apples 3 lb").group === "apple" && fallbackItem("Red Onion").group === "onion", "fallback: basic item = last word");
 
@@ -87,6 +89,14 @@ const main = async () => {
   const before = calls.length;
   await nameItems(DB, { key: "k", dailyCap: 5 });
   ok(calls.length === before, "daily cap respected");
+
+  // Big backlog: batches of at most 60 names, so Claude's reply always fits
+  raw.exec("DELETE FROM quota_log");
+  for (let i = 0; i < 130; i++) add(1000 + i, "woodmans", `Test Vegetable Number ${i}`);
+  const c0 = calls.length;
+  r = await nameItems(DB, { key: "k", dailyCap: 50 });
+  const sizes = calls.slice(c0).map((c) => String(c.messages[0].content[0].text).split("\n").length);
+  ok(sizes.length === 3 && Math.max(...sizes) <= 60 && r.left === 0, `130 names → 3 calls of ≤60 (${sizes.join(", ")})`);
 
   // grouping: best per store in the row's unit
   const g = groupItem("yellow onion", [

@@ -752,3 +752,8 @@ Owner: Search out of the tab bar (it's in Tonight); new Shopping tab browsing ev
   art, serif title, "From $x at Store", Add to List), Compare Stores bar chart (bar ∝ price, cheapest herb green, AD
   tag), kind cards with product rows (store dot, name, store · size · organic · ad note, price + $/lb or was-price, ＋).
   Backend fallbackItem skips 1-letter + filler words (grade, assorted, variety, mix…).
+- 2026-12-21 BUG: naming batches of 150 overflowed callTool's 4,000-token reply cap (truncated tool call → whole
+  batch failed every run), so almost nothing got named and the fallback produced rows like "Approximately", "Asian",
+  "Baby". Fix: PER_CALL 60, CALLS_PER_RUN 12 (720/run), CATALOG_DAILY_CAP 80. fallbackItem now FINDS a known basic item
+  anywhere in the name (BASICS list, most specific first: "Spinach Baby" → spinach, "Pear Asian" → pear) and ignores
+  approximately/avg/per/size….

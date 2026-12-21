@@ -1,7 +1,7 @@
 // Shopping tab, one row per item (2026-12-20): which products are the same item?
 // Product names differ by store ("Yellow Onion - 3 Lb", "Fresh Yellow Onions, 3 lb Bag", "Yellow Onion Bag 5 lb"),
 // so Claude names each product name once — the plain item a shopper would write on a list ("yellow onion") — and
-// the name is kept in item_names. The 30-minute cron names the backlog a few hundred at a time; until a product is
+// the name is kept in item_names. The 30-minute cron names the backlog up to 720 at a time; until a product is
 // named, fallbackItem() groups it by cleaning its words.
 
 import { callTool, chicagoDay, FlyerError } from "./flyer";
@@ -9,9 +9,11 @@ import { addQuota, quotaToday } from "./quota";
 
 export const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-const PER_CALL = 150;
-const CALLS_PER_RUN = 3;
-const DEFAULT_CAP = 40;
+// 60 names per call: each answer is ~40 tokens, and Claude's reply is capped at 4,000 tokens (callTool). At 150 a
+// reply didn't fit, was cut off, and the whole batch failed every run (2026-12-21).
+const PER_CALL = 60;
+const CALLS_PER_RUN = 12; // a run (cron or /admin/catalog/name) names up to 720 products
+const DEFAULT_CAP = 80;
 const FRESH_DAYS = 30;
 
 // Words that say nothing about WHICH item it is.
@@ -20,23 +22,44 @@ const NOISE = new Set(
     "fresh whole each ea bag bags bagged pack packs package pkg prepacked prepackaged container clamshell tray loose bulk " +
     "ct count lb lbs pound pounds oz ounce ounces kg g gram grams bunch bunches head heads large small medium jumbo mini " +
     "premium select farms farm signature o organics marketside food club simply nature great value little salad bar " +
-    "the of and with in to for by est approx about value pk ready grade assorted assortment variety mix mixed medley"
+    "the of and with in to for by est approx about value pk ready grade assorted assortment variety mix mixed medley " +
+    "approximately avg average per size sized whole count pieces piece wt weight sold"
   ).split(" ")
 );
 
 const singular = (w: string) =>
   w.length > 4 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.length > 4 && /(oes|ches|shes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 
+// Basic items a product name can mention, most specific first ("sweet potato" before "potato"). Stores write names
+// in any order ("Spinach Baby", "Pear Asian", "Bananas, approximately 1 lb"), so the basic item is FOUND in the
+// name rather than taken from its last word.
+const BASICS = (
+  "sweet potato|green onion|spring onion|bell pepper|chili pepper|hot pepper|bok choy|brussels sprout|collard green|" +
+  "mustard green|turnip green|swiss chard|green bean|snap pea|snow pea|sugar snap|bean sprout|curry leaf|curry leave|" +
+  "passion fruit|dragon fruit|star fruit|jack fruit|jackfruit|kiwi fruit|kiwifruit|grapefruit|watermelon|honeydew|" +
+  "cantaloupe|pineapple|pomegranate|persimmon|clementine|mandarin|tangerine|nectarine|blackberry|blueberry|" +
+  "raspberry|strawberry|cranberry|gooseberry|avocado|banana|plantain|mango|papaya|guava|lychee|apricot|cherry|" +
+  "coconut|lemon|lime|orange|grape|apple|pear|peach|plum|melon|kiwi|fig|date|" +
+  "potato|onion|shallot|garlic|ginger|turmeric|carrot|tomatillo|tomato|pepper|jalapeno|serrano|habanero|poblano|" +
+  "cucumber|zucchini|squash|pumpkin|eggplant|okra|broccoli|broccolini|cauliflower|cabbage|lettuce|romaine|spinach|" +
+  "kale|chard|arugula|watercress|celery|asparagus|artichoke|leek|fennel|radish|beet|turnip|parsnip|rutabaga|" +
+  "jicama|yam|taro|cassava|yuca|corn|mushroom|pea|bean|edamame|sprout|microgreen|" +
+  "cilantro|coriander|parsley|mint|basil|dill|rosemary|thyme|oregano|sage|chive|tarragon|lemongrass|methi|" +
+  "salad|slaw"
+).split("|");
+
 /**
- * Until Claude names a product: its words without brands, sizes, packaging or "organic", singular; the basic item
- * is the last word ("yellow onion" → "onion", "honeycrisp apple" → "apple").
+ * Until Claude names a product: its words without brands, sizes, packaging or "organic", singular. The basic item is
+ * the first known item found in the name ("Spinach Baby" → spinach, "Pear Asian" → pear); else its last real word.
  */
 export function fallbackItem(name: string): ItemName {
   const words = normName(name).split(" ").filter(Boolean);
   const organic = words.includes("organic");
   const kept = words.filter((w) => w !== "organic" && w.length > 1 && !NOISE.has(w) && !/^\d/.test(w)).map(singular);
   const item = (kept.join(" ") || normName(name)).slice(0, 40);
-  return { item, group: kept[kept.length - 1] ?? item, organic };
+  const text = ` ${kept.join(" ")} `;
+  const basic = BASICS.find((b) => text.includes(` ${b} `));
+  return { item, group: basic ?? kept[kept.length - 1] ?? item, organic };
 }
 
 export interface ItemName {
