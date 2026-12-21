@@ -699,3 +699,11 @@ Owner shops at Woodman's Bloomingdale; wanted all 3 sources.
   fish/alcohol/household; readFlyerPiece drops category other, isNonVeg and AD_MEAT names (all flyer stores).
 - Receipts: receipt.ts STORES includes woodmans. App StoreBadge color .teal.
 - Tests: backend flyer.test (PDF + meat/non-food drop), collector test/woodmans.test.ts (17).
+- 2026-12-20 owner: read ALL fruits & vegetables at Aldi and Woodman's, DAILY. aldi.ts: collectSections() opens each
+  section page (/collections/<slug>) and scrolls at a person's pace (politePause per scroll, max 90 scrolls) until 3
+  scrolls bring nothing new; products from the page's own Items/CollectionProducts responses; listed count from
+  CollectionProducts (error note if < 80% read, items still sent); wrong store/shop still stops. collectAll() =
+  sections + watch-list searches (deduped). Sections: Aldi n-fresh-vegetables-9190, n-fresh-fruits-35754,
+  n-herbs-26407; Woodman's n-fresh-vegetables-55064 (516 listed), n-fresh-fruits-93574, n-herbs-14804. Terms
+  "fresh vegetables" / "fresh fruits" / "fresh herbs". Both adapters needsTerms: false. Backend MAX_ITEMS 2500.
+  launchd now DAILY 5:00 (re-run `npm run install-schedule`).

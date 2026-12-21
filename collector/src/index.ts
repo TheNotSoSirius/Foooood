@@ -1,4 +1,4 @@
-// Foooood price collector. Runs on the owner's Mac (twice a week via launchd, or by hand):
+// Foooood price collector. Runs on the owner's Mac (daily at 5 am via launchd, or by hand):
 //   npm start                     collect and send prices
 //   npm run dry-run               collect and print, send nothing
 //   npm start -- --store aldi     only one store

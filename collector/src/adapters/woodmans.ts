@@ -1,5 +1,6 @@
 // Woodman's Markets, Bloomingdale. Two sources in one run:
-//   1. Regular prices: shopwoodmans.com is an Instacart storefront like aldi.us, so the Aldi search code runs
+//   1. Regular prices: every fruit, vegetable and herb (whole sections, read daily), plus the watch-list searches.
+//      shopwoodmans.com is an Instacart storefront like aldi.us, so the Aldi code runs
 //      unchanged (collectInstacart). The store must be in IN-STORE mode (shelf prices) at Bloomingdale: store_ref
 //      "130842:360246" = location 130842, in-store shop 360246. Picked once with `npm run capture -- woodmans`.
 //   2. Sale prices: the store's weekly flyer is a PDF on Google Drive behind a short link that stays the same.
@@ -12,10 +13,16 @@ import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import type { AdapterContext, AdapterOutput, DealItem, FlyerInfo, FlyerPiece, ResultItem, StoreAdapter } from "../types";
 import { BlockedError } from "../guard";
-import { collectInstacart } from "./aldi";
+import { collectAll, type Section } from "./aldi";
 import { mergePieces } from "./patel";
 
 export const SHOP = "https://shopwoodmans.com/store/woodmans-food-markets/storefront";
+const BASE = "https://shopwoodmans.com/store/woodmans-food-markets";
+export const WOODMANS_SECTIONS: Section[] = [
+  { slug: "n-fresh-vegetables-55064", term: "fresh vegetables" }, // 516 listed on 2026-12-20
+  { slug: "n-fresh-fruits-93574", term: "fresh fruits" },
+  { slug: "n-herbs-14804", term: "fresh herbs" },
+];
 export const FLYER_LINK = "http://woodmans.market/BloomingdaleFlyer";
 const MAX_PAGES = 24;
 const MAX_PAGE_B64 = 4_400_000; // the Worker refuses pieces over ~4.5 MB
@@ -60,7 +67,7 @@ async function fetchFlyer(ctx: AdapterContext): Promise<{ fileId: string; bytes:
   return { fileId, bytes };
 }
 
-async function readFlyer(ctx: AdapterContext): Promise<{ deals: DealItem[]; flyers: FlyerInfo[] }> {
+export async function readFlyer(ctx: AdapterContext): Promise<{ deals: DealItem[]; flyers: FlyerInfo[] }> {
   const { fileId, bytes } = await fetchFlyer(ctx);
   const key = flyerKey(fileId, bytes);
   if (!ctx.reread && (ctx.store.known_flyers ?? []).includes(key)) {
@@ -91,13 +98,17 @@ export const woodmansAdapter: StoreAdapter = {
   needsTerms: false, // the flyer is read even when the watch list is empty
   async collect(ctx): Promise<AdapterOutput> {
     if (!ctx.store.store_ref) throw new Error('set the store first: npm run set-store -- woodmans 130842:360246 "Woodman\'s Bloomingdale (in store)"');
-    const items: ResultItem[] = ctx.terms.length ? await collectInstacart(ctx, SHOP, "Woodman's", "woodmans") : [];
+    // All fruits, vegetables and herbs, then the watch-list searches, then the weekly flyer.
+    const shop = await collectAll(ctx, SHOP, BASE, WOODMANS_SECTIONS, "Woodman's", "woodmans");
+    const items: ResultItem[] = shop.items;
+    const problems = shop.error ? [shop.error] : [];
     try {
       const { deals, flyers } = await readFlyer(ctx);
-      return { items, deals, flyers };
+      return { items, deals, flyers, error: problems.length ? problems.join("; ") : undefined };
     } catch (e) {
       if (e instanceof BlockedError) throw e;
-      return { items, deals: [], flyers: [], error: `weekly flyer: ${(e as Error).message}` };
+      problems.push(`weekly flyer: ${(e as Error).message}`);
+      return { items, deals: [], flyers: [], error: problems.join("; ") };
     }
   },
 };

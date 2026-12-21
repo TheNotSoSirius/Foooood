@@ -13,7 +13,7 @@ import { apiDeal, dealsForTerm, dealStatements, DealIn, FlyerIn, knownFlyers } f
 
 export const HISTORY_DAYS = 180;
 const PRICE_FRESH_DAYS = 30;
-const MAX_ITEMS = 500;
+const MAX_ITEMS = 2500; // whole produce sections (Woodman's ~900) plus the watch-list searches
 const MAX_TERMS = 200;
 const MAX_DEALS = 3000; // all of a store's flyers (Jewel has ~8 at a time); written 100 statements per batch
 
