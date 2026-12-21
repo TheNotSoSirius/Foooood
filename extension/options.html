@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Foooood Price Reader</title>
+<style>
+  body { font: 13px -apple-system, system-ui, sans-serif; margin: 16px; min-width: 380px; color: #222; }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  p { color: #555; margin: 4px 0 12px; }
+  input { width: 100%; box-sizing: border-box; padding: 6px; font: inherit; }
+  button { margin-top: 8px; padding: 6px 10px; font: inherit; }
+  pre { background: #f5f2ec; padding: 8px; border-radius: 6px; max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; }
+  .ok { color: #2e7d32; }
+</style>
+</head>
+<body>
+  <h1>Foooood Price Reader</h1>
+  <p>Reads Jewel-Osco (Carol Stream) and Walmart (Bloomingdale) fruits &amp; vegetables prices in this browser, only when you tap <b>Update Prices</b> in Foooood. Keep this Mac awake and Chrome open.</p>
+  <label>Admin token (from Keychain: foooood-admin)</label>
+  <input id="token" type="password" placeholder="paste once; stored only in this browser" autocomplete="off">
+  <button id="save">Save</button> <button id="check">Check for a request now</button> <span id="msg" class="ok"></span>
+  <h1 style="margin-top:16px">Recent activity</h1>
+  <pre id="log">(nothing yet)</pre>
+  <script src="options.js"></script>
+</body>
+</html>
