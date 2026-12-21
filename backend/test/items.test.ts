@@ -48,6 +48,7 @@ const main = async () => {
   const org = fallbackItem("O Organics Organic Baby Carrots 16 oz");
   ok(org.item === "baby carrot" && org.organic, "fallback: brand + organic flag");
   ok(fallbackItem("Fresh Cherries").item === "cherry", "fallback: -ies → -y");
+  ok(fallbackItem("Grade A Assorted Peppers").group === "pepper" && fallbackItem("Apple Variety Pack").group === "apple", "fallback: one-letter and filler words skipped");
   ok(fallbackItem("Honeycrisp Apples 3 lb").group === "apple" && fallbackItem("Red Onion").group === "onion", "fallback: basic item = last word");
 
   // Claude names new products once

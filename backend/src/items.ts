@@ -20,7 +20,7 @@ const NOISE = new Set(
     "fresh whole each ea bag bags bagged pack packs package pkg prepacked prepackaged container clamshell tray loose bulk " +
     "ct count lb lbs pound pounds oz ounce ounces kg g gram grams bunch bunches head heads large small medium jumbo mini " +
     "premium select farms farm signature o organics marketside food club simply nature great value little salad bar " +
-    "the of and with in to for by est approx about value pk ready"
+    "the of and with in to for by est approx about value pk ready grade assorted assortment variety mix mixed medley"
   ).split(" ")
 );
 
@@ -34,7 +34,7 @@ const singular = (w: string) =>
 export function fallbackItem(name: string): ItemName {
   const words = normName(name).split(" ").filter(Boolean);
   const organic = words.includes("organic");
-  const kept = words.filter((w) => w !== "organic" && !NOISE.has(w) && !/^\d/.test(w)).map(singular);
+  const kept = words.filter((w) => w !== "organic" && w.length > 1 && !NOISE.has(w) && !/^\d/.test(w)).map(singular);
   const item = (kept.join(" ") || normName(name)).slice(0, 40);
   return { item, group: kept[kept.length - 1] ?? item, organic };
 }

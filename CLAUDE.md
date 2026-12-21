@@ -743,3 +743,12 @@ Owner: Search out of the tab bar (it's in Tonight); new Shopping tab browsing ev
   (groupItem over all options), options [] and varieties [{item, stores, options}] (most products first). App row:
   title + "N kinds · M" + store prices; ＋ adds the basic item; detail = Section per kind (header: kind name, ＋ for
   the kind, store prices) with every product row (store badge, organic, size, $/lb, sale, ＋ adds that product).
+- 2026-12-21 owner: "Shopping UI looks bad". Redesign (grocery-app pattern: card grid + big hero price + store
+  comparison on detail): CatalogView = ScrollView/LazyVStack with PINNED section headers (Vegetables, Fruits, Herbs,
+  Produce Deals, Pantry & More) over LazyVGrid adaptive cards (Mac min 230, iPhone 160). ItemCard: ItemArt (ProduceArt
+  emoji by keyword, else serif initial) + ＋ circle; title; "N kinds · M products"; best comparable price big/green
+  (compareParts: per lb / ea) with store dot "at X · cheapest of N"; divider; next 3 stores small. Store chips =
+  colored dot + full name (no truncated badges). Sorting note when catalog.unnamed > 0. CatalogItemView: header (big
+  art, serif title, "From $x at Store", Add to List), Compare Stores bar chart (bar ∝ price, cheapest herb green, AD
+  tag), kind cards with product rows (store dot, name, store · size · organic · ad note, price + $/lb or was-price, ＋).
+  Backend fallbackItem skips 1-letter + filler words (grade, assorted, variety, mix…).

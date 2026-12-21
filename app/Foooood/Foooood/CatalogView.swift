@@ -22,6 +22,8 @@ struct CatalogResponse: Decodable, Sendable {
     let items: [CatalogItem]
     let stores: [Store]
     let products: Int?
+    /// Products not yet sorted into items by the server (they're grouped by their own words meanwhile).
+    let unnamed: Int?
 }
 
 struct CatalogItem: Decodable, Hashable, Identifiable, Sendable {
@@ -70,15 +72,56 @@ enum CatalogSort: String, CaseIterable, Identifiable {
 
 /// What one option costs in comparable terms: "$0.89/lb", "$0.75 ea", else its price ("3 for $1").
 func compareText(_ m: StoreMatch) -> String {
+    let p = compareParts(m)
+    return p.unit.map { "\(p.value)\($0)" } ?? p.value
+}
+
+/// The comparable price split for big type: ("$0.89", "/lb"), ("$0.75", " ea"), or ("3 for $1", nil).
+func compareParts(_ m: StoreMatch) -> (value: String, unit: String?) {
     if let unit = m.unitPrice, let basis = m.unitBasis {
         switch basis {
-        case "kg": return "\(StoreMatch.money(unit * 0.453592))/lb"
-        case "l": return "\(StoreMatch.money(unit))/l"
-        case "each": return "\(StoreMatch.money(unit)) ea"
+        case "kg": return (StoreMatch.money(unit * 0.453592), "/lb")
+        case "l": return (StoreMatch.money(unit), "/l")
+        case "each": return (StoreMatch.money(unit), " ea")
         default: break
         }
     }
-    return m.priceText
+    return (m.priceText, nil)
+}
+
+/// The number used to compare one store's best with another's (per lb for weight, per each, else the price).
+func compareValue(_ m: StoreMatch) -> Double {
+    if let unit = m.unitPrice, m.unitBasis != nil { return unit }
+    return m.price / max(m.quantity, 1)
+}
+
+/// A picture for an item: produce emoji by keyword (most specific first), else nil.
+enum ProduceArt {
+    private static let table: [(String, String)] = [
+        ("sweet potato", "🍠"), ("green onion", "🧅"), ("scallion", "🧅"), ("onion", "🧅"), ("shallot", "🧅"), ("garlic", "🧄"),
+        ("ginger", "🫚"), ("potato", "🥔"), ("carrot", "🥕"), ("tomatillo", "🍅"), ("tomato", "🍅"), ("bell pepper", "🫑"),
+        ("chili", "🌶️"), ("jalapeno", "🌶️"), ("jalapeño", "🌶️"), ("serrano", "🌶️"), ("habanero", "🌶️"), ("pepper", "🌶️"),
+        ("cucumber", "🥒"), ("pickle", "🥒"), ("zucchini", "🥒"), ("squash", "🎃"), ("pumpkin", "🎃"), ("eggplant", "🍆"),
+        ("broccoli", "🥦"), ("cauliflower", "🥦"), ("cabbage", "🥬"), ("lettuce", "🥬"), ("spinach", "🥬"), ("kale", "🥬"),
+        ("chard", "🥬"), ("greens", "🥬"), ("arugula", "🥬"), ("bok choy", "🥬"), ("salad", "🥗"), ("corn", "🌽"),
+        ("mushroom", "🍄"), ("pea", "🫛"), ("bean", "🫘"), ("okra", "🫛"), ("asparagus", "🌱"), ("celery", "🥬"),
+        ("avocado", "🥑"), ("olive", "🫒"), ("apple", "🍎"), ("pear", "🍐"), ("banana", "🍌"), ("plantain", "🍌"),
+        ("mango", "🥭"), ("pineapple", "🍍"), ("coconut", "🥥"), ("kiwi", "🥝"), ("grapefruit", "🍊"), ("orange", "🍊"),
+        ("mandarin", "🍊"), ("clementine", "🍊"), ("tangerine", "🍊"), ("lemon", "🍋"), ("lime", "🍋"), ("grape", "🍇"),
+        ("strawberr", "🍓"), ("blueberr", "🫐"), ("raspberr", "🍓"), ("blackberr", "🫐"), ("berry", "🫐"), ("cherr", "🍒"),
+        ("peach", "🍑"), ("nectarine", "🍑"), ("plum", "🍑"), ("apricot", "🍑"), ("watermelon", "🍉"), ("melon", "🍈"),
+        ("cantaloupe", "🍈"), ("honeydew", "🍈"), ("pomegranate", "🍎"), ("date", "🌴"), ("fig", "🟣"),
+        ("cilantro", "🌿"), ("coriander", "🌿"), ("mint", "🌿"), ("basil", "🌿"), ("parsley", "🌿"), ("dill", "🌿"),
+        ("herb", "🌿"), ("rosemary", "🌿"), ("thyme", "🌿"), ("curry lea", "🌿"), ("radish", "🥕"), ("beet", "🥕"),
+        ("turnip", "🥕"), ("rice", "🍚"), ("dal", "🫘"), ("lentil", "🫘"), ("flour", "🌾"), ("atta", "🌾"), ("bread", "🍞"),
+        ("milk", "🥛"), ("yogurt", "🥛"), ("paneer", "🧀"), ("cheese", "🧀"), ("butter", "🧈"), ("ghee", "🧈"), ("egg", "🥚"),
+        ("nut", "🥜"), ("almond", "🥜"), ("cashew", "🥜"), ("tofu", "🧊"), ("oil", "🫗"),
+    ]
+
+    static func emoji(for item: String) -> String? {
+        let name = item.lowercased()
+        return table.first { name.contains($0.0) }?.1
+    }
 }
 
 struct CatalogView: View {
@@ -95,10 +138,19 @@ struct CatalogView: View {
 
     private var onList: Set<String> { Set(listItems.map(\.key)) }
 
+    private var columns: [GridItem] {
+        #if os(macOS)
+        [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 14)]
+        #else
+        [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 12)]
+        #endif
+    }
+
     var body: some View {
         AdaptiveNavigation {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.page)
                 .sectionTitle("Shopping")
                 #if os(macOS)
                 .safeAreaInset(edge: .top, spacing: 0) { filterBar.padding(.top, 8) }
@@ -133,7 +185,7 @@ struct CatalogView: View {
     // MARK: Filters
 
     private var filterBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             #if os(macOS)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -143,25 +195,28 @@ struct CatalogView: View {
                         .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, 14).padding(.vertical, 9)
             .glassEffect(.regular, in: .capsule)
             #endif
-            Picker("Section", selection: $section) {
-                ForEach(CatalogSection.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            if case .loaded(let response) = phase, response.stores.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        storeChip(id: nil, name: "All stores")
-                        ForEach(response.stores) { storeChip(id: $0.storeId, name: $0.name) }
+            HStack(spacing: 12) {
+                Picker("Section", selection: $section) {
+                    ForEach(CatalogSection.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                if case .loaded(let response) = phase, response.stores.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            storeChip(id: nil, name: "All stores")
+                            ForEach(response.stores) { storeChip(id: $0.storeId, name: $0.name) }
+                        }
                     }
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 10)
         .background(.bar)
     }
 
@@ -169,13 +224,16 @@ struct CatalogView: View {
         let selected = storeFilter == id
         let color = id.map(StoreBadge.color) ?? Theme.saffron
         return Button {
-            withAnimation { storeFilter = selected && id != nil ? nil : id }
+            withAnimation(.snappy) { storeFilter = selected && id != nil ? nil : id }
         } label: {
-            Text(name)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .foregroundStyle(selected ? .white : color)
-                .background(selected ? AnyShapeStyle(color) : AnyShapeStyle(color.opacity(0.14)), in: .capsule)
+            HStack(spacing: 5) {
+                if id != nil { Circle().fill(selected ? .white : color).frame(width: 7, height: 7) }
+                Text(name).lineLimit(1).fixedSize()
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 11).padding(.vertical, 6)
+            .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .background(selected ? AnyShapeStyle(color) : AnyShapeStyle(.quaternary), in: .capsule)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -204,26 +262,73 @@ struct CatalogView: View {
             } else if shown.isEmpty {
                 ContentUnavailableView.search(text: query.isEmpty ? section.rawValue : query)
             } else {
-                List {
-                    Masthead(leading: "\(shown.count) \(shown.count == 1 ? "item" : "items")",
-                             trailing: storeFilter.flatMap { id in response.stores.first { $0.storeId == id }?.name } ?? "\(response.stores.count) stores")
-                        .mastheadRow()
-                    ForEach(shown) { item in
-                        NavigationLink(value: item) { row(item) }
-                            .swipeActions(edge: .leading) {
-                                if !onList.contains(ShoppingKey.make(item.item)) {
-                                    Button("Add to List", systemImage: "cart.badge.plus") { add(item) }
-                                        .tint(Theme.herb)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
+                        if let unnamed = response.unnamed, unnamed > 0 {
+                            sortingNote(unnamed)
+                        }
+                        ForEach(sections(shown)) { group in
+                            Section {
+                                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                                    ForEach(group.items) { item in
+                                        NavigationLink(value: item) {
+                                            ItemCard(item: item, listed: onList.contains(ShoppingKey.make(item.item))) { add(item) }
+                                        }
+                                        .buttonStyle(.plain)
+                                        .contextMenu {
+                                            Button("Add to List", systemImage: "cart.badge.plus") { add(item) }
+                                                .disabled(onList.contains(ShoppingKey.make(item.item)))
+                                        }
+                                    }
                                 }
+                                .padding(.horizontal, 20)
+                            } header: {
+                                sectionHeader(group.title, count: group.items.count)
                             }
-                            .contextMenu {
-                                Button("Add to List", systemImage: "cart.badge.plus") { add(item) }
-                                    .disabled(onList.contains(ShoppingKey.make(item.item)))
-                            }
+                        }
                     }
+                    .padding(.bottom, 24)
                 }
-                .themedList()
             }
+        }
+    }
+
+    private func sortingNote(_ unnamed: Int) -> some View {
+        Label("Sorting \(unnamed.formatted()) new products into items. Some rows may look odd for a few hours.",
+              systemImage: "sparkles")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: .rect(cornerRadius: 12))
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+    }
+
+    /// "VEGETABLES  120" pinned while its cards scroll by.
+    private func sectionHeader(_ title: String, count: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).dishTitle(.title2)
+            Text("\(count)").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.saffron)
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private struct CardGroup: Identifiable {
+        let title: String
+        let items: [CatalogItem]
+        var id: String { title }
+    }
+
+    private func sections(_ items: [CatalogItem]) -> [CardGroup] {
+        let order: [(String, String)] = [("vegetables", "Vegetables"), ("fruits", "Fruits"), ("herbs", "Herbs"),
+                                         ("produce", "Produce Deals"), ("other", "Pantry & More")]
+        return order.compactMap { key, title in
+            let part = items.filter { $0.section == key }
+            return part.isEmpty ? nil : CardGroup(title: title, items: part)
         }
     }
 
@@ -241,64 +346,12 @@ struct CatalogView: View {
         switch sort {
         case .name: return filtered
         case .cheapest:
-            // Per kg first (produce by weight), then per each, then the rest; cheapest store's cost within each.
             let key = { (i: CatalogItem) -> (Int, Double) in
                 let b = i.stores.first?.best
                 let rank = b?.unitBasis == "kg" ? 0 : b?.unitBasis == "each" ? 1 : 2
-                return (rank, b?.unitPrice ?? b?.price ?? .infinity)
+                return (rank, b.map(compareValue) ?? .infinity)
             }
             return filtered.sorted { key($0) < key($1) }
-        }
-    }
-
-    private func row(_ item: CatalogItem) -> some View {
-        let listed = onList.contains(ShoppingKey.make(item.item))
-        let icon = FoodIcon.of(item.item)
-        return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon.symbol)
-                .foregroundStyle(icon.color)
-                .frame(width: 22)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(item.title).font(.body.weight(.semibold))
-                    let products = item.productCount == 1 ? "1 product" : "\(item.productCount) products"
-                    Text(item.kinds.count > 1 ? "\(item.kinds.count) kinds · \(products)" : products)
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-                FlowLayout(spacing: 6) {
-                    ForEach(Array(item.stores.enumerated()), id: \.element.id) { index, store in
-                        storePrice(store, cheapest: index == 0 && item.stores.count > 1)
-                    }
-                }
-            }
-            Spacer(minLength: 4)
-            Button {
-                add(item)
-            } label: {
-                Image(systemName: listed ? "checkmark.circle.fill" : "plus.circle")
-                    .font(.title3)
-                    .foregroundStyle(listed ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.tint))
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.borderless)
-            .disabled(listed)
-            .accessibilityLabel(listed ? "\(item.title) is on your list" : "Add \(item.title) to List")
-        }
-    }
-
-    /// "Aldi $0.89/lb" — the cheapest store's price in green.
-    private func storePrice(_ store: CatalogItem.StoreBest, cheapest: Bool) -> some View {
-        HStack(spacing: 4) {
-            StoreBadge(storeId: store.storeId, name: store.storeName)
-            Text(compareText(store.best))
-                .font(.caption.weight(cheapest ? .bold : .regular).monospacedDigit())
-                .foregroundStyle(cheapest ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.secondary))
-            if store.best.source == "flyer" {
-                Image(systemName: "tag.fill").font(.caption2).foregroundStyle(Theme.chili)
-                    .accessibilityLabel("on sale")
-            }
         }
     }
 
@@ -313,14 +366,128 @@ struct CatalogView: View {
         }
     }
 
-    /// The item itself goes on the list ("yellow onion"), so the list compares every store for it.
+    /// The item itself goes on the list ("onion"), so the list compares every store for it.
     private func add(_ item: CatalogItem) {
         guard context.addToShoppingList(name: item.item) != nil else { return }
         added += 1
     }
 }
 
-/// Tapping a row: its kinds ("yellow onion", "red onion"), each with every store's price and every product.
+/// The picture for an item: its emoji on a soft tile, or its first letter in a store-neutral color.
+struct ItemArt: View {
+    let item: String
+    var size: CGFloat = 52
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(Theme.saffron.opacity(0.12))
+            if let emoji = ProduceArt.emoji(for: item) {
+                Text(emoji).font(.system(size: size * 0.56))
+            } else {
+                Text(item.prefix(1).uppercased())
+                    .font(.system(size: size * 0.42, weight: .bold, design: .serif))
+                    .foregroundStyle(Theme.saffron)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One card in the grid: picture, name, the best price big and green with its store, then the other stores.
+struct ItemCard: View {
+    let item: CatalogItem
+    let listed: Bool
+    let onAdd: () -> Void
+
+    var body: some View {
+        let best = item.stores.first
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                ItemArt(item: item.item)
+                Spacer()
+                Button(action: onAdd) {
+                    Image(systemName: listed ? "checkmark" : "plus")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(listed ? .white : Theme.saffron)
+                        .frame(width: 34, height: 34)
+                        .background(listed ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(Theme.saffron.opacity(0.15)), in: .circle)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .disabled(listed)
+                .accessibilityLabel(listed ? "\(item.title) is on your list" : "Add \(item.title) to List")
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if let best {
+                let parts = compareParts(best.best)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 1) {
+                        Text(parts.value)
+                            .font(.title2.weight(.bold).monospacedDigit())
+                        if let unit = parts.unit {
+                            Text(unit).font(.subheadline.weight(.semibold))
+                        }
+                        if best.best.source == "flyer" {
+                            Image(systemName: "tag.fill").font(.caption).foregroundStyle(Theme.chili).padding(.leading, 4)
+                                .accessibilityLabel("on sale")
+                        }
+                    }
+                    .foregroundStyle(item.stores.count > 1 ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.primary))
+                    HStack(spacing: 4) {
+                        Circle().fill(StoreBadge.color(best.storeId)).frame(width: 7, height: 7)
+                        Text(item.stores.count > 1 ? "at \(best.storeName) · cheapest of \(item.stores.count)" : "at \(best.storeName)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            if item.stores.count > 1 {
+                Divider()
+                VStack(spacing: 5) {
+                    ForEach(item.stores.dropFirst().prefix(3)) { store in
+                        HStack(spacing: 6) {
+                            Circle().fill(StoreBadge.color(store.storeId)).frame(width: 6, height: 6)
+                            Text(store.storeName).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(compareText(store.best)).monospacedDigit()
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    if item.stores.count > 4 {
+                        Text("+\(item.stores.count - 4) more").font(.caption2).foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 210, alignment: .topLeading)
+        .background(Theme.card, in: .rect(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.primary.opacity(0.06)))
+        .contentShape(.rect(cornerRadius: 18))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var subtitle: String {
+        let products = item.productCount == 1 ? "1 product" : "\(item.productCount) products"
+        return item.kinds.count > 1 ? "\(item.kinds.count) kinds · \(products)" : products
+    }
+}
+
+/// Tapping a card: the item big, a bar chart of every store's best price, then each kind with its products.
 struct CatalogItemView: View {
     let item: CatalogItem
     let api: APIClient
@@ -331,103 +498,136 @@ struct CatalogItemView: View {
     private var onList: Set<String> { Set(listItems.map(\.key)) }
 
     var body: some View {
-        List {
-            Section {
-                let listed = onList.contains(ShoppingKey.make(item.item))
-                Button {
-                    if context.addToShoppingList(name: item.item) != nil { added += 1 }
-                } label: {
-                    Label(listed ? "\(item.title) is on your list" : "Add \(item.title) to List",
-                          systemImage: listed ? "checkmark.circle.fill" : "cart.badge.plus")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .disabled(listed)
-                .listRowBackground(Color.clear)
-            } footer: {
-                Text("Any kind will do: your list shows every store's best price for \(item.item). Or pick a kind or a product below.")
-            }
-            ForEach(item.kinds) { kind in
-                Section {
-                    ForEach(kind.options) { option in
-                        optionRow(option)
-                    }
-                } header: {
-                    kindHeader(kind)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                header
+                if item.stores.count > 1 { compareCard }
+                ForEach(item.kinds) { kind in
+                    kindCard(kind)
                 }
             }
+            .padding(20)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
-        .themedList()
+        .background(Theme.page)
         .sectionTitle(item.title)
         .sensoryFeedback(.success, trigger: added)
     }
 
-    /// "Yellow onion  [+]" over "Woodman's $0.80/lb · Aldi $0.83/lb …"
-    private func kindHeader(_ kind: CatalogItem) -> some View {
+    private var header: some View {
+        let listed = onList.contains(ShoppingKey.make(item.item))
+        return HStack(alignment: .center, spacing: 16) {
+            ItemArt(item: item.item, size: 76)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title).dishTitle(.largeTitle)
+                if let best = item.stores.first {
+                    Text("From \(compareText(best.best)) at \(best.storeName)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Button {
+                if context.addToShoppingList(name: item.item) != nil { added += 1 }
+            } label: {
+                Label(listed ? "On List" : "Add to List", systemImage: listed ? "checkmark" : "cart.badge.plus")
+                    .fontWeight(.semibold)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(listed ? Theme.herb : Theme.saffron)
+            .disabled(listed)
+        }
+    }
+
+    /// Every store's best price as a bar: shorter is cheaper; the cheapest in green.
+    private var compareCard: some View {
+        let values = item.stores.map { compareValue($0.best) }
+        let top = values.max() ?? 1
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Compare Stores").font(.headline)
+            ForEach(Array(item.stores.enumerated()), id: \.element.id) { index, store in
+                let fraction = top > 0 ? compareValue(store.best) / top : 1
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(store.storeName).font(.subheadline.weight(index == 0 ? .semibold : .regular))
+                        if store.best.source == "flyer" {
+                            Text("AD").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Theme.chili, in: .capsule)
+                        }
+                        Spacer()
+                        Text(compareText(store.best))
+                            .font(.subheadline.weight(index == 0 ? .bold : .regular).monospacedDigit())
+                            .foregroundStyle(index == 0 ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.primary))
+                    }
+                    GeometryReader { geo in
+                        Capsule()
+                            .fill(index == 0 ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(StoreBadge.color(store.storeId).opacity(0.55)))
+                            .frame(width: max(8, geo.size.width * fraction))
+                    }
+                    .frame(height: 8)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(16)
+        .background(Theme.card, in: .rect(cornerRadius: 18, style: .continuous))
+    }
+
+    private func kindCard(_ kind: CatalogItem) -> some View {
         let listed = onList.contains(ShoppingKey.make(kind.item))
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(kind.title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .textCase(nil)
+                Text(kind.title).font(.headline)
+                Text("\(kind.options.count)").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
                 if kind.item != item.item {
                     Button {
                         if context.addToShoppingList(name: kind.item) != nil { added += 1 }
                     } label: {
-                        Label(listed ? "On List" : "Add", systemImage: listed ? "checkmark.circle.fill" : "plus.circle")
+                        Label(listed ? "On List" : "Add", systemImage: listed ? "checkmark" : "plus")
                             .font(.subheadline.weight(.semibold))
                     }
                     .buttonStyle(.borderless)
                     .disabled(listed)
-                    .textCase(nil)
                     .accessibilityLabel(listed ? "\(kind.title) is on your list" : "Add \(kind.title) to List")
                 }
             }
-            FlowLayout(spacing: 6) {
-                ForEach(Array(kind.stores.enumerated()), id: \.element.id) { index, store in
-                    HStack(spacing: 4) {
-                        StoreBadge(storeId: store.storeId, name: store.storeName)
-                        Text(compareText(store.best))
-                            .font(.caption.weight(index == 0 && kind.stores.count > 1 ? .bold : .regular).monospacedDigit())
-                            .foregroundStyle(index == 0 && kind.stores.count > 1 ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.secondary))
-                    }
-                }
+            .padding(.bottom, 8)
+            ForEach(Array(kind.options.enumerated()), id: \.element.id) { index, option in
+                if index > 0 { Divider() }
+                optionRow(option)
             }
-            .textCase(nil)
         }
-        .padding(.top, 6)
+        .padding(16)
+        .background(Theme.card, in: .rect(cornerRadius: 18, style: .continuous))
     }
 
     private func optionRow(_ m: StoreMatch) -> some View {
         let listed = onList.contains(ShoppingKey.make(m.name))
-        return HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+        return HStack(alignment: .center, spacing: 12) {
+            Circle().fill(StoreBadge.color(m.storeId)).frame(width: 9, height: 9)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(m.name).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
-                    StoreBadge(storeId: m.storeId, name: m.storeName)
-                    if m.organic == true { Text("organic").font(.caption2.weight(.semibold)).foregroundStyle(Theme.herb) }
-                }
-                Text(m.name).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 6) {
+                    Text(m.storeName).fontWeight(.medium)
                     if let size = m.sizeText, !size.isEmpty { Text(size) }
-                    Text(compareText(m))
+                    if m.organic == true { Text("organic").foregroundStyle(Theme.herb) }
+                    if m.source == "flyer" { Text(m.note ?? m.sourceText).foregroundStyle(Theme.chili) }
+                    else if m.source == "receipt" { Text(m.sourceText) }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                if m.source != "shelf" || m.note != nil {
-                    Text([m.source == "shelf" ? nil : m.sourceText, m.note].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption2)
-                        .foregroundStyle(m.source == "flyer" ? AnyShapeStyle(Theme.chili) : AnyShapeStyle(.secondary))
-                }
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(m.priceText).font(.body.weight(.semibold).monospacedDigit())
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(m.priceText).font(.subheadline.weight(.semibold).monospacedDigit())
                 if let was = m.regularPrice, was > m.price {
-                    Text(StoreMatch.money(was)).font(.caption.monospacedDigit()).strikethrough().foregroundStyle(.secondary)
+                    Text(StoreMatch.money(was)).font(.caption2.monospacedDigit()).strikethrough().foregroundStyle(.secondary)
+                } else if let unit = compareParts(m).unit, compareText(m) != m.priceText {
+                    Text(compareParts(m).value + unit).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
             Button {
@@ -439,14 +639,15 @@ struct CatalogItemView: View {
             } label: {
                 Image(systemName: listed ? "checkmark.circle.fill" : "plus.circle")
                     .font(.title3)
-                    .foregroundStyle(listed ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.tint))
-                    .frame(width: 44, height: 44)
+                    .foregroundStyle(listed ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(Theme.saffron))
+                    .frame(width: 40, height: 40)
                     .contentShape(.rect)
             }
             .buttonStyle(.borderless)
             .disabled(listed)
             .accessibilityLabel(listed ? "On your list" : "Add \(m.name) to List")
         }
+        .padding(.vertical, 8)
         .contextMenu {
             if let link = m.url, let url = URL(string: link) {
                 Link(destination: url) { Label("Open at \(m.storeName)", systemImage: "safari") }
