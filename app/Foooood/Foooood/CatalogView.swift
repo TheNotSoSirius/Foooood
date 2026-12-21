@@ -229,6 +229,7 @@ struct CatalogView: View {
         } label: {
             menuLabel(section.rawValue)
         }
+        .menuIndicator(.hidden) // menuLabel draws the one chevron (the system's own made two)
         .help("Which items to show")
         .accessibilityLabel("Show \(section.rawValue)")
     }
@@ -252,6 +253,7 @@ struct CatalogView: View {
                 menuLabel(name)
             }
         }
+        .menuIndicator(.hidden) // menuLabel draws the one chevron (the system's own made two)
         .help("Show one store's prices")
         .accessibilityLabel("Store: \(name)")
     }
