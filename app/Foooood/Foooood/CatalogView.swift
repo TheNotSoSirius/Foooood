@@ -170,8 +170,9 @@ struct CatalogView: View {
                 #if os(macOS)
                 .safeAreaInset(edge: .top, spacing: 0) { filterBar.padding(.top, 8) }
                 #else
+                // iPhone: the filters are part of the page (top of the scroll), so pull-to-refresh moves everything
+                // together. Pinned to the screen they stayed put while the page slid under them.
                 .searchable(text: $query, prompt: "Okra, mango, basmati…")
-                .safeAreaInset(edge: .top, spacing: 0) { filterBar }
                 #endif
                 .toolbar { if sectionActive {
                     ToolbarItem(placement: .primaryAction) {
@@ -230,7 +231,9 @@ struct CatalogView: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.bottom, 10)
+        #if os(macOS)
         .background(.bar)
+        #endif
     }
 
     private var horizontalPadding: CGFloat {
@@ -301,16 +304,23 @@ struct CatalogView: View {
             if response.items.isEmpty {
                 ContentUnavailableView("No Prices Yet", systemImage: "cart",
                                        description: Text("Prices appear after the collector's daily run, or tap Update Prices for Jewel and Walmart produce."))
-            } else if shown.isEmpty {
-                ContentUnavailableView.search(text: query.isEmpty ? section.rawValue : query)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
+                        #if os(iOS)
+                        filterBar.padding(.top, 4)
+                        #endif
                         PriceUpdateStatus(card: true)
                             .padding(.horizontal, horizontalPadding)
                             .padding(.top, 12)
                         if let unnamed = response.unnamed, unnamed > 0 {
                             sortingNote(unnamed)
+                        }
+                        if shown.isEmpty {
+                            // Nothing matches: say so, and keep the filters above usable.
+                            ContentUnavailableView.search(text: query.isEmpty ? section.rawValue : query)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 40)
                         }
                         ForEach(sections(shown)) { group in
                             Section {
