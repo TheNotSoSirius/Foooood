@@ -491,7 +491,23 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   "N of M ticked", big serif saffron step numbers ("Method"), bottom bar Add to List + I Cooked This.
 2026-12-19 TABS (owner: "all of the above"): 2 tabs + search button. Tonight · Kitchen (KitchenView: List / At Home
   segmented switch in the nav bar, @AppStorage "kitchenSection"; badge = to buy + use soon) · Recipes (role .search;
-  shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) (sidebar on Mac).
+  shows SavedShelf = Saved | Cooked until something is typed). .tabViewStyle(.sidebarAdaptable) on iOS only (2026-12-20: on the Mac it broke opening recipes;
+  the Mac keeps plain tabs).
+  Mac layout (2026-12-20, owner liked the side bar, not five tabs): ContentView.root on macOS is NO split view: HStack of
+  MacSidebar (custom floating glass panel, buttons Tonight / Kitchen with badge / Search) + a ZStack holding one
+  NavigationStack per section, each built on first visit and then KEPT (opacity 0 + no hit testing when hidden).
+  NEVER tear sections down on the Mac: removing a section's List during window layout crashes SwiftUI on macOS 26
+  ("AttributeGraph precondition failure: invalid type ID: 0", stack: destroyTableView under NSView layout). It crashed
+  with NavigationSplitView + .id(tab), and also with the switch deferred a run-loop turn. Because hidden sections stay
+  alive, \.sectionActive (EnvironmentValues @Entry, Theme.swift) is false in them: their .toolbar contents are wrapped
+  in `if sectionActive` (Tonight, KitchenSwitcher, ShoppingList, Inventory, RecipeView). Screens in a section use
+  .sectionTitle("X") (Theme.swift): navigationTitle on iPhone, nothing on the Mac, where the window title is the
+  section name (router.tab.macTitle, set on ContentView.root with .toolbar(.visible, for: .windowToolbar) so every
+  section has the same chrome). Titles from hidden sections blanked the window title. The sidebar is only as tall as
+  its rows (top-aligned), on the Theme.page background. Any NEW toolbar on a screen pushed inside a section must do the same. On the Mac, Search
+  uses an in-page glass search field (safeAreaInset), not .searchable (that would sit in the shared toolbar).
+  FavoritesStore/PreferencesStore/AppRouter are .shared singletons used directly. Kitchen keeps its List/At Home/Staples
+  switch. ⌘4 = Staples. AdaptiveNavigation adds no stack on macOS.
   iOS only: .tabBarMinimizeBehavior(.onScrollDown) and a tabViewBottomAccessory strip ("Use today: spinach…" →
   Kitchen/At Home, else "N to buy · Where to Buy" → Kitchen/List; hidden when nothing, iOS 26.1+).
 2026-12-19 Tonight: Back/Next arrows removed (owner: redundant; swipe + dots). List: no "Have at home" section
@@ -545,8 +561,8 @@ Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Acti
   Illustrated empty states (original drawings, cairo script like the icon), Mac 3-column layout + shortcuts.
 
   BUILT 2026-12-19 (Round 4, app side): [Illustrated empty states were built, then REVERTED: owner found them ugly;
-  keep the system ContentUnavailableView.] AdaptiveNavigation (Mac: NavigationSplitView list | recipe
-  for Tonight and Recipes). AppRouter (@Observable, in the environment): tab, ⌘N add item, Go menu ⌘1/⌘2/⇧⌘2/⌘3/⌘F,
+  keep the system ContentUnavailableView.] AdaptiveNavigation (Mac split view REVERTED 2026-12-19: tapping a recipe did
+  nothing; now a plain NavigationStack everywhere). AppRouter (@Observable, in the environment): tab, ⌘N add item, Go menu ⌘1/⌘2/⇧⌘2/⌘3/⌘F,
   onOpenURL foooood://tonight|kitchen|home|recipes. WidgetBridge: App Group group.com.smitthakkar.foooood (Tonight
   #1 JSON + tonight.jpg, soon items) + CookActivity (Live Activity per cook timer, CookTimerAttributes). Info.plist:
   NSSupportsLiveActivities, URL scheme foooood. Widget extension code waits in app/widgets-src/ until the owner adds
@@ -554,6 +570,45 @@ Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Acti
   files over Xcode's template files of the same names (Control + AppIntent become empty stubs).
   2026-12-19 WIDGETS TABLED by owner (no target added). Code stays in app/widgets-src/; the app-side bridge does
   nothing without the App Group, and cook-timer Live Activities only show once the extension exists.
+
+## Device sync (built 2026-12-19, owner: "can we not bypass [iCloud] by saving everything in db?")
+Instead of CloudKit (needs the paid program): Foooood's own Worker + D1, end-to-end encrypted.
+- Backend: migration 0012 (sync_spaces, sync_records), src/sync.ts. POST /v1/sync/push {changes:[{kind, id,
+  updated_at, deleted, payload}]} (≤500, LWW: stored only if updated_at is newer; a block of seq numbers is
+  reserved atomically per push), GET /v1/sync/pull?since=N (500 per page, `more`). Bearer = 64-hex token; the
+  server stores SHA-256(token) as `space`. Kinds: shopping, inventory, kept, setting. Test: test/sync.test.ts.
+- App: SyncEngine.swift. Sync key = 32 random bytes (base64url, 43 chars) in the Keychain (this device only).
+  HKDF → token, AES-GCM seal key, HMAC id key (server ids are HMAC(kind|localID), opaque). ShoppingItem and
+  InventoryItem got `syncID` (UUID; duplicates from the migration fixed on first sync); KeptRecipe uses videoID.
+  State file Application Support/Foooood/sync-state.json: cursor, per-record hash of what was last synced,
+  dirtyAt (time a change was first seen). Each sync: mark changes → pull (skip remote if local change is newer;
+  echoes skipped by hash) → merge duplicate open list items by key → push. Settings synced: favorites, prefs.*,
+  pantryKeys, shelfLifeDays, storeSections, spendLog + pantryLog (merged as unions), extraStopThreshold. pickHistory
+  (2026-12-20: Top 3 differed between devices because each avoided its own history; merged keeping the earliest
+  day per video, and Tonight reloads when a sync changes the avoid list). A device's
+  FIRST sync gives its settings the oldest time so existing favorites/prefs win. Triggers: app active, every 45 s,
+  4 s after ModelContext.didSave / UserDefaults changes. UI: Preferences › Sync iPhone & Mac (SyncView: new key /
+  join, QR + share link foooood://sync?key=…, status, Sync Now, turn off). Stores reload on .fooooodSettingsSynced.
+
+## Kitchen › Staples (built 2026-12-20, owner: "items that are used recurringly")
+StaplesView.swift: third Kitchen segment (KitchenSection.staples). StapleStore = UserDefaults "staples" [names]
+(starter list of 13 Indian-kitchen basics on first run; synced as a setting, whole-list LWW). Each row: status
+(At home · N days left / On your list / Not at home; key match like KitchenStock), Add to List, Got It (→ At Home,
+off the list). "Add Missing to List". Suggestions: keys bought/used ≥2× in 90 days (SpendLog + PantryLog).
+
+Clear Tossed (2026-12-20): At Home › This Month › Clear Tossed sets UserDefaults "tossedClearedAt" (seconds,
+synced, later wins); PantryLog.entries and the pantryLog sync merge drop tossed entries up to it (a mark, not a
+delete, because the log is merged as a union across devices). At Home › ⋯ › Clear All empties At Home.
+
+## TABLED (owner 2026-12-20: "we will get back to this"): Jewel-Osco + Walmart prices into the database
+- Owner's Chrome (Claude in Chrome extension) loads both sites fine. On request, Claude read jewelosco.com once:
+  home page, two searches, and the Fresh Vegetables & Herbs (356) + Fresh Fruits (231) aisles of the Carol Stream
+  store (750 Army Trail Rd, loc=2346) → Claude Sheet "Jewel-Osco produce prices (Carol Stream)"
+  (claude.ai/artifact/L5jsxRrxTScpBgJiBUfq5y). Walmart: one fresh-produce page, Bloomingdale store (60108).
+- Line Claude holds: reading pages the owner asks about, in his browser, on request, is fine; no scheduled or
+  unattended sweeps of these sites, and no getting around bot checks.
+- Next when resumed: ingest such reads (and for U coupon prices, marked as coupon-only) as price_observations so
+  Where to Buy compares them with Aldi/Patel/Flipp.
 
 ## Decisions log
 - 2026-12-14: Official APIs only (no scraping).
@@ -593,3 +648,35 @@ Round 4 – Beyond the app: widget extension (Tonight #1, Use today) + Live Acti
 ## Open questions
 - Extraction model: Claude Haiku-class (default, better with Hindi) vs Cloudflare Workers AI (free tier).
   Owner leaning Claude; revisit after M3 by comparing a sample.
+
+## Update Prices: Jewel + Walmart fruits & vegetables (2026-12-20)
+Owner wants live Jewel/Walmart produce prices. Claude DECLINED any scheduled/unattended read of those sites (they block
+automated browsing; a timer driving his logged-in browser would route around that), also at twice a week. AGREED
+design: owner-triggered only.
+- App: List toolbar "Update Prices" (UpdatePricesButton, PriceRefresh.swift; PriceUpdater.shared polls every 5 s while
+  queued/running, reloads list prices when a store's new prices land). PriceUpdateStatus row under Where to Buy: per
+  store "312 prices · today 7:12 PM" / "waiting for the Mac…" / "reading prices…" / "needs you: …" (chili).
+- Server (src/browser.ts, migration 0013 price_refreshes): POST /v1/price-refresh queues jewel + walmart (one open
+  request per store; REFRESHES_PER_DAY = 2 per store per Chicago day, expired ones don't count); GET /v1/price-refresh =
+  status; GET /admin/browser/next (extension claims oldest queued → running); POST /admin/browser/result. Queued >30 min
+  → expired (Mac asleep); running >20 min → error. A blocked/error run saves NOTHING; "ok" with 0 usable prices =
+  error. Prices → products + price_observations (source 'collector', term "fresh vegetables"/"fresh fruits",
+  run_id "refresh:<id>"), so /v1/match and plans use them like Aldi's. Meat names dropped (isNonVeg). Size: weight in
+  the name wins, else price ÷ weight unit price ($1.08 at $1.54/lb → 0.7 lb), else count. test/browser.test.ts.
+- Extension (extension/, MV3 "Foooood Price Reader", load unpacked on the always-on Mac): alarm every minute asks OUR
+  server only; on a job opens a background tab, pages through Jewel (…/fresh-vegetables-herbs.html and
+  fresh-fruits.html ?page=N&loc=2346, 28/page, cards product-item-al-v2: id from #pg<id>container, name
+  [data-qa=prd-itm-pttl], .sr-only "Your Price $", "Original Price $", "price per Lb $") and Walmart
+  (/browse/food/fresh-vegetables/976759_976793_8910423 and fresh-fruits/976759_976793_9756351 ?page=N; __NEXT_DATA__
+  searchResult.itemStacks items: priceInfo.priceDetails.priceLines CURRENT_PRICE / DISCOUNTED_PRICE / COMPARISON
+  WAS_PRICE / UNIT_PRICE; store id 1553 = Bloomingdale; marketplace sellers skipped; paginationV2.maxPage), 4 s between
+  pages. Stops at a VISIBLE check (Jewel always has a hidden reCAPTCHA iframe: not a check), "Robot or human",
+  products never loading, or a wrong store id; never retries. Admin token pasted once into the extension popup
+  (chrome.storage.local), never in the repo.
+- Live checks 2026-12-20 (Claude in Chrome): Jewel fruits page 1 read 28/28 (Navel oranges $3.99 was $5.99, $1.00/Lb);
+  Walmart fruits page 2 read 41 of 42 (1 marketplace item), store 1553.
+- 2026-12-20 owner: a store already updated OK today is not read again (POST answers "done_today"; status has
+  updated_today; the button is disabled when both are). Failed/blocked runs may be retried, 2 tries per store per day.
+- 2026-12-20 first live run: Jewel error "Cannot read properties of null (reading 'state')": Jewel rewrites its URL
+  after load and reloads, killing the injected reader → readPage() retries up to 4x, 2.5 s apart.
+- Needs: migration 0013 remote + deploy; load the extension + token; first live tap.

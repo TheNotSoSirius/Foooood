@@ -10,7 +10,7 @@ import SwiftUI
 
 struct VideoRow: View {
     let video: FeedVideo
-    @Environment(FavoritesStore.self) private var favorites
+    private var favorites: FavoritesStore { .shared }
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var thumbWidth: CGFloat = 128
 
@@ -129,7 +129,7 @@ struct ThumbnailView: View {
 /// Swipe (iPhone) and right-click / long-press actions to favorite a video's channel.
 struct FavoriteChannelActions: ViewModifier {
     let video: FeedVideo
-    @Environment(FavoritesStore.self) private var favorites
+    private var favorites: FavoritesStore { .shared }
 
     func body(content: Content) -> some View {
         let isFavorite = favorites.contains(video.channel.id)

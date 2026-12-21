@@ -23,6 +23,8 @@ final class ShoppingItem {
     /// Recipes the item came from ("Dum Aloo"), for the "for …" line.
     var recipes: [String]
     var addedAt: Date
+    /// Stable id for syncing between devices.
+    var syncID: String = UUID().uuidString
 
     init(key: String, name: String, amounts: [ShoppingAmount] = [], haveIt: Bool = false, recipes: [String] = []) {
         self.key = key

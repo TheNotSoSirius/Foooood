@@ -21,8 +21,10 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
 
 @main
 struct FooooodApp: App {
-    @State private var prefs = PreferencesStore()
-    @State private var router = AppRouter()
+    @State private var prefs = PreferencesStore.shared
+    @State private var router = AppRouter.shared
+    /// Favorite channels, for every window and sheet (provided here, at the top, so no screen is without them).
+    @State private var favorites = FavoritesStore.shared
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
@@ -44,6 +46,7 @@ struct FooooodApp: App {
             ContentView()
                 .environment(prefs)
                 .environment(router)
+                .environment(favorites)
         }
         .modelContainer(sharedModelContainer)
         // Menu bar on the Mac, and keyboard shortcuts on an iPad with a keyboard.
@@ -59,6 +62,7 @@ struct FooooodApp: App {
                 Button("Tonight") { router.tab = .tonight }.keyboardShortcut("1")
                 Button("Kitchen") { router.openKitchen(.list) }.keyboardShortcut("2")
                 Button("At Home") { router.openKitchen(.pantry) }.keyboardShortcut("2", modifiers: [.command, .shift])
+                Button("Staples") { router.openKitchen(.staples) }.keyboardShortcut("4")
                 Button("Recipes") { router.tab = .recipes }.keyboardShortcut("3")
                 Divider()
                 Button("Find a Recipe") { router.tab = .recipes }.keyboardShortcut("f")
@@ -79,6 +83,8 @@ struct FooooodApp: App {
         Settings {
             PreferencesView(showsDoneButton: false)
                 .environment(prefs)
+                .environment(favorites)
+                .environment(router)
         }
         #endif
     }

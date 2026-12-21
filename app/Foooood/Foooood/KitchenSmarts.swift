@@ -153,14 +153,35 @@ enum PantryLog {
 
     private static let defaultsKey = "pantryLog"
 
+    /// "Clear Tossed" sets this (seconds since 1970); tossed entries up to then are gone on every device.
+    /// A time rather than a delete, because sync merges both devices' logs and would bring them back.
+    static let tossedClearedKey = "tossedClearedAt"
+
+    static var tossedClearedAt: Date? {
+        let t = UserDefaults.standard.double(forKey: tossedClearedKey)
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+
+    static func keep(_ entry: Entry, clearedAt: Date?) -> Bool {
+        !(entry.outcome == .tossed && entry.date <= (clearedAt ?? .distantPast))
+    }
+
     static var entries: [Entry] {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return [] }
-        return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+        let cleared = tossedClearedAt
+        return ((try? JSONDecoder().decode([Entry].self, from: data)) ?? []).filter { keep($0, clearedAt: cleared) }
+    }
+
+    /// Clear the tossed list (used-up counts stay).
+    static func clearTossed() {
+        UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: tossedClearedKey)
+        if let data = try? JSONEncoder().encode(entries) { UserDefaults.standard.set(data, forKey: defaultsKey) }
     }
 
     static func record(_ item: InventoryItem, _ outcome: Outcome) {
         var all = entries
         all.append(Entry(date: .now, key: item.key, name: item.name, outcome: outcome))
+        // (entries already leaves out what Clear Tossed removed)
         if all.count > 600 { all.removeFirst(all.count - 600) }
         if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: defaultsKey) }
     }

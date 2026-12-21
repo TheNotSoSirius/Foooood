@@ -9,10 +9,24 @@ import SwiftUI
 /// Which tab is showing, shared with the menu bar commands (⌘1–3, ⌘N, ⌘F) and widget links (foooood://…).
 @Observable
 final class AppRouter {
-    enum Tab: Hashable { case tonight, kitchen, recipes }
+    /// The one router every screen uses directly (see PreferencesStore.shared).
+    static let shared = AppRouter()
+
+    enum Tab: Hashable { case tonight, kitchen, recipes
+        static let macOrder: [Tab] = [.tonight, .kitchen, .recipes]
+        var macTitle: String {
+            switch self {
+            case .tonight: "Tonight"
+            case .kitchen: "Kitchen"
+            case .recipes: "Search"
+            }
+        }
+    }
     var tab: Tab = .tonight
     /// Bumped by ⌘N: the shopping list focuses its add field.
     var addItemRequest = 0
+    /// A foooood://sync?key=… link was opened: show the Sync screen with it filled in.
+    var pendingSyncKey: String?
 
     func openKitchen(_ section: KitchenSection) {
         UserDefaults.standard.set(section.rawValue, forKey: KitchenSection.storageKey)
@@ -22,6 +36,7 @@ final class AppRouter {
     /// foooood://tonight, foooood://kitchen (the list), foooood://home (At Home).
     func open(_ url: URL) {
         switch url.host() {
+        case "sync": pendingSyncKey = SyncKey.parse(url.absoluteString)
         case "kitchen": openKitchen(.list)
         case "home": openKitchen(.pantry)
         case "recipes": tab = .recipes
@@ -32,12 +47,15 @@ final class AppRouter {
 
 struct ContentView: View {
     private let api = APIClient()
-    @State private var favorites = FavoritesStore()
     @Query(filter: #Predicate<ShoppingItem> { !$0.haveIt && !$0.bought }) private var toBuy: [ShoppingItem]
     @Query private var inventory: [InventoryItem]
-    @Environment(AppRouter.self) private var router
+    private var router: AppRouter { .shared }
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
+    @State private var pendingSync: Task<Void, Never>?
+    #if os(macOS)
+    @State private var openedTabs: Set<AppTab> = []
+    #endif
 
     typealias AppTab = AppRouter.Tab
 
@@ -51,27 +69,34 @@ struct ContentView: View {
     }
 
     var body: some View {
-        @Bindable var nav = router
-        TabView(selection: $nav.tab) {
-            Tab("Tonight", systemImage: "fork.knife", value: AppTab.tonight) {
-                TonightView(api: api)
-            }
-            Tab("Kitchen", systemImage: "basket", value: AppTab.kitchen) {
-                KitchenView()
-            }
-            .badge(toBuy.count + useSoon.count)
-            Tab("Recipes", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
-                SearchView(api: api)
-            }
-        }
-        .tabViewStyle(.sidebarAdaptable) // a sidebar on the Mac (and iPad, if you like); tabs on iPhone
-        #if os(iOS)
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .modifier(KitchenAccessory(useSoon: useSoon, toBuy: toBuy.count, open: openKitchen))
-        #endif
-        .environment(favorites)
+        root
         .fontDesign(.rounded)
         .onOpenURL { router.open($0) }
+        .sheet(isPresented: Binding(get: { router.pendingSyncKey != nil }, set: { if !$0 { router.pendingSyncKey = nil } })) {
+            NavigationStack {
+                SyncView(prefilledKey: router.pendingSyncKey)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { router.pendingSyncKey = nil }
+                        }
+                    }
+            }
+            #if os(macOS)
+            .frame(minWidth: 460, minHeight: 520)
+            #endif
+        }
+        // Sync between devices: on open, every 45 s while open, and a few seconds after changes here.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await SyncEngine.shared.sync(context)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(45))
+                guard !Task.isCancelled, scenePhase == .active else { break }
+                await SyncEngine.shared.sync(context)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in scheduleSync() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in scheduleSync() }
         .task(id: unknownShelfLife) { await fillShelfLife(unknownShelfLife) }
         // Price drops: checked when the app comes to the front (at most every 20 hours), and in the background.
         .task(id: scenePhase) {
@@ -93,6 +118,80 @@ struct ContentView: View {
 }
 
 extension ContentView {
+    #if os(macOS)
+    /// The Mac: a floating sidebar (Tonight, Kitchen, Search) beside the section. Each section keeps its own
+    /// navigation stack, so a recipe opens in place with a back button.
+    /// No NavigationSplitView and no tearing down: a section is built the first time it is opened and then kept,
+    /// only hidden, like tabs are. Switching sections in a split view destroyed the old section's list while macOS
+    /// was laying out the window, and SwiftUI crashed ("AttributeGraph precondition failure: invalid type ID 0").
+    var root: some View {
+        HStack(alignment: .top, spacing: 0) {
+            MacSidebar(badge: toBuy.count + useSoon.count)
+                .padding(.leading, 12)
+                .padding(.top, 12)
+            ZStack {
+                ForEach(AppTab.macOrder, id: \.self) { tab in
+                    if openedTabs.contains(tab) {
+                        NavigationStack { macSection(tab) }
+                            .environment(\.sectionActive, router.tab == tab)
+                            .opacity(router.tab == tab ? 1 : 0)
+                            .allowsHitTesting(router.tab == tab)
+                            .accessibilityHidden(router.tab != tab)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Theme.page)
+        // Same window chrome on every section: the title is the section's name and the toolbar always shows,
+        // so switching sections never moves the sidebar or the page.
+        .navigationTitle(router.tab.macTitle)
+        .toolbar(.visible, for: .windowToolbar)
+        .onAppear { openedTabs.insert(router.tab) }
+        .onChange(of: router.tab) { _, tab in openedTabs.insert(tab) }
+    }
+
+    @ViewBuilder
+    private func macSection(_ tab: AppTab) -> some View {
+        switch tab {
+        case .tonight: TonightView(api: api)
+        case .kitchen: KitchenView()
+        case .recipes: SearchView(api: api)
+        }
+    }
+    #else
+    /// iPhone and iPad: tabs (a sidebar on iPad if you like), the bar shrinking as you scroll.
+    var root: some View {
+        @Bindable var nav = router
+        return TabView(selection: $nav.tab) {
+            Tab("Tonight", systemImage: "fork.knife", value: AppTab.tonight) {
+                TonightView(api: api)
+            }
+            Tab("Kitchen", systemImage: "basket", value: AppTab.kitchen) {
+                KitchenView()
+            }
+            .badge(toBuy.count + useSoon.count)
+            Tab("Search", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
+                SearchView(api: api)
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(KitchenAccessory(useSoon: useSoon, toBuy: toBuy.count, open: openKitchen))
+    }
+    #endif
+
+    /// Waits for things to settle (several quick edits → one sync).
+    fileprivate func scheduleSync() {
+        guard SyncEngine.shared.isOn, SyncEngine.shared.status != .syncing else { return }
+        pendingSync?.cancel()
+        pendingSync = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            await SyncEngine.shared.sync(context)
+        }
+    }
+
     fileprivate func openKitchen(_ section: KitchenSection) {
         router.openKitchen(section)
     }
@@ -167,5 +266,51 @@ private struct KitchenAccessory: ViewModifier {
     ContentView()
         .environment(AppRouter())
         .environment(PreferencesStore())
+        .environment(FavoritesStore())
         .modelContainer(for: [KeptRecipe.self, ShoppingItem.self, InventoryItem.self], inMemory: true)
 }
+
+#if os(macOS)
+/// The Mac's floating sidebar: a rounded glass panel with the three sections.
+private struct MacSidebar: View {
+    let badge: Int
+    private var router: AppRouter { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row(.tonight, "Tonight", "fork.knife", count: 0)
+            row(.kitchen, "Kitchen", "basket", count: badge)
+            row(.recipes, "Search", "magnifyingglass", count: 0)
+        }
+        .padding(6)
+        .frame(width: 180)
+        .fixedSize(horizontal: false, vertical: true)   // only as tall as its three rows
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+    }
+
+    private func row(_ tab: AppRouter.Tab, _ title: String, _ symbol: String, count: Int) -> some View {
+        let selected = router.tab == tab
+        return Button {
+            router.tab = tab
+        } label: {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                if count > 0 {
+                    Text(count, format: .number)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .contentShape(.rect)
+            .background(selected ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.clear),
+                        in: .rect(cornerRadius: 8))
+            .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+#endif

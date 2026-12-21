@@ -237,7 +237,7 @@ struct ItemPricesView: View {
             }
         }
         .themedList()
-        .navigationTitle(name.capitalized(with: .current))
+        .sectionTitle(name.capitalized(with: .current))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

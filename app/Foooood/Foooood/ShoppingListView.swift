@@ -12,6 +12,8 @@ import SwiftData
 import SwiftUI
 
 struct ShoppingListView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query(sort: \ShoppingItem.addedAt) private var items: [ShoppingItem]
     @State private var newItem = ""
@@ -24,7 +26,7 @@ struct ShoppingListView: View {
     @AppStorage("listByAisle") private var byAisle = false
     @State private var showingReceipt = false
     /// Optional so previews work without it.
-    @Environment(AppRouter.self) private var router: AppRouter?
+    private var router: AppRouter? { .shared }
     @State private var showingSpending = false
     @State private var sectionByKey: [String: StoreSection] = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
     private let api = APIClient()
@@ -37,7 +39,7 @@ struct ShoppingListView: View {
     private var toBuyKeys: [String] { toBuy.map(\.key).sorted() }
 
     var body: some View {
-        NavigationStack {
+        AdaptiveNavigation {
             List {
                 Masthead(leading: Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
                          trailing: inCart.isEmpty ? "\(toBuy.count) to buy" : "\(toBuy.count) to buy · \(inCart.count) in cart")
@@ -57,6 +59,7 @@ struct ShoppingListView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
                     }
+                    PriceUpdateStatus()
                 } footer: {
                     if items.isEmpty {
                         Text("Or open a recipe and tap Add to List.")
@@ -118,7 +121,7 @@ struct ShoppingListView: View {
                 }
             }
             .themedList()
-            .navigationTitle("Shopping List")
+            .sectionTitle("Shopping List")
             .kitchenSwitcher()
             .navigationDestination(for: String.self) { key in
                 ItemPricesView(
@@ -137,6 +140,9 @@ struct ShoppingListView: View {
                 await loadPrices()
             }
             .refreshable { await loadPrices() }
+            // Update Prices: show how the last Jewel/Walmart read went, and reload prices when new ones arrive.
+            .task { await PriceUpdater.shared.load() }
+            .onChange(of: PriceUpdater.shared.savedCount) { Task { await loadPrices() } }
             .sheet(isPresented: $showPlan) {
                 NavigationStack {
                     PlanView(items: toBuy.prefix(80).map { PlanRequestItem(key: $0.key, name: $0.name, amounts: $0.amounts) })
@@ -145,7 +151,10 @@ struct ShoppingListView: View {
                 .frame(minWidth: 480, minHeight: 560)
                 #endif
             }
-            .toolbar {
+            .toolbar { if sectionActive {
+                ToolbarItem(placement: .primaryAction) {
+                    UpdatePricesButton()
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)
@@ -172,7 +181,7 @@ struct ShoppingListView: View {
                         .disabled(items.isEmpty)
                     }
                 }
-            }
+            } }
             .sheet(isPresented: $showingReceipt) {
                 ReceiptSheet(api: api)
                     #if os(macOS)

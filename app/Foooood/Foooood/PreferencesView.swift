@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct PreferencesView: View {
-    @Environment(PreferencesStore.self) private var prefs
+    private var prefs: PreferencesStore { .shared }
     @Environment(\.dismiss) private var dismiss
     @State private var newDislike = ""
     @FocusState private var addingFocused: Bool
@@ -74,6 +74,20 @@ struct PreferencesView: View {
                     Text("Regions I Like")
                 } footer: {
                     Text("Dishes in these styles get a boost in Tonight's Top 3.")
+                }
+
+                Section {
+                    NavigationLink {
+                        SyncView()
+                    } label: {
+                        LabeledContent {
+                            Text(SyncEngine.shared.isOn ? "On" : "Off")
+                        } label: {
+                            Label("Sync iPhone & Mac", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                    }
+                } footer: {
+                    Text("Keeps your list, At Home, saved recipes and spending the same on both devices.")
                 }
             }
             .formStyle(.grouped)

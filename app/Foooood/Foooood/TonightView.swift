@@ -10,9 +10,11 @@ import SwiftData
 import SwiftUI
 
 struct TonightView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     let api: APIClient
-    @Environment(FavoritesStore.self) private var favorites
-    @Environment(PreferencesStore.self) private var prefs
+    private var favorites: FavoritesStore { .shared }
+    private var prefs: PreferencesStore { .shared }
     @Environment(\.modelContext) private var context
     @State private var showingPreferences = false
     @State private var phase: LoadPhase<[FeedVideo]>
@@ -25,6 +27,8 @@ struct TonightView: View {
     /// "Cook from what I have": every loaded dish, fewest missing ingredients first.
     @State private var fromWhatIHave = false
     @State private var showingWeek = false
+    /// Optional so previews work without it.
+    private var router: AppRouter? { .shared }
     @Query private var kept: [KeptRecipe]
     private var plannedTonight: [FeedVideo] {
         kept.filter { $0.plannedFor.map(Calendar.current.isDateInToday) ?? false }.compactMap(\.video)
@@ -45,8 +49,13 @@ struct TonightView: View {
     var body: some View {
         AdaptiveNavigation(placeholder: "Tonight's Dinner") {
             content
-                .navigationTitle("Tonight")
-                .toolbar {
+                .sectionTitle("Tonight")
+                .toolbar { if sectionActive {
+                    ToolbarItem(placement: .primaryAction) {
+                        // Jumps to the Search tab (YouTube search, with your saved recipes until you type).
+                        Button("Search", systemImage: "magnifyingglass") { router?.tab = .recipes }
+                            .help("Search YouTube for a recipe")
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button(fromWhatIHave ? "All Dinners" : "Cook From What I Have",
                                systemImage: fromWhatIHave ? "basket.fill" : "basket") {
@@ -68,7 +77,7 @@ struct TonightView: View {
                             .disabled(isLoading)
                         }
                     }
-                }
+                } }
                 .sheet(isPresented: $showingFavorites) {
                     FavoritesSheet(api: api)
                 }
@@ -92,11 +101,20 @@ struct TonightView: View {
             if case .loaded = phase, !changedSinceLoad { return }
             await load()
         }
+        // The other device's Top 3 history or cooked dishes arrived: if that changes what to avoid, ask again,
+        // so both devices show the same Top 3.
+        .onReceive(NotificationCenter.default.publisher(for: .fooooodSettingsSynced)) { _ in
+            guard case .loaded = phase, currentAvoid != loadedAvoid else { return }
+            Task { await load() }
+        }
     }
 
     /// Favorites + preferences: when this changes, Tonight reloads.
     private var reloadKey: String { favorites.sortedIDs.joined(separator: ",") + "|" + prefs.signature }
     @State private var loadedKey: String?
+    @State private var loadedAvoid: [String] = []
+    /// Earlier days' picks (from both devices) and anything cooked in the last two weeks stay out of the Top 3.
+    private var currentAvoid: [String] { Array(Set(history.avoidList() + context.recentlyCookedIDs())).sorted() }
     private var changedSinceLoad: Bool { loadedKey != nil && loadedKey != reloadKey }
 
     @ViewBuilder
@@ -268,7 +286,8 @@ struct TonightView: View {
         if case .loaded = previous {} else { phase = .loading }
         do {
             // Earlier days' picks and anything cooked in the last two weeks stay out of the Top 3.
-            let avoid = Array(Set(history.avoidList() + context.recentlyCookedIDs()))
+            let avoid = currentAvoid
+            loadedAvoid = avoid
             let response = try await api.tonight(
                 topChannel: FavoritesStore.topChannelID,
                 favorites: favoriteIDs,

@@ -9,6 +9,9 @@
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Shopping (S2): POST /v1/match (list items → matching products, judged by Claude once), POST /v1/match/feedback
 // Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
+// Sync: POST /v1/sync/push, GET /v1/sync/pull?since=N (Bearer token; device-encrypted records, newest change wins)
+// Update Prices: POST+GET /v1/price-refresh (app), GET /admin/browser/next + POST /admin/browser/result (our Chrome
+//   extension on the owner's Mac reads Jewel/Walmart fruits & vegetables in his browser, only when he taps the button)
 // Receipts: POST /v1/receipt (photo slices → items bought, kept as prices at known stores; Claude vision, daily cap)
 // Inventory: POST /v1/shelf-life (items → days they stay good, Claude-suggested once per item)
 // Cron: every 30 min read unread recipes; daily purge of expired YouTube data + channel refresh (30-day policy)
@@ -27,6 +30,8 @@ import { matchItems, saveFeedback } from "./shop";
 import { makePlan } from "./plan";
 import { shelfLife } from "./shelf";
 import { readReceipt } from "./receipt";
+import { pull, push, spaceOf } from "./sync";
+import { BrowserError, BrowserResult, nextJob, refreshStatus, requestRefresh, saveResult } from "./browser";
 
 export interface Env {
   DB: D1Database;
@@ -84,6 +89,8 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
         return json(await getJobs(env.DB));
       case "/admin/watch":
         return json(await listWatch(env.DB));
+      case "/admin/browser/next":
+        return json(await nextJob(env.DB));
       default:
         return json({ error: "method_not_allowed" }, 405);
     }
@@ -145,6 +152,13 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
         if (e instanceof CollectError) return json({ error: "bad_request", message: e.message }, e.status);
         throw e;
       }
+    case "/admin/browser/result":
+      try {
+        return json(await saveResult(env.DB, body as unknown as BrowserResult));
+      } catch (e) {
+        if (e instanceof BrowserError) return json({ error: "bad_request", message: e.message }, e.status);
+        throw e;
+      }
     default:
       return json({ error: "not_found" }, 404);
   }
@@ -155,6 +169,26 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
+    // Device sync (encrypted on the device; the bearer token picks the owner's space).
+    if (url.pathname === "/v1/sync/push" || url.pathname === "/v1/sync/pull") {
+      try {
+        const space = await spaceOf(request);
+        if (url.pathname === "/v1/sync/pull" && request.method === "GET") return json(await pull(env.DB, space, url.searchParams.get("since")));
+        if (url.pathname === "/v1/sync/push" && request.method === "POST") {
+          let body: Record<string, unknown>;
+          try {
+            body = (await request.json()) as Record<string, unknown>;
+          } catch {
+            return json({ error: "bad_request", message: "body must be JSON" }, 400);
+          }
+          return json(await push(env.DB, space, body));
+        }
+        return json({ error: "method_not_allowed" }, 405);
+      } catch (e) {
+        if (e instanceof FlyerError) return json({ error: e.status === 401 ? "unauthorized" : "bad_request", message: e.message }, e.status);
+        throw e;
+      }
+    }
     // Phase 3 / S2: the app's shopping list → matching store products (POST: the list can be long).
     if (request.method === "POST" && ["/v1/match", "/v1/match/feedback", "/v1/plan", "/v1/shelf-life", "/v1/receipt"].includes(url.pathname)) {
       let body: Record<string, unknown>;
@@ -171,6 +205,25 @@ export default {
         return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP }));
       } catch (e) {
         if (e instanceof FlyerError) return json({ error: "bad_request", message: e.message }, e.status);
+        throw e;
+      }
+    }
+    // Update Prices: the app queues a Jewel + Walmart read and watches it finish.
+    if (url.pathname === "/v1/price-refresh") {
+      try {
+        if (request.method === "GET") return json(await refreshStatus(env.DB));
+        if (request.method === "POST") {
+          let body: Record<string, unknown> = {};
+          try {
+            body = (await request.json()) as Record<string, unknown>;
+          } catch {
+            body = {};
+          }
+          return json(await requestRefresh(env.DB, body));
+        }
+        return json({ error: "method_not_allowed" }, 405);
+      } catch (e) {
+        if (e instanceof BrowserError) return json({ error: "bad_request", message: e.message }, e.status);
         throw e;
       }
     }

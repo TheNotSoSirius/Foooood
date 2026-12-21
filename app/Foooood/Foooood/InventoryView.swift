@@ -11,6 +11,8 @@ import SwiftData
 import SwiftUI
 
 struct InventoryView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query(sort: \InventoryItem.boughtAt) private var items: [InventoryItem]
     @State private var newItem = ""
@@ -19,13 +21,15 @@ struct InventoryView: View {
     @FocusState private var addFieldFocused: Bool
     /// Bumped when the used/tossed log changes, so This Month redraws.
     @State private var logVersion = 0
+    @State private var confirmClear = false
+    @State private var confirmClearTossed = false
 
     private var sorted: [InventoryItem] { items.sorted { $0.useBy < $1.useBy } }
     private var soon: [InventoryItem] { sorted.filter(\.useSoon) }
     private var later: [InventoryItem] { sorted.filter { !$0.useSoon } }
 
     var body: some View {
-        NavigationStack {
+        AdaptiveNavigation {
             List {
                 Masthead(leading: "The pantry",
                          trailing: soon.isEmpty ? "\(items.count) at home" : "\(items.count) at home · \(soon.count) use soon")
@@ -58,6 +62,9 @@ struct InventoryView: View {
                 if month.used + month.tossed > 0 {
                     Section {
                         wasteLine
+                        if month.tossed > 0 {
+                            Button("Clear Tossed", systemImage: "trash", role: .destructive) { confirmClearTossed = true }
+                        }
                     } header: {
                         SectionHeading(title: "This Month")
                     } footer: {
@@ -79,8 +86,30 @@ struct InventoryView: View {
                 }
             }
             .themedList()
-            .navigationTitle("At Home")
+            .sectionTitle("At Home")
             .kitchenSwitcher()
+            .toolbar { if sectionActive {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("More", systemImage: "ellipsis.circle") {
+                        Button("Clear All", systemImage: "trash", role: .destructive) { confirmClear = true }
+                            .disabled(items.isEmpty)
+                    }
+                }
+            } }
+            // On the whole screen, not on a Section: a Section passes its modifiers to every row (two dialogs).
+            .confirmationDialog("Clear the tossed list?", isPresented: $confirmClearTossed, titleVisibility: .visible) {
+                Button("Clear \(month.tossed) Tossed", role: .destructive) {
+                    PantryLog.clearTossed()
+                    withAnimation { logVersion += 1 }
+                }
+            } message: {
+                Text("Forgets what was tossed (on both devices if sync is on). Used-up counts stay.")
+            }
+            .confirmationDialog("Clear everything at home?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear All \(items.count) Items", role: .destructive, action: clearAll)
+            } message: {
+                Text("Removes all \(items.count) items and their use-by reminders. This month's used/tossed counts stay as they are.")
+            }
             .sheet(item: $editing) { item in
                 NavigationStack {
                     InventoryEditView(item: item)
@@ -182,6 +211,13 @@ struct InventoryView: View {
         PantryLog.record(item, outcome)
         logVersion += 1
         withAnimation { context.delete(item) }
+    }
+
+    /// Clear All: empties At Home (not counted as used or tossed). Reminders follow on their own.
+    private func clearAll() {
+        withAnimation {
+            for item in items { context.delete(item) }
+        }
     }
 
     /// All → half → a quarter → used up.
