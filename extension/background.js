@@ -102,11 +102,7 @@ async function runJob(job) {
       for (let page = 1; page <= store.maxPages && !stop; page++) {
         await loadTab(tab.id, section.url(page));
         pages++;
-        const [{ result }] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: job.store_id === "jewel" ? readJewelPage : readWalmartPage,
-          args: [store.storeRef],
-        });
+        const result = await readPage(tab.id, job.store_id === "jewel" ? readJewelPage : readWalmartPage, store.storeRef);
         if (result.state !== "ok") {
           stop = { status: result.state === "blocked" ? "blocked" : "error", error: result.message };
           break;
@@ -138,6 +134,26 @@ async function runJob(job) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Run a page reader in the tab. Jewel rewrites its own address right after loading (adds its store and sort
+ * settings), which reloads the page and wipes out a reader that was waiting for products: then the result comes
+ * back empty, and we read the reloaded page again (a few tries, a couple of seconds apart).
+ */
+async function readPage(tabId, reader, storeRef) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await sleep(2500);
+    try {
+      const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: reader, args: [storeRef] });
+      if (res && res.result && typeof res.result.state === "string") return res.result;
+      lastError = "the page reloaded while it was being read";
+    } catch (e) {
+      lastError = String(e.message || e); // e.g. "Frame was removed" mid-reload
+    }
+  }
+  return { state: "error", message: `couldn't read the page (${lastError})`, items: [] };
+}
 
 function loadTab(tabId, url) {
   return new Promise((resolve, reject) => {
