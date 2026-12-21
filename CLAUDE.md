@@ -707,3 +707,6 @@ Owner shops at Woodman's Bloomingdale; wanted all 3 sources.
   n-herbs-26407; Woodman's n-fresh-vegetables-55064 (516 listed), n-fresh-fruits-93574, n-herbs-14804. Terms
   "fresh vegetables" / "fresh fruits" / "fresh herbs". Both adapters needsTerms: false. Backend MAX_ITEMS 2500.
   launchd now DAILY 5:00 (re-run `npm run install-schedule`).
+  Collector sections wait for each "Items" response (6 s max), not network idle (Instacart storefronts poll forever,
+  so networkidle always timed out: ~30 min runs); progress log every 10 scrolls. termsLeft(): watch-list terms that a
+  section product already matches (nameMatches) are not searched again; only the rest (rice, dal, paneer…) are.

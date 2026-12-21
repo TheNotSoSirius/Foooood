@@ -350,9 +350,17 @@ export const ALDI_SECTIONS: Section[] = [
  * Every run: all of Aldi's fruits, vegetables and herbs (whole sections), then the watch-list searches for
  * everything else. A product found both ways is sent once.
  */
+/** Watch-list terms the sections already answered ("onion", "cilantro") are not searched again. */
+export function termsLeft(terms: string[], produce: ResultItem[]): string[] {
+  return terms.filter((t) => !produce.some((p) => nameMatches(p.name, t)));
+}
+
 export async function collectAll(ctx: AdapterContext, site: string, base: string, sections: Section[], label: string, storeId: string) {
   const produce = await collectSections(ctx, base, sections, label, storeId);
-  const searched = ctx.terms.length ? await collectInstacart(ctx, site, label, storeId) : [];
+  // Only search for what the sections don't cover (rice, dal, paneer, spices, …).
+  const left = termsLeft(ctx.terms, produce.items);
+  if (ctx.terms.length) ctx.log(`watch list: ${ctx.terms.length - left.length} item(s) already found in produce, searching ${left.length}`);
+  const searched = left.length ? await collectInstacart({ ...ctx, terms: left }, site, label, storeId) : [];
   const have = new Set(produce.items.map((i) => i.store_product_id));
   const items = [...produce.items, ...searched.filter((i) => !have.has(i.store_product_id))];
   return { items, error: produce.error };

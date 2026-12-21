@@ -1,7 +1,7 @@
 // Woodman's: flyer link → Drive file → PDF pages → Claude per page → merged deals; shop prices kept if the flyer fails.
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { driveFileId, flyerKey, readFlyer, splitPdf } from "../src/adapters/woodmans";
-import { collectSections, sectionResults, sectionSize, wrongStore } from "../src/adapters/aldi";
+import { collectSections, sectionResults, sectionSize, termsLeft, wrongStore } from "../src/adapters/aldi";
 import { BlockedError } from "../src/guard";
 import type { AdapterContext, FlyerPiece } from "../src/types";
 
@@ -157,6 +157,11 @@ const main = async () => {
     threw = e instanceof BlockedError;
   }
   ok(threw, "BlockedError is not swallowed");
+
+  // Watch-list items the produce sections already found aren't searched again
+  const produceFound = sectionResults([{ data: { items: [product("130842", 1, "White Onion", "0.99"), product("130842", 5, "Cilantro Bunch", "0.69"), product("130842", 6, "Roma Tomatoes", "1.29")] } }], "fresh vegetables");
+  const left = termsLeft(["onion", "cilantro", "basmati rice", "toor dal", "tomato paste"], produceFound);
+  ok(left.join(",") === "basmati rice,toor dal,tomato paste", `only non-produce searched (${left.join(", ")})`);
 
   // Whole sections (every fruit / vegetable), read by scrolling until nothing new comes
   const veg = [
