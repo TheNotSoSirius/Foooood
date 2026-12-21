@@ -791,3 +791,8 @@ listing we already read for its price (matches the product, no extra crawling, n
   typeMenu ("Produce ▾", inline Picker of CatalogSection) and storeMenu ("All stores ▾" / colored dot + store name,
   Picker over String?). Mac toolbar: type, store, search field (210 pt), sort, Update Prices. iPhone: type + store at
   topBarLeading; one ⋯ menu (Sort picker + "Update Jewel & Walmart Prices") at topBarTrailing; .searchable as before.
+- 2026-12-21 owner: Jewel/Walmart status moved INTO the Update Prices button (PriceUpdateStatus card removed). Mac:
+  hover tooltip = PriceUpdater.summary (one line per store + message); StatusDot on the button: green = both stores
+  updated today (allUpdatedToday), red/chili = a store stopped (blocked/error/expired). The button is never disabled
+  (so the tooltip always shows; the server skips stores done today). iPhone: the ⋯ menu has a "Jewel & Walmart"
+  section with statusLines + the update button; the ⋯ icon carries the same dot.

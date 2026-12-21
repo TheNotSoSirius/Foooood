@@ -171,15 +171,21 @@ struct CatalogView: View {
                     ToolbarItem(placement: .topBarLeading) { storeMenu }
                     ToolbarItem(placement: .topBarTrailing) {
                         // Sort and Update Prices share one menu on the iPhone, so the bar doesn't overflow.
-                        Menu("More", systemImage: "ellipsis") {
+                        Menu {
                             Picker("Sort", selection: $sort) {
                                 ForEach(CatalogSort.allCases) { Text($0.rawValue).tag($0) }
                             }
-                            Divider()
-                            Button("Update Jewel & Walmart Prices", systemImage: "arrow.triangle.2.circlepath") {
-                                Task { await PriceUpdater.shared.request() }
+                            // No hover on iPhone: the Jewel & Walmart status sits with its button in this menu.
+                            Section("Jewel & Walmart") {
+                                ForEach(PriceUpdater.shared.statusLines, id: \.self) { Text($0) }
+                                Button("Update Jewel & Walmart Prices", systemImage: "arrow.triangle.2.circlepath") {
+                                    Task { await PriceUpdater.shared.request() }
+                                }
+                                .disabled(PriceUpdater.shared.isWorking)
                             }
-                            .disabled(PriceUpdater.shared.isWorking || PriceUpdater.shared.allUpdatedToday)
+                        } label: {
+                            Label("More", systemImage: "ellipsis")
+                                .overlay(alignment: .topTrailing) { StatusDot() }
                         }
                     }
                     #endif
@@ -307,9 +313,6 @@ struct CatalogView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
-                        PriceUpdateStatus(card: true)
-                            .padding(.horizontal, horizontalPadding)
-                            .padding(.top, 12)
                         if let unnamed = response.unnamed, unnamed > 0 {
                             sortingNote(unnamed)
                         }
