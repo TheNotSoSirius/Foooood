@@ -19,7 +19,7 @@ ok(candKey("aldi", "Russet Potatoes, 5 lb!", "5 lb") === "aldi|russet potatoes 5
 
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -117,6 +117,21 @@ const main = async () => {
   product(6, "Basmati Rice Organic", "2 lb", 4.29, 4.73, "kg");
   r = await post("/v1/match", { items: [{ key: "basmati rice" }] });
   ok(r.status === 200 && r.body.capped && r.body.items[0].maybe.length === 2 && claudeCalls === 1, "cap reached → 'maybe' list, no Claude call");
+
+  // Shopping tab: every current price + running deal, by name, with its section
+  raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, size_text, url, updated_at) VALUES (90, 'woodmans', 'w90', 'Okra', '1 lb', 'https://shopwoodmans.com/x', ?)").run(now);
+  raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, source, observed_at) VALUES (90, 'woodmans', 'fresh vegetables', 3.49, 3.99, 7.69, 'kg', 'collector', ?)").run(old);
+  raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, source, observed_at) VALUES (90, 'woodmans', 'fresh vegetables', 2.99, 3.49, 6.59, 'kg', 'collector', ?)").run(now);
+  const cat = await worker.fetch(new Request("https://w.test/v1/catalog"), env);
+  const cj = (await cat.json()) as any;
+  const okra = cj.items.filter((i: any) => i.name === "Okra");
+  ok(cat.status === 200 && okra.length === 1 && okra[0].price === 2.99 && okra[0].regular_price === 3.49, "catalog: newest price per product, with its regular price");
+  ok(okra[0].section === "vegetables" && okra[0].store_name === "Woodman's" && okra[0].url === "https://shopwoodmans.com/x", "catalog: section, store name and link");
+  ok(cj.items.some((i: any) => i.name === "Cilantro" && i.source === "flyer" && i.section === "produce"), "catalog: running deals included");
+  ok(!cj.items.some((i: any) => /Old Gold|Ended Potato/.test(i.name)), "catalog: stale prices and ended deals left out");
+  const names = cj.items.map((i: any) => i.name);
+  ok(names.join("|") === [...names].sort((a: string, b: string) => a.localeCompare(b)).join("|"), "catalog: sorted by name");
+  ok(cj.stores.find((x: any) => x.store_id === "woodmans")?.items === 1, "catalog: per-store counts");
 
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);

@@ -710,3 +710,20 @@ Owner shops at Woodman's Bloomingdale; wanted all 3 sources.
   Collector sections wait for each "Items" response (6 s max), not network idle (Instacart storefronts poll forever,
   so networkidle always timed out: ~30 min runs); progress log every 10 scrolls. termsLeft(): watch-list terms that a
   section product already matches (nameMatches) are not searched again; only the rest (rice, dal, paneer…) are.
+
+## Shopping tab (2026-12-20)
+Owner: Search out of the tab bar (it's in Tonight); new Shopping tab browsing every store's prices, add to list.
+- Tabs: Tonight, Kitchen, Shopping (AppRouter.Tab .shopping; iPhone tab "cart", Mac sidebar, ⌘3). Recipe search is
+  pushed inside Tonight: TonightView showingSearch → .navigationDestination(isPresented:) SearchView(embedded: true)
+  (no stack of its own; Tonight's FeedVideo destination opens recipes). router.openSearch() (⌘F, foooood://recipes)
+  = tab .tonight + searchRequest += 1.
+- Backend GET /v1/catalog (shop.ts catalog()): allCandidates() = newest price per product (30 d collected, 120 d
+  receipts) + running deals, sorted by name, with section (sectionOf(term): vegetables/fruits/herbs/other; deals
+  produce/other), regular_price, url; plus per-store counts. Compact JSON. Migration 0015: index
+  price_observations(product_id, observed_at DESC) — the per-product MAX(observed_at) subquery had no index.
+- App CatalogView.swift: section picker (Produce/Vegetables/Fruits/Herbs/Everything, @AppStorage), store chips, search
+  (.searchable on iPhone, in-page glass field on Mac), sort menu (Name / Cheapest per lb / Lowest price), rows with
+  StoreBadge, size, $/lb (kg→lb), was-price, ad note; + button / swipe / context menu "Add to List" →
+  addToShoppingList(name:) + matchFeedback(yes) so the list shows that product. ✓ when already on the list.
+  Update Prices button in its toolbar too; reloads when new Jewel/Walmart prices land. StoreMatch gained optional
+  section / regularPrice / url.

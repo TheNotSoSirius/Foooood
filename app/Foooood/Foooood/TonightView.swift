@@ -27,6 +27,8 @@ struct TonightView: View {
     /// "Cook from what I have": every loaded dish, fewest missing ingredients first.
     @State private var fromWhatIHave = false
     @State private var showingWeek = false
+    /// Recipe search, pushed inside Tonight (the magnifier, ⌘F, foooood://recipes).
+    @State private var showingSearch = false
     /// Optional so previews work without it.
     private var router: AppRouter? { .shared }
     @Query private var kept: [KeptRecipe]
@@ -52,8 +54,8 @@ struct TonightView: View {
                 .sectionTitle("Tonight")
                 .toolbar { if sectionActive {
                     ToolbarItem(placement: .primaryAction) {
-                        // Jumps to the Search tab (YouTube search, with your saved recipes until you type).
-                        Button("Search", systemImage: "magnifyingglass") { router?.tab = .recipes }
+                        // Opens recipe Search here in Tonight (YouTube search, with your saved recipes until you type).
+                        Button("Search", systemImage: "magnifyingglass") { showingSearch = true }
                             .help("Search YouTube for a recipe")
                     }
                     ToolbarItem(placement: .primaryAction) {
@@ -93,6 +95,10 @@ struct TonightView: View {
                 .navigationDestination(for: FeedVideo.self) { video in
                     RecipeView(video: video, api: api)
                 }
+                .navigationDestination(isPresented: $showingSearch) {
+                    SearchView(api: api, embedded: true)
+                }
+                .onChange(of: router?.searchRequest) { showingSearch = true }
         }
         // Runs on first appearance and again whenever the favorites change,
         // so a newly starred channel's videos are fetched to the top.

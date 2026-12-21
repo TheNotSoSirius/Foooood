@@ -41,6 +41,11 @@ export interface Candidate {
   observed_at: string;
   /** For a deal covering several products, the one that is the item ("Seedless Cucumbers"); else null. */
   focus?: string | null;
+  /** Shopping tab: vegetables | fruits | herbs (whole sections read), produce (a produce deal), other. */
+  section?: string;
+  /** Shelf price before a sale, when the store shows one. */
+  regular_price?: number | null;
+  url?: string | null;
 }
 
 export interface ItemMatches {
@@ -57,12 +62,32 @@ export const cleanKey = (v: unknown) => {
   return KEY_RE.test(k) ? k : null;
 };
 
+/** Which Shopping-tab section a collected price belongs to, from the term it was filed under. */
+export const sectionOf = (term: string) =>
+  term === "fresh vegetables" ? "vegetables" : term === "fresh fruits" ? "fruits" : term === "fresh herbs" ? "herbs" : "other";
+
+/**
+ * GET /v1/catalog: the Shopping tab. Every product with a current price at every store (newest price per product:
+ * 30 days for collected prices, 120 for receipts) plus every flyer deal running today, by name.
+ */
+export async function catalog(db: D1Database) {
+  const items = (await allCandidates(db)).sort((a, b) => a.name.localeCompare(b.name) || a.store_id.localeCompare(b.store_id));
+  const counts = new Map<string, { store_id: string; name: string; items: number }>();
+  for (const c of items) {
+    const e = counts.get(c.store_id) ?? { store_id: c.store_id, name: c.store_name, items: 0 };
+    e.items++;
+    counts.set(c.store_id, e);
+  }
+  return { items, stores: [...counts.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
 /** Everything that could be bought right now: newest collected price per product, plus running deals. */
 async function allCandidates(db: D1Database): Promise<Candidate[]> {
   const since = new Date(Date.now() - PRICE_FRESH_DAYS * 86400000).toISOString();
   const prices = await db
     .prepare(
-      `SELECT o.store_id, s.name AS store_name, p.name, p.size_text, o.price, o.unit_price, o.unit_basis, o.source, o.observed_at
+      `SELECT o.store_id, s.name AS store_name, p.name, p.size_text, p.url, o.term, o.price, o.regular_price, o.unit_price, o.unit_basis,
+              o.source, o.observed_at
          FROM price_observations o
          JOIN products p ON p.id = o.product_id
          JOIN stores s ON s.id = o.store_id
@@ -71,16 +96,23 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
     )
     // What the owner paid stays useful longer (Costco runs are monthly): 120 days for receipts.
     .bind(since, new Date(Date.now() - RECEIPT_FRESH_DAYS * 86400000).toISOString())
-    .all<{ store_id: string; store_name: string; name: string; size_text: string | null; price: number; unit_price: number | null; unit_basis: string | null; source: string; observed_at: string }>();
+    .all<{
+      store_id: string; store_name: string; name: string; size_text: string | null; url: string | null; term: string; price: number;
+      regular_price: number | null; unit_price: number | null; unit_basis: string | null; source: string; observed_at: string;
+    }>();
   const deals = await db
     .prepare(
       `SELECT d.store_id, s.name AS store_name, d.name, d.variants, d.size_text, d.price, d.quantity, d.per, d.unit_price, d.unit_basis,
-              d.note, d.valid_to, d.observed_at
+              d.note, d.valid_to, d.observed_at, d.was_price, d.category
          FROM deals d JOIN stores s ON s.id = d.store_id
         WHERE d.valid_to >= ?1`
     )
     .bind(chicagoDay())
-    .all<{ store_id: string; store_name: string; name: string; variants: string | null; size_text: string; price: number; quantity: number; per: string; unit_price: number | null; unit_basis: string | null; note: string | null; valid_to: string; observed_at: string }>();
+    .all<{
+      store_id: string; store_name: string; name: string; variants: string | null; size_text: string; price: number; quantity: number;
+      per: string; unit_price: number | null; unit_basis: string | null; note: string | null; valid_to: string; observed_at: string;
+      was_price: number | null; category: string | null;
+    }>();
 
   const out = new Map<string, Candidate>();
   for (const r of prices.results) {
@@ -88,6 +120,7 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
       cand_key: candKey(r.store_id, r.name, r.size_text), store_id: r.store_id, store_name: r.store_name, name: r.name,
       size_text: r.size_text, price: r.price, unit_price: r.unit_price, unit_basis: r.unit_basis,
       source: r.source === "receipt" ? "receipt" : "shelf", quantity: 1, per: null, note: null, valid_to: null, observed_at: r.observed_at,
+      section: sectionOf(r.term), regular_price: r.regular_price, url: r.url,
     };
     const seen = out.get(c.cand_key);
     if (!seen || seen.observed_at < c.observed_at) out.set(c.cand_key, c);
@@ -98,6 +131,7 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
       cand_key: candKey(d.store_id, d.name, d.size_text || null), store_id: d.store_id, store_name: d.store_name, name,
       size_text: d.size_text || null, price: d.price, unit_price: d.unit_price, unit_basis: d.unit_basis, source: "flyer",
       quantity: d.quantity, per: d.per, note: d.note, valid_to: d.valid_to, observed_at: d.observed_at,
+      section: d.category === "produce" ? "produce" : "other", regular_price: d.was_price,
     };
     const seen = out.get(c.cand_key);
     // A deal running now beats an older shelf price for the same product, and the cheaper deal wins a tie.

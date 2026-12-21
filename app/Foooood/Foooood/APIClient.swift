@@ -115,6 +115,11 @@ struct APIClient: Sendable {
     }
 
     private struct EmptyBody: Encodable {}
+
+    /// Shopping tab: every product with a current price at every store, plus running flyer deals.
+    func catalog() async throws -> CatalogResponse {
+        try await get("v1/catalog", [])
+    }
     private struct PlanBody: Encodable { let items: [PlanRequestItem]; let threshold: Double }
     private struct MatchBody: Encodable { let items: [MatchRequestItem] }
     private struct ReceiptBody: Encodable { let images: [ReceiptImage] }

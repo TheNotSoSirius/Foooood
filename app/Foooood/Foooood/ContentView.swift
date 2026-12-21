@@ -12,21 +12,30 @@ final class AppRouter {
     /// The one router every screen uses directly (see PreferencesStore.shared).
     static let shared = AppRouter()
 
-    enum Tab: Hashable { case tonight, kitchen, recipes
-        static let macOrder: [Tab] = [.tonight, .kitchen, .recipes]
+    /// Tonight, Kitchen, Shopping. (Recipe search lives inside Tonight since 2026-12-20.)
+    enum Tab: Hashable { case tonight, kitchen, shopping
+        static let macOrder: [Tab] = [.tonight, .kitchen, .shopping]
         var macTitle: String {
             switch self {
             case .tonight: "Tonight"
             case .kitchen: "Kitchen"
-            case .recipes: "Search"
+            case .shopping: "Shopping"
             }
         }
     }
     var tab: Tab = .tonight
+    /// Bumped by ⌘F / the magnifier / foooood://recipes: Tonight opens its recipe Search.
+    var searchRequest = 0
     /// Bumped by ⌘N: the shopping list focuses its add field.
     var addItemRequest = 0
     /// A foooood://sync?key=… link was opened: show the Sync screen with it filled in.
     var pendingSyncKey: String?
+
+    /// Recipe search: shown inside Tonight, with a back button.
+    func openSearch() {
+        tab = .tonight
+        searchRequest += 1
+    }
 
     func openKitchen(_ section: KitchenSection) {
         UserDefaults.standard.set(section.rawValue, forKey: KitchenSection.storageKey)
@@ -39,7 +48,8 @@ final class AppRouter {
         case "sync": pendingSyncKey = SyncKey.parse(url.absoluteString)
         case "kitchen": openKitchen(.list)
         case "home": openKitchen(.pantry)
-        case "recipes": tab = .recipes
+        case "recipes": openSearch()
+        case "shopping": tab = .shopping
         default: tab = .tonight
         }
     }
@@ -156,7 +166,7 @@ extension ContentView {
         switch tab {
         case .tonight: TonightView(api: api)
         case .kitchen: KitchenView()
-        case .recipes: SearchView(api: api)
+        case .shopping: CatalogView(api: api)
         }
     }
     #else
@@ -171,8 +181,8 @@ extension ContentView {
                 KitchenView()
             }
             .badge(toBuy.count + useSoon.count)
-            Tab("Search", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
-                SearchView(api: api)
+            Tab("Shopping", systemImage: "cart", value: AppTab.shopping) {
+                CatalogView(api: api)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -280,7 +290,7 @@ private struct MacSidebar: View {
         VStack(alignment: .leading, spacing: 4) {
             row(.tonight, "Tonight", "fork.knife", count: 0)
             row(.kitchen, "Kitchen", "basket", count: badge)
-            row(.recipes, "Search", "magnifyingglass", count: 0)
+            row(.shopping, "Shopping", "cart", count: 0)
         }
         .padding(6)
         .frame(width: 180)

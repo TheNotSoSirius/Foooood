@@ -2,7 +2,8 @@
 //  SearchView.swift
 //  Foooood
 //
-//  The Recipes tab: your saved and cooked recipes, and a search of YouTube for a dish or ingredient.
+//  Recipe search (inside Tonight since 2026-12-20): your saved and cooked recipes, and a search of YouTube for a
+//  dish or ingredient.
 //  Searches run when the person presses Search, not while typing, because each new search uses one of
 //  the day's YouTube searches.
 //
@@ -16,14 +17,30 @@ struct SearchView: View {
     @State private var query: String
     @State private var phase: LoadPhase<SearchResponse>
 
-    init(api: APIClient, query: String = "", initialPhase: LoadPhase<SearchResponse> = .idle) {
+    /// Pushed inside another screen's navigation (Tonight): no navigation of its own, and Tonight opens the recipes.
+    var embedded = false
+
+    init(api: APIClient, embedded: Bool = false, query: String = "", initialPhase: LoadPhase<SearchResponse> = .idle) {
         self.api = api
+        self.embedded = embedded
         _query = State(initialValue: query)
         _phase = State(initialValue: initialPhase)
     }
 
     var body: some View {
-        AdaptiveNavigation(placeholder: "Pick a Recipe") {
+        if embedded {
+            page // titled by sectionTitle (iPhone); on the Mac the window keeps the section's name
+        } else {
+            AdaptiveNavigation(placeholder: "Pick a Recipe") {
+                page
+                    .navigationDestination(for: FeedVideo.self) { video in
+                        RecipeView(video: video, api: api)
+                    }
+            }
+        }
+    }
+
+    private var page: some View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .sectionTitle("Search")
@@ -34,9 +51,6 @@ struct SearchView: View {
                 #else
                 .searchable(text: $query, prompt: "Dish or ingredient, like paneer")
                 #endif
-                .navigationDestination(for: FeedVideo.self) { video in
-                    RecipeView(video: video, api: api)
-                }
                 .navigationDestination(for: KeptLink.self) { link in
                     RecipeView(video: link.video, api: api, refreshIfStale: link.stale)
                 }
@@ -44,7 +58,6 @@ struct SearchView: View {
                 .onChange(of: query) { _, new in
                     if new.trimmingCharacters(in: .whitespaces).isEmpty { phase = .idle }
                 }
-        }
     }
 
     #if os(macOS)

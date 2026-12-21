@@ -49,6 +49,12 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
     let observedAt: String
     /// For a deal covering several products, the one that is the item ("Seedless Cucumbers").
     let focus: String?
+    /// Shopping tab (catalog) only: vegetables | fruits | herbs | produce (a produce deal) | other.
+    var section: String? = nil
+    /// Catalog only: the price before a sale, when the store shows one.
+    var regularPrice: Double? = nil
+    /// Catalog only: the product's page at the store.
+    var url: String? = nil
 
     var id: String { candKey }
 

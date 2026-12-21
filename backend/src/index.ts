@@ -8,6 +8,7 @@
 //              POST /admin/collect/flyer/tiles (Flipp weekly-ad tiles → deal terms, via Claude)
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Shopping (S2): POST /v1/match (list items → matching products, judged by Claude once), POST /v1/match/feedback
+// Shopping tab: GET /v1/catalog (every current price at every store + running deals, for browsing)
 // Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
 // Sync: POST /v1/sync/push, GET /v1/sync/pull?since=N (Bearer token; device-encrypted records, newest change wins)
 // Update Prices: POST+GET /v1/price-refresh (app), GET /admin/browser/next + POST /admin/browser/result (our Chrome
@@ -26,7 +27,7 @@ import {
   CollectError, getJobs, ingestResults, latestPrices, listWatch, purgePrices, ResultsBody, storesStatus, updateStore, updateWatch,
 } from "./collect";
 import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
-import { matchItems, saveFeedback } from "./shop";
+import { catalog, matchItems, saveFeedback } from "./shop";
 import { makePlan } from "./plan";
 import { shelfLife } from "./shelf";
 import { readReceipt } from "./receipt";
@@ -233,6 +234,9 @@ export default {
       switch (url.pathname) {
         case "/v1/stores":
           return json(await storesStatus(env.DB));
+        case "/v1/catalog":
+          // The Shopping tab: every current price at every store. Compact JSON (it's a few thousand rows).
+          return new Response(JSON.stringify(await catalog(env.DB)), { headers: { "content-type": "application/json; charset=utf-8" } });
         case "/v1/deals":
           return json(await listDeals(env.DB, url.searchParams.get("store")));
         case "/v1/prices":
