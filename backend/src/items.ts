@@ -27,22 +27,34 @@ const NOISE = new Set(
 const singular = (w: string) =>
   w.length > 4 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.length > 4 && /(oes|ches|shes)$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 
-/** Until Claude names a product: its words without brands, sizes, packaging or "organic", singular. */
-export function fallbackItem(name: string): { item: string; organic: boolean } {
+/**
+ * Until Claude names a product: its words without brands, sizes, packaging or "organic", singular; the basic item
+ * is the last word ("yellow onion" → "onion", "honeycrisp apple" → "apple").
+ */
+export function fallbackItem(name: string): ItemName {
   const words = normName(name).split(" ").filter(Boolean);
   const organic = words.includes("organic");
   const kept = words.filter((w) => w !== "organic" && !NOISE.has(w) && !/^\d/.test(w)).map(singular);
-  return { item: (kept.join(" ") || normName(name)).slice(0, 40), organic };
+  const item = (kept.join(" ") || normName(name)).slice(0, 40);
+  return { item, group: kept[kept.length - 1] ?? item, organic };
 }
 
 export interface ItemName {
+  /** The variety: "yellow onion". */
   item: string;
+  /** The basic item, one Shopping row: "onion". */
+  group: string;
   organic: boolean;
 }
 
+/** Named products. A name from before groups existed (grp NULL) gets its variety's last word until it's renamed. */
 export async function itemNames(db: D1Database): Promise<Map<string, ItemName>> {
-  const rows = await db.prepare("SELECT name_norm, item, organic FROM item_names").all<{ name_norm: string; item: string; organic: number }>();
-  return new Map(rows.results.map((r) => [r.name_norm, { item: r.item, organic: r.organic === 1 }]));
+  const rows = await db
+    .prepare("SELECT name_norm, item, grp, organic FROM item_names")
+    .all<{ name_norm: string; item: string; grp: string | null; organic: number }>();
+  return new Map(
+    rows.results.map((r) => [r.name_norm, { item: r.item, group: r.grp ?? r.item.split(" ").pop() ?? r.item, organic: r.organic === 1 }])
+  );
 }
 
 const TOOL = {
@@ -66,9 +78,18 @@ const TOOL = {
                 "Packaged food: the generic food ('basmati rice', 'toor dal', 'paneer', 'greek yogurt'). " +
                 "Salad kits, cut fruit, dips: what it is ('caesar salad kit', 'cut watermelon').",
             },
+            group: {
+              type: "string",
+              description:
+                "The basic item it is a kind of: one word or two, lowercase, singular. 'yellow onion', 'red onion', " +
+                "'green onion' → 'onion'; 'honeycrisp apple', 'gala apple' → 'apple'; 'ataulfo mango' → 'mango'; " +
+                "'baby spinach' → 'spinach'; 'roma tomato', 'grape tomato' → 'tomato'; 'russet potato' → 'potato' but " +
+                "'sweet potato' → 'sweet potato'; 'green bell pepper' → 'bell pepper'; 'jalapeño pepper' → 'chili pepper'; " +
+                "'basmati rice' → 'rice'; 'toor dal' → 'dal'. When the item is already basic, the same as item.",
+            },
             organic: { type: "boolean", description: "True if the product is organic." },
           },
-          required: ["id", "item", "organic"],
+          required: ["id", "item", "group", "organic"],
         },
       },
     },
@@ -77,7 +98,7 @@ const TOOL = {
 };
 
 const SYSTEM = `You group grocery products from several stores so a shopper can compare the same item across stores.
-For each product name, give the plain item it is. Products that are the same thing to a shopper must get exactly the same item name, whatever the brand, size or packaging ("Yellow Onion - 3 Lb", "Fresh Yellow Onions, 3 lb Bag" and "Yellow Onion" are all "yellow onion").
+For each product name, give the plain item it is, and the basic item it is a kind of. Products that are the same thing to a shopper must get exactly the same item name, whatever the brand, size or packaging ("Yellow Onion - 3 Lb", "Fresh Yellow Onions, 3 lb Bag" and "Yellow Onion" are all "yellow onion", group "onion"). Use the same group for every kind of the same basic item.
 Always answer by calling name_items, with one entry per product id.`;
 
 const ITEM_RE = /^[a-z][a-z0-9 '&-]{1,39}$/;
@@ -88,7 +109,10 @@ const ITEM_RE = /^[a-z][a-z0-9 '&-]{1,39}$/;
  */
 export async function nameItems(db: D1Database, cfg: { key: string; model?: string; dailyCap?: string | number }) {
   if (!cfg.key) return { named: 0, left: 0, reason: "no ANTHROPIC_API_KEY" };
-  const known = await itemNames(db);
+  // Names from before groups existed (grp NULL) are named again too.
+  const known = new Set(
+    (await db.prepare("SELECT name_norm FROM item_names WHERE grp IS NOT NULL").all<{ name_norm: string }>()).results.map((r) => r.name_norm)
+  );
   const since = new Date(Date.now() - FRESH_DAYS * 86400000).toISOString();
   const names = (
     await db
@@ -122,27 +146,29 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
     const now = new Date().toISOString();
     const stmts: D1PreparedStatement[] = [];
     const answered = new Set<number>();
-    const save = (norm: string, item: string, organic: boolean) =>
+    const save = (norm: string, n: ItemName) =>
       db
         .prepare(
-          `INSERT INTO item_names (name_norm, item, organic, decided_at) VALUES (?1, ?2, ?3, ?4)
-           ON CONFLICT(name_norm) DO UPDATE SET item = excluded.item, organic = excluded.organic, decided_at = excluded.decided_at`
+          `INSERT INTO item_names (name_norm, item, grp, organic, decided_at) VALUES (?1, ?2, ?3, ?4, ?5)
+           ON CONFLICT(name_norm) DO UPDATE SET item = excluded.item, grp = excluded.grp, organic = excluded.organic,
+                                                decided_at = excluded.decided_at`
         )
-        .bind(norm, item, organic ? 1 : 0, now);
+        .bind(norm, n.item, n.group, n.organic ? 1 : 0, now);
     for (const raw of Array.isArray(input.items) ? input.items : []) {
-      const r = raw as { id?: unknown; item?: unknown; organic?: unknown };
+      const r = raw as { id?: unknown; item?: unknown; group?: unknown; organic?: unknown };
       const i = Number(r.id);
       const entry = Number.isInteger(i) ? batch[i] : undefined;
-      const item = typeof r.item === "string" ? r.item.toLowerCase().replace(/\s+/g, " ").trim() : "";
-      if (!entry || !ITEM_RE.test(item) || answered.has(i)) continue;
+      const clean = (v: unknown) => (typeof v === "string" ? v.toLowerCase().replace(/\s+/g, " ").trim() : "");
+      const item = clean(r.item);
+      const group = clean(r.group) || item;
+      if (!entry || !ITEM_RE.test(item) || !ITEM_RE.test(group) || answered.has(i)) continue;
       answered.add(i);
-      stmts.push(save(entry[0], item, r.organic === true));
+      stmts.push(save(entry[0], { item, group, organic: r.organic === true }));
     }
     // Names Claude skipped or answered badly keep the cleaned-up name, so they aren't sent again every run.
     batch.forEach(([norm, name], i) => {
       if (answered.has(i)) return;
-      const f = fallbackItem(name);
-      stmts.push(save(norm, f.item, f.organic));
+      stmts.push(save(norm, fallbackItem(name)));
     });
     for (let j = 0; j < stmts.length; j += 100) await db.batch(stmts.slice(j, j + 100));
     named += stmts.length;

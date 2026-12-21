@@ -2,11 +2,11 @@
 //  CatalogView.swift
 //  Foooood
 //
-//  The Shopping tab (2026-12-20): one row per item ("yellow onion") with every store's best price for it, cheapest
-//  first — from every fruit, vegetable and herb at Aldi and Woodman's (read daily), Jewel and Walmart produce (Update
-//  Prices), watch-list products, receipts and this week's flyer deals. Tap a row for every product behind it.
-//  Add to List adds the item itself, so the list compares all stores for it. The server groups products by asking
-//  Claude once per product name what item it is (until then, by the name's own words).
+//  The Shopping tab: one row per basic item ("onion", "apple", "mango") with each store's cheapest price for it —
+//  from every fruit, vegetable and herb at Aldi and Woodman's (read daily), Jewel and Walmart produce (Update Prices),
+//  watch-list products, receipts and this week's flyer deals. Tap a row for its kinds ("yellow onion", "red onion")
+//  and every product inside each. Add to List adds the item ("onion"), a kind, or one exact product.
+//  The server groups products by asking Claude once per product name (until then, by the name's own words).
 //
 
 import SwiftData
@@ -35,9 +35,14 @@ struct CatalogItem: Decodable, Hashable, Identifiable, Sendable {
     let section: String
     /// Each store's best buy, cheapest first.
     let stores: [StoreBest]
-    /// Every product behind the row, cheapest per unit first.
+    /// Every product behind it, cheapest per unit first. Empty for a row: its kinds hold the products.
     let options: [StoreMatch]
+    /// A row's kinds ("yellow onion", "red onion"), most products first.
+    let varieties: [CatalogItem]?
     var id: String { item }
+
+    var kinds: [CatalogItem] { varieties ?? [self] }
+    var productCount: Int { varieties?.reduce(0) { $0 + $1.options.count } ?? options.count }
 
     /// "Yellow onion"
     var title: String { item.prefix(1).uppercased() + item.dropFirst() }
@@ -228,7 +233,9 @@ struct CatalogView: View {
             section.contains(item.section)
                 && (storeFilter == nil || item.stores.contains { $0.storeId == storeFilter })
                 && (words.isEmpty || words.allSatisfy { w in
-                    item.item.contains(w) || item.options.contains { $0.name.lowercased().contains(w) }
+                    item.item.contains(w) || item.kinds.contains { k in
+                        k.item.contains(w) || k.options.contains { $0.name.lowercased().contains(w) }
+                    }
                 })
         }
         switch sort {
@@ -255,9 +262,8 @@ struct CatalogView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title).font(.body.weight(.semibold))
-                    if item.options.count > item.stores.count {
-                        Text("\(item.options.count) options").font(.caption2).foregroundStyle(.secondary)
-                    }
+                    Text(item.kinds.count > 1 ? "\(item.kinds.count) kinds · \(item.productCount)" : "\(item.productCount)")
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
                 FlowLayout(spacing: 6) {
                     ForEach(Array(item.stores.enumerated()), id: \.element.id) { index, store in
@@ -313,7 +319,7 @@ struct CatalogView: View {
     }
 }
 
-/// Tapping a row: every product behind the item, by store, cheapest per unit first, each with its own Add.
+/// Tapping a row: its kinds ("yellow onion", "red onion"), each with every store's price and every product.
 struct CatalogItemView: View {
     let item: CatalogItem
     let api: APIClient
@@ -340,15 +346,15 @@ struct CatalogItemView: View {
                 .disabled(listed)
                 .listRowBackground(Color.clear)
             } footer: {
-                Text("Your list then shows every store's best price for \(item.item).")
+                Text("Any kind will do: your list shows every store's best price for \(item.item). Or pick a kind or a product below.")
             }
-            ForEach(item.stores) { store in
+            ForEach(item.kinds) { kind in
                 Section {
-                    ForEach(item.options.filter { $0.storeId == store.storeId }) { option in
+                    ForEach(kind.options) { option in
                         optionRow(option)
                     }
                 } header: {
-                    StoreBadge(storeId: store.storeId, name: store.storeName, prominent: true)
+                    kindHeader(kind)
                 }
             }
         }
@@ -357,16 +363,56 @@ struct CatalogItemView: View {
         .sensoryFeedback(.success, trigger: added)
     }
 
+    /// "Yellow onion  [+]" over "Woodman's $0.80/lb · Aldi $0.83/lb …"
+    private func kindHeader(_ kind: CatalogItem) -> some View {
+        let listed = onList.contains(ShoppingKey.make(kind.item))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(kind.title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .textCase(nil)
+                Spacer()
+                if kind.item != item.item {
+                    Button {
+                        if context.addToShoppingList(name: kind.item) != nil { added += 1 }
+                    } label: {
+                        Label(listed ? "On List" : "Add", systemImage: listed ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(listed)
+                    .textCase(nil)
+                    .accessibilityLabel(listed ? "\(kind.title) is on your list" : "Add \(kind.title) to List")
+                }
+            }
+            FlowLayout(spacing: 6) {
+                ForEach(Array(kind.stores.enumerated()), id: \.element.id) { index, store in
+                    HStack(spacing: 4) {
+                        StoreBadge(storeId: store.storeId, name: store.storeName)
+                        Text(compareText(store.best))
+                            .font(.caption.weight(index == 0 && kind.stores.count > 1 ? .bold : .regular).monospacedDigit())
+                            .foregroundStyle(index == 0 && kind.stores.count > 1 ? AnyShapeStyle(Theme.herb) : AnyShapeStyle(.secondary))
+                    }
+                }
+            }
+            .textCase(nil)
+        }
+        .padding(.top, 6)
+    }
+
     private func optionRow(_ m: StoreMatch) -> some View {
-        let productKey = ShoppingKey.make(m.name)
-        let listed = onList.contains(productKey)
+        let listed = onList.contains(ShoppingKey.make(m.name))
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    StoreBadge(storeId: m.storeId, name: m.storeName)
+                    if m.organic == true { Text("organic").font(.caption2.weight(.semibold)).foregroundStyle(Theme.herb) }
+                }
                 Text(m.name).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
                     if let size = m.sizeText, !size.isEmpty { Text(size) }
                     Text(compareText(m))
-                    if m.organic == true { Text("organic").foregroundStyle(Theme.herb) }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

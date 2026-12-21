@@ -72,13 +72,15 @@ export const sectionOf = (term: string) =>
   term === "fresh vegetables" ? "vegetables" : term === "fresh fruits" ? "fruits" : term === "fresh herbs" ? "herbs" : "other";
 
 export interface CatalogItem {
-  /** The plain item ("yellow onion"), from item_names (Claude) or fallbackItem(). */
+  /** A row: the basic item ("onion"); inside it, a variety ("yellow onion"). From item_names (Claude) or fallbackItem(). */
   item: string;
   section: string;
   /** Each store's best buy for this item, cheapest first: by the unit most of the options use (per kg / per each). */
   stores: { store_id: string; store_name: string; best: Candidate }[];
-  /** Every product behind the row, cheapest per unit first. */
+  /** Every product behind it, cheapest per unit first. (Rows leave this empty: their varieties hold the products.) */
   options: Candidate[];
+  /** Rows only: the kinds inside ("yellow onion", "red onion"), each with its stores and products. */
+  varieties?: CatalogItem[];
 }
 
 const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 2, produce: 3, other: 4 };
@@ -116,20 +118,29 @@ export function groupItem(item: string, options: Candidate[]): CatalogItem {
  */
 export async function catalog(db: D1Database) {
   const [all, names] = await Promise.all([allCandidates(db), itemNames(db)]);
-  const groups = new Map<string, Candidate[]>();
+  // basic item ("onion") → variety ("yellow onion") → products
+  const groups = new Map<string, Map<string, Candidate[]>>();
   let unnamed = 0;
   for (const c of all) {
     const raw = c.raw_name ?? c.name;
     const named = names.get(normName(raw));
     if (!named) unnamed++;
-    const { item, organic } = named ?? fallbackItem(raw);
+    const { item, group, organic } = named ?? fallbackItem(raw);
     c.organic = organic;
     delete c.raw_name;
-    const list = groups.get(item) ?? [];
-    list.push(c);
-    groups.set(item, list);
+    const kinds = groups.get(group) ?? new Map<string, Candidate[]>();
+    kinds.set(item, [...(kinds.get(item) ?? []), c]);
+    groups.set(group, kinds);
   }
-  const items = [...groups.entries()].map(([item, options]) => groupItem(item, options)).sort((a, b) => a.item.localeCompare(b.item));
+  const items = [...groups.entries()]
+    .map(([group, kinds]) => {
+      const varieties = [...kinds.entries()].map(([item, options]) => groupItem(item, options));
+      // The row: each store's best buy of any kind (cheapest onion at each store); products stay in the varieties.
+      varieties.sort((a, b) => b.options.length - a.options.length || a.item.localeCompare(b.item));
+      const row = groupItem(group, varieties.flatMap((v) => v.options));
+      return { ...row, options: [], varieties };
+    })
+    .sort((a, b) => a.item.localeCompare(b.item));
   const counts = new Map<string, { store_id: string; name: string; items: number }>();
   for (const c of all) {
     const e = counts.get(c.store_id) ?? { store_id: c.store_id, name: c.store_name, items: 0 };

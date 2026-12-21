@@ -737,3 +737,9 @@ Owner: Search out of the tab bar (it's in Tonight); new Shopping tab browsing ev
   the last waitUntil). App CatalogView: rows = item title + FoodIcon + FlowLayout of "StoreBadge $0.89/lb" per store
   (cheapest green bold, tag icon for ads); ＋/swipe/context adds the ITEM name to the list; tap → CatalogItemView: every
   option by store with its own ＋ (adds that product name + matchFeedback yes). Sort: Name / Cheapest per lb.
+- 2026-12-21 owner: still too split — ONE ROW PER BASIC ITEM ("onion", "apple", "mango"), kinds inside. Migration 0017
+  item_names.grp; Claude's name_items now returns item (variety) + group (basic item); rows with grp NULL are renamed
+  once by the cron; fallback group = last word. /v1/catalog rows = groups: stores = each store's cheapest of any kind
+  (groupItem over all options), options [] and varieties [{item, stores, options}] (most products first). App row:
+  title + "N kinds · M" + store prices; ＋ adds the basic item; detail = Section per kind (header: kind name, ＋ for
+  the kind, store prices) with every product row (store badge, organic, size, $/lb, sale, ＋ adds that product).

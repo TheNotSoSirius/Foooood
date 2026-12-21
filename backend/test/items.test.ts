@@ -11,7 +11,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -48,6 +48,7 @@ const main = async () => {
   const org = fallbackItem("O Organics Organic Baby Carrots 16 oz");
   ok(org.item === "baby carrot" && org.organic, "fallback: brand + organic flag");
   ok(fallbackItem("Fresh Cherries").item === "cherry", "fallback: -ies → -y");
+  ok(fallbackItem("Honeycrisp Apples 3 lb").group === "apple" && fallbackItem("Red Onion").group === "onion", "fallback: basic item = last word");
 
   // Claude names new products once
   const now = new Date().toISOString();
@@ -59,13 +60,15 @@ const main = async () => {
   answer = (lines) => ({
     items: lines.map((l) => {
       const [id, name] = [l.split(":")[0], l.slice(l.indexOf(":") + 2)];
-      return { id, item: /spinach/i.test(name) ? "baby spinach" : /onion/i.test(name) ? "yellow onion" : "BAD NAME!!", organic: /organic/i.test(name) };
+      const item = /spinach/i.test(name) ? "baby spinach" : /onion/i.test(name) ? "yellow onion" : "BAD NAME!!";
+      return { id, item, group: item.split(" ").pop(), organic: /organic/i.test(name) };
     }),
   });
   let r = await nameItems(DB, { key: "k", dailyCap: 5 });
-  const rows = raw.prepare("SELECT name_norm, item, organic FROM item_names ORDER BY name_norm").all() as any[];
+  const rows = raw.prepare("SELECT name_norm, item, grp, organic FROM item_names ORDER BY name_norm").all() as any[];
   ok(r.named === 3 && rows.length === 3 && calls.length === 1, `3 distinct names named in one call (${r.named})`);
   ok(rows.find((x) => /spinach/.test(x.name_norm))?.organic === 1, "organic flag kept");
+  ok(rows.find((x) => /^yellow onions 3 lb$/.test(x.name_norm))?.grp === "onion", "basic item (group) kept");
   ok(calls[0].tool_choice.name === "name_items", "forced tool call");
   r = await nameItems(DB, { key: "k", dailyCap: 5 });
   ok(r.named === 0 && calls.length === 1, "already named → no Claude call");
@@ -74,6 +77,11 @@ const main = async () => {
   ok((raw.prepare("SELECT item FROM item_names WHERE name_norm = 'mystery thing'").get() as any)?.item === "mystery thing" && calls.length === 2, "bad answer → cleaned name kept instead (not asked again)");
   await nameItems(DB, { key: "k", dailyCap: 5 });
   ok(calls.length === 2, "…and not sent to Claude again");
+  // Named before groups existed → named again once
+  raw.exec("UPDATE item_names SET grp = NULL WHERE name_norm = 'yellow onions 3 lb'");
+  const n0 = calls.length;
+  r = await nameItems(DB, { key: "k", dailyCap: 5 });
+  ok(calls.length === n0 + 1 && r.named === 1 && (raw.prepare("SELECT grp FROM item_names WHERE name_norm = 'yellow onions 3 lb'").get() as any).grp === "onion", "old names without a group are renamed once");
   raw.exec("UPDATE quota_log SET count = 99 WHERE kind = 'catalog'");
   const before = calls.length;
   await nameItems(DB, { key: "k", dailyCap: 5 });
