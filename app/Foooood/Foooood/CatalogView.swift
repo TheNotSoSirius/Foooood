@@ -179,7 +179,10 @@ struct CatalogView: View {
                 .refreshable { await load() }
                 .sensoryFeedback(.success, trigger: added)
         }
-        .task { if case .idle = phase { await load() } }
+        .task {
+            await PriceUpdater.shared.load() // how the last Jewel/Walmart read went
+            if case .idle = phase { await load() }
+        }
         // New Jewel/Walmart prices came in from Update Prices: show them.
         .onChange(of: PriceUpdater.shared.savedCount) { Task { await load() } }
     }
@@ -266,6 +269,9 @@ struct CatalogView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
+                        PriceUpdateStatus(card: true)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
                         if let unnamed = response.unnamed, unnamed > 0 {
                             sortingNote(unnamed)
                         }

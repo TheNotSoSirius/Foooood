@@ -2,7 +2,7 @@
 //  PriceRefresh.swift
 //  Foooood
 //
-//  "Update Prices" (2026-12-20): tapping the button in the List asks our server for a Jewel-Osco + Walmart
+//  "Update Prices" (2026-12-20; in the Shopping tab since 12-21): tapping the button asks our server for a Jewel-Osco + Walmart
 //  fruits & vegetables read. Our Chrome extension on the owner's always-on Mac picks it up within a minute, reads
 //  the pages in his own browser and sends the prices back. Here: the button, the status line, and polling while
 //  a read is in progress. Nothing runs on a timer: a read only starts from a tap.
@@ -151,8 +151,10 @@ struct UpdatePricesButton: View {
     }
 }
 
-/// Status under the Where to Buy button: one line per store, shown once there's something to say.
+/// Status at the top of the Shopping tab: one line per store, shown once there's something to say.
 struct PriceUpdateStatus: View {
+    /// Shopping tab: shown as a small card on the page.
+    var card = false
     private var updater: PriceUpdater { .shared }
 
     var body: some View {
@@ -175,7 +177,10 @@ struct PriceUpdateStatus: View {
                     Text(message).font(.caption).foregroundStyle(Theme.chili)
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, card ? 10 : 2)
+            .padding(.horizontal, card ? 14 : 0)
+            .frame(maxWidth: card ? .infinity : nil, alignment: .leading)
+            .background(card ? AnyShapeStyle(Theme.card) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))
         }
     }
 }

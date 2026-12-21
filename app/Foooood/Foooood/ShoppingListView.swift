@@ -59,7 +59,6 @@ struct ShoppingListView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
                     }
-                    PriceUpdateStatus()
                 } footer: {
                     if items.isEmpty {
                         Text("Or open a recipe and tap Add to List.")
@@ -140,8 +139,7 @@ struct ShoppingListView: View {
                 await loadPrices()
             }
             .refreshable { await loadPrices() }
-            // Update Prices: show how the last Jewel/Walmart read went, and reload prices when new ones arrive.
-            .task { await PriceUpdater.shared.load() }
+            // New Jewel/Walmart prices from Update Prices (in the Shopping tab): reload the list's prices.
             .onChange(of: PriceUpdater.shared.savedCount) { Task { await loadPrices() } }
             .sheet(isPresented: $showPlan) {
                 NavigationStack {
@@ -152,9 +150,6 @@ struct ShoppingListView: View {
                 #endif
             }
             .toolbar { if sectionActive {
-                ToolbarItem(placement: .primaryAction) {
-                    UpdatePricesButton()
-                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)

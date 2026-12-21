@@ -775,3 +775,6 @@ listing we already read for its price (matches the product, no extra crawling, n
 - App: StoreMatch.imageUrl, CatalogItem.image; ItemArt(image:) = AsyncImage on white tile (emoji/letter fallback);
   cards 64 pt, detail header 88 pt, product rows 44 pt with a store-color dot. Photos appear after the next collector
   run / Update Prices (reload the extension for Jewel/Walmart photos).
+- 2026-12-21 owner: Jewel/Walmart "Update Prices" button + status moved from Kitchen › List to the Shopping tab
+  (status = PriceUpdateStatus(card: true) at the top of the grid; CatalogView .task loads PriceUpdater). The List
+  still reloads its prices when PriceUpdater.savedCount changes.
