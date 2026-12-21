@@ -500,8 +500,11 @@ LOOK & FEEL pass 2026-12-18 (owner: "combo of all 3" directions, "just build it"
   ("AttributeGraph precondition failure: invalid type ID: 0", stack: destroyTableView under NSView layout). It crashed
   with NavigationSplitView + .id(tab), and also with the switch deferred a run-loop turn. Because hidden sections stay
   alive, \.sectionActive (EnvironmentValues @Entry, Theme.swift) is false in them: their .toolbar contents are wrapped
-  in `if sectionActive` (Tonight, KitchenSwitcher, ShoppingList, Inventory, RecipeView) and root titles are
-  `sectionActive ? "X" : ""`. Any NEW toolbar on a screen pushed inside a section must do the same. On the Mac, Search
+  in `if sectionActive` (Tonight, KitchenSwitcher, ShoppingList, Inventory, RecipeView). Screens in a section use
+  .sectionTitle("X") (Theme.swift): navigationTitle on iPhone, nothing on the Mac, where the window title is the
+  section name (router.tab.macTitle, set on ContentView.root with .toolbar(.visible, for: .windowToolbar) so every
+  section has the same chrome). Titles from hidden sections blanked the window title. The sidebar is only as tall as
+  its rows (top-aligned), on the Theme.page background. Any NEW toolbar on a screen pushed inside a section must do the same. On the Mac, Search
   uses an in-page glass search field (safeAreaInset), not .searchable (that would sit in the shared toolbar).
   FavoritesStore/PreferencesStore/AppRouter are .shared singletons used directly. Kitchen keeps its List/At Home/Staples
   switch. ⌘4 = Staples. AdaptiveNavigation adds no stack on macOS.

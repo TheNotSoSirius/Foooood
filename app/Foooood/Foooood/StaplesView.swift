@@ -65,8 +65,6 @@ final class StapleStore {
 }
 
 struct StaplesView: View {
-    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
-    @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query private var inventory: [InventoryItem]
     @Query(filter: #Predicate<ShoppingItem> { !$0.bought }) private var listItems: [ShoppingItem]
@@ -182,7 +180,7 @@ struct StaplesView: View {
                 }
             }
             .themedList()
-            .navigationTitle(sectionActive ? "Staples" : "")
+            .sectionTitle("Staples")
             .kitchenSwitcher()
         }
     }

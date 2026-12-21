@@ -49,7 +49,7 @@ struct TonightView: View {
     var body: some View {
         AdaptiveNavigation(placeholder: "Tonight's Dinner") {
             content
-                .navigationTitle(sectionActive ? "Tonight" : "")
+                .sectionTitle("Tonight")
                 .toolbar { if sectionActive {
                     ToolbarItem(placement: .primaryAction) {
                         // Jumps to the Search tab (YouTube search, with your saved recipes until you type).

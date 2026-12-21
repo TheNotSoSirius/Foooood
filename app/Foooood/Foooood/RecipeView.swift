@@ -89,7 +89,7 @@ struct RecipeView: View {
         }
         .tint(tint)
         .safeAreaInset(edge: .bottom) { bottomBar }
-        .navigationTitle(video.displayTitle)
+        .sectionTitle(video.displayTitle)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

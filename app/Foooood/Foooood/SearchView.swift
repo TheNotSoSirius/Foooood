@@ -10,8 +10,6 @@
 import SwiftUI
 
 struct SearchView: View {
-    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
-    @Environment(\.sectionActive) private var sectionActive
     let api: APIClient
     private var favorites: FavoritesStore { .shared }
     private var prefs: PreferencesStore { .shared }
@@ -28,7 +26,7 @@ struct SearchView: View {
         AdaptiveNavigation(placeholder: "Pick a Recipe") {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle(sectionActive ? "Search" : "")
+                .sectionTitle("Search")
                 #if os(macOS)
                 // On the Mac the box sits in the page: a toolbar search field would stay in the window's toolbar
                 // while another section shows (the Mac keeps all three sections alive).

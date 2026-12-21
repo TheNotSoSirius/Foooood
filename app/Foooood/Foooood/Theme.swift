@@ -214,3 +214,17 @@ extension EnvironmentValues {
     /// one takes clicks), so hidden ones use this to keep their toolbar items out of the shared window toolbar.
     @Entry var sectionActive: Bool = true
 }
+
+extension View {
+    /// A screen's title inside a section. On iPhone it is the navigation title. On the Mac the window's title is the
+    /// selected section's name, set once in ContentView: the Mac keeps all three sections alive, and titles from the
+    /// hidden ones would otherwise fight over the one window title (and blank it).
+    @ViewBuilder
+    func sectionTitle(_ title: String) -> some View {
+        #if os(macOS)
+        self
+        #else
+        navigationTitle(title)
+        #endif
+    }
+}

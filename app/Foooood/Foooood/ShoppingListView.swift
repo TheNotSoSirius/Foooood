@@ -120,7 +120,7 @@ struct ShoppingListView: View {
                 }
             }
             .themedList()
-            .navigationTitle(sectionActive ? "Shopping List" : "")
+            .sectionTitle("Shopping List")
             .kitchenSwitcher()
             .navigationDestination(for: String.self) { key in
                 ItemPricesView(

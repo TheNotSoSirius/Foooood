@@ -13,7 +13,15 @@ final class AppRouter {
     static let shared = AppRouter()
 
     enum Tab: Hashable { case tonight, kitchen, recipes
-        static let macOrder: [Tab] = [.tonight, .kitchen, .recipes] }
+        static let macOrder: [Tab] = [.tonight, .kitchen, .recipes]
+        var macTitle: String {
+            switch self {
+            case .tonight: "Tonight"
+            case .kitchen: "Kitchen"
+            case .recipes: "Search"
+            }
+        }
+    }
     var tab: Tab = .tonight
     /// Bumped by ⌘N: the shopping list focuses its add field.
     var addItemRequest = 0
@@ -117,9 +125,10 @@ extension ContentView {
     /// only hidden, like tabs are. Switching sections in a split view destroyed the old section's list while macOS
     /// was laying out the window, and SwiftUI crashed ("AttributeGraph precondition failure: invalid type ID 0").
     var root: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             MacSidebar(badge: toBuy.count + useSoon.count)
-                .padding(10)
+                .padding(.leading, 12)
+                .padding(.top, 12)
             ZStack {
                 ForEach(AppTab.macOrder, id: \.self) { tab in
                     if openedTabs.contains(tab) {
@@ -133,6 +142,11 @@ extension ContentView {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(Theme.page)
+        // Same window chrome on every section: the title is the section's name and the toolbar always shows,
+        // so switching sections never moves the sidebar or the page.
+        .navigationTitle(router.tab.macTitle)
+        .toolbar(.visible, for: .windowToolbar)
         .onAppear { openedTabs.insert(router.tab) }
         .onChange(of: router.tab) { _, tab in openedTabs.insert(tab) }
     }
@@ -267,12 +281,11 @@ private struct MacSidebar: View {
             row(.tonight, "Tonight", "fork.knife", count: 0)
             row(.kitchen, "Kitchen", "basket", count: badge)
             row(.recipes, "Search", "magnifyingglass", count: 0)
-            Spacer()
         }
-        .padding(8)
+        .padding(6)
         .frame(width: 180)
-        .frame(maxHeight: .infinity)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .fixedSize(horizontal: false, vertical: true)   // only as tall as its three rows
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
     }
 
     private func row(_ tab: AppRouter.Tab, _ title: String, _ symbol: String, count: Int) -> some View {
