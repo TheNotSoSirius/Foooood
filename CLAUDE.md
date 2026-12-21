@@ -763,3 +763,15 @@ Owner: Search out of the tab bar (it's in Tonight); new Shopping tab browsing ev
   the current fallbackItem() and retried after 6 h, max 3 tries. fallbackItem: marketing words dropped (quality, rich,
   antioxidant, roastable…), brussel→brussels sprout, PROCESSED words (chip, juice, sauce…) keep their own row, and with
   no known item the group is the whole cleaned name (never one stray word).
+
+## Product photos (2026-12-21)
+Owner asked for images for every item ("scour the internet"). Chosen source: each STORE'S OWN product photo from the
+listing we already read for its price (matches the product, no extra crawling, no third-party photos).
+- Migration 0019 products.image_url. collect.ts imageUrl() keeps https only (≤600 chars); upserts keep the old photo
+  when a run has none (COALESCE). browser.ts the same. shop.ts Candidate.image_url; groupItem image = plainest product
+  (shortest name) with a photo; row image = first kind's (most products) image.
+- Collector (Instacart: Aldi, Woodman's): ItemsItem.viewSection.itemImage.url. Extension 1.1.0: Jewel card img
+  (images.albertsons-media.com/is/image/ABS/<id>, https), Walmart imageInfo.thumbnailUrl + ?odnHeight=300&odnWidth=300.
+- App: StoreMatch.imageUrl, CatalogItem.image; ItemArt(image:) = AsyncImage on white tile (emoji/letter fallback);
+  cards 64 pt, detail header 88 pt, product rows 44 pt with a store-color dot. Photos appear after the next collector
+  run / Update Prices (reload the extension for Jewel/Walmart photos).

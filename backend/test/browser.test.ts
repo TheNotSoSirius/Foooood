@@ -11,7 +11,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -66,7 +66,7 @@ const main = async () => {
   r = await call("POST", "/admin/browser/result", "tok", {
     id: job.id, status: "ok", pages: 2,
     items: [
-      { store_product_id: "184660258", name: "Yellow Onion - 3 Lb", price: 2.99, unit_price_text: "($1.00 / Lb)", category: "vegetables" },
+      { store_product_id: "184660258", name: "Yellow Onion - 3 Lb", price: 2.99, unit_price_text: "($1.00 / Lb)", category: "vegetables", image_url: "https://images.albertsons-media.com/is/image/ABS/184660258" },
       { store_product_id: "1", name: "Bananas", price: 0.29, unit_price_text: "$0.29/lb", category: "fruits", regular_price: 0.25 },
       { store_product_id: "1", name: "Bananas dup", price: 0.29 },
       { store_product_id: "2", name: "Chicken Breast", price: 5 },
@@ -76,6 +76,8 @@ const main = async () => {
   ok(r.status === 200 && r.body.status === "ok" && r.body.accepted === 2 && r.body.skipped === 3, "2 saved; duplicate, meat and no-price skipped");
   const onion = raw.prepare("SELECT o.unit_price, o.unit_basis, o.term, o.regular_price FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id='184660258'").get() as any;
   ok(onion && onion.unit_basis === "kg" && Math.abs(onion.unit_price - 2.2) < 0.01 && onion.term === "fresh vegetables", "onion priced per kg ($2.20/kg)");
+  ok((raw.prepare("SELECT image_url FROM products WHERE store_product_id='184660258'").get() as any).image_url === "https://images.albertsons-media.com/is/image/ABS/184660258", "product photo saved");
+  ok((raw.prepare("SELECT image_url FROM products WHERE store_product_id='1'").get() as any).image_url === null, "no photo → none");
   const banana = raw.prepare("SELECT regular_price, term FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id='1'").get() as any;
   ok(banana.regular_price === null && banana.term === "fresh fruits", "a 'regular' price below the price is dropped");
   ok((await call("POST", "/admin/browser/result", "tok", { id: job.id, status: "ok", items: [] })).status === 409, "a finished refresh can't be answered again");

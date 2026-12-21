@@ -47,6 +47,8 @@ export interface Candidate {
   /** Shelf price before a sale, when the store shows one. */
   regular_price?: number | null;
   url?: string | null;
+  /** The product's photo from the store's listing. */
+  image_url?: string | null;
   /** The product's own name (a deal's name without its varieties), for grouping by item. */
   raw_name?: string;
   /** Shopping tab: organic product. */
@@ -81,7 +83,13 @@ export interface CatalogItem {
   options: Candidate[];
   /** Rows only: the kinds inside ("yellow onion", "red onion"), each with its stores and products. */
   varieties?: CatalogItem[];
+  /** A photo for the card: the plainest product's (shortest name) that has one. */
+  image?: string | null;
 }
+
+/** The picture for a group of products: the plainest product that has a photo ("Gala Apple" over "Snack Dipperz"). */
+export const imageOf = (options: Candidate[]) =>
+  options.filter((o) => o.image_url).sort((a, b) => a.name.length - b.name.length)[0]?.image_url ?? null;
 
 const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 2, produce: 3, other: 4 };
 
@@ -109,6 +117,7 @@ export function groupItem(item: string, options: Candidate[]): CatalogItem {
     section,
     stores: [...byStore.values()].map((best) => ({ store_id: best.store_id, store_name: best.store_name, best })),
     options: sorted,
+    image: imageOf(options),
   };
 }
 
@@ -138,7 +147,9 @@ export async function catalog(db: D1Database) {
       // The row: each store's best buy of any kind (cheapest onion at each store); products stay in the varieties.
       varieties.sort((a, b) => b.options.length - a.options.length || a.item.localeCompare(b.item));
       const row = groupItem(group, varieties.flatMap((v) => v.options));
-      return { ...row, options: [], varieties };
+      // The card's photo comes from the main kind (most products), so "onion" shows an onion, not a cocktail onion jar.
+      const image = varieties.map((v) => v.image).find(Boolean) ?? row.image;
+      return { ...row, options: [], varieties, image };
     })
     .sort((a, b) => a.item.localeCompare(b.item));
   const counts = new Map<string, { store_id: string; name: string; items: number }>();
@@ -155,7 +166,7 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
   const since = new Date(Date.now() - PRICE_FRESH_DAYS * 86400000).toISOString();
   const prices = await db
     .prepare(
-      `SELECT o.store_id, s.name AS store_name, p.name, p.size_text, p.url, o.term, o.price, o.regular_price, o.unit_price, o.unit_basis,
+      `SELECT o.store_id, s.name AS store_name, p.name, p.size_text, p.url, p.image_url, o.term, o.price, o.regular_price, o.unit_price, o.unit_basis,
               o.source, o.observed_at
          FROM price_observations o
          JOIN products p ON p.id = o.product_id
@@ -166,7 +177,8 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
     // What the owner paid stays useful longer (Costco runs are monthly): 120 days for receipts.
     .bind(since, new Date(Date.now() - RECEIPT_FRESH_DAYS * 86400000).toISOString())
     .all<{
-      store_id: string; store_name: string; name: string; size_text: string | null; url: string | null; term: string; price: number;
+      store_id: string; store_name: string; name: string; size_text: string | null; url: string | null; image_url: string | null;
+      term: string; price: number;
       regular_price: number | null; unit_price: number | null; unit_basis: string | null; source: string; observed_at: string;
     }>();
   const deals = await db
@@ -189,7 +201,7 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
       cand_key: candKey(r.store_id, r.name, r.size_text), store_id: r.store_id, store_name: r.store_name, name: r.name,
       size_text: r.size_text, price: r.price, unit_price: r.unit_price, unit_basis: r.unit_basis,
       source: r.source === "receipt" ? "receipt" : "shelf", quantity: 1, per: null, note: null, valid_to: null, observed_at: r.observed_at,
-      section: sectionOf(r.term), regular_price: r.regular_price, url: r.url, raw_name: r.name,
+      section: sectionOf(r.term), regular_price: r.regular_price, url: r.url, image_url: r.image_url, raw_name: r.name,
     };
     const seen = out.get(c.cand_key);
     if (!seen || seen.observed_at < c.observed_at) out.set(c.cand_key, c);

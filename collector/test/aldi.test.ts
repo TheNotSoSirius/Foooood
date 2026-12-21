@@ -26,6 +26,9 @@ const item = (over: Record<string, unknown>) => ({
 const basic = toResult(item({}), "basmati rice")!;
 ok(basic.price === 3.55 && basic.size_text === "32 oz" && basic.store_product_id === "111" && basic.in_stock === true, "basic item → result");
 ok(basic.regular_price === null, "no sale → no regular price");
+ok(basic.image_url === null, "no photo → none");
+const pic = toResult(item({ viewSection: { itemImage: { url: "https://d2lnr5mha7bycj.cloudfront.net/product-image/file/large_111.jpg" } } }), "x")!;
+ok(pic.image_url === "https://d2lnr5mha7bycj.cloudfront.net/product-image/file/large_111.jpg", "product photo read from viewSection.itemImage.url");
 const sale = toResult(item({ price: { viewSection: { priceValueString: "7.79", fullPriceString: "$8.89" } } }), "x")!;
 ok(sale.price === 7.79 && sale.regular_price === 8.89, "sale: price now + regular price");
 const perLb = toResult(item({ size: "per lb", price: { viewSection: { priceValueString: "2.29" } } }), "x")!;

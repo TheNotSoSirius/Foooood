@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Foooood Price Reader",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "When you tap Update Prices in Foooood, reads Jewel-Osco's and Walmart's fruits & vegetables prices in this browser and saves them to your Foooood server.",
   "permissions": ["alarms", "storage", "tabs", "scripting"],
   "host_permissions": [

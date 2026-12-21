@@ -28,6 +28,8 @@ export interface ResultItem {
   regular_price?: number | null;
   in_stock?: boolean | null;
   url?: string | null;
+  /** The product's photo on the store's site. */
+  image_url?: string | null;
 }
 
 /** One sale item from a flyer (see backend/src/flyer.ts). Price is for `quantity` of `per`. */

@@ -41,6 +41,8 @@ struct CatalogItem: Decodable, Hashable, Identifiable, Sendable {
     let options: [StoreMatch]
     /// A row's kinds ("yellow onion", "red onion"), most products first.
     let varieties: [CatalogItem]?
+    /// A photo for the card: a product in it, from its store's listing.
+    let image: String?
     var id: String { item }
 
     var kinds: [CatalogItem] { varieties ?? [self] }
@@ -373,25 +375,46 @@ struct CatalogView: View {
     }
 }
 
-/// The picture for an item: its emoji on a soft tile, or its first letter in a store-neutral color.
+/// The picture for an item: the product photo from the store when there is one (on white, like a shelf tag),
+/// else its emoji on a soft tile, else its first letter.
 struct ItemArt: View {
     let item: String
+    var image: String? = nil
     var size: CGFloat = 52
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(Theme.saffron.opacity(0.12))
-            if let emoji = ProduceArt.emoji(for: item) {
-                Text(emoji).font(.system(size: size * 0.56))
+                .fill(image == nil ? AnyShapeStyle(Theme.saffron.opacity(0.12)) : AnyShapeStyle(.white))
+            if let image, let url = URL(string: image) {
+                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.2))) { phase in
+                    switch phase {
+                    case .success(let picture):
+                        picture.resizable().scaledToFit().padding(size * 0.08)
+                    case .failure:
+                        placeholder
+                    default:
+                        ProgressView().controlSize(.mini)
+                    }
+                }
             } else {
-                Text(item.prefix(1).uppercased())
-                    .font(.system(size: size * 0.42, weight: .bold, design: .serif))
-                    .foregroundStyle(Theme.saffron)
+                placeholder
             }
         }
         .frame(width: size, height: size)
+        .clipShape(.rect(cornerRadius: size * 0.28, style: .continuous))
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var placeholder: some View {
+        if let emoji = ProduceArt.emoji(for: item) {
+            Text(emoji).font(.system(size: size * 0.56))
+        } else {
+            Text(item.prefix(1).uppercased())
+                .font(.system(size: size * 0.42, weight: .bold, design: .serif))
+                .foregroundStyle(Theme.saffron)
+        }
     }
 }
 
@@ -405,7 +428,7 @@ struct ItemCard: View {
         let best = item.stores.first
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
-                ItemArt(item: item.item)
+                ItemArt(item: item.item, image: item.image, size: 64)
                 Spacer()
                 Button(action: onAdd) {
                     Image(systemName: listed ? "checkmark" : "plus")
@@ -518,7 +541,7 @@ struct CatalogItemView: View {
     private var header: some View {
         let listed = onList.contains(ShoppingKey.make(item.item))
         return HStack(alignment: .center, spacing: 16) {
-            ItemArt(item: item.item, size: 76)
+            ItemArt(item: item.item, image: item.image, size: 88)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title).dishTitle(.largeTitle)
                 if let best = item.stores.first {
@@ -608,7 +631,12 @@ struct CatalogItemView: View {
     private func optionRow(_ m: StoreMatch) -> some View {
         let listed = onList.contains(ShoppingKey.make(m.name))
         return HStack(alignment: .center, spacing: 12) {
-            Circle().fill(StoreBadge.color(m.storeId)).frame(width: 9, height: 9)
+            ItemArt(item: m.name, image: m.imageUrl, size: 44)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle().fill(StoreBadge.color(m.storeId)).frame(width: 10, height: 10)
+                        .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
+                        .offset(x: 3, y: 3)
+                }
             VStack(alignment: .leading, spacing: 2) {
                 Text(m.name).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {

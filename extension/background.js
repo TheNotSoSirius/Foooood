@@ -214,6 +214,10 @@ async function readJewelPage(storeRef) {
       const regular = num(sr.find((s) => /^original price/i.test(s)));
       const per = /^price per\s+(.+?)\s+\$\s*([\d.,]+)/i.exec(sr.find((s) => /^price per/i.test(s)) || "");
       const link = c.querySelector('a[href*="product-details"]');
+      // The card's photo (Albertsons' image server, keyed by product id).
+      const img = c.querySelector('img[src*="albertsons-media"], img[data-src*="albertsons-media"]');
+      const imgSrc = (img && (img.getAttribute("src") || img.getAttribute("data-src"))) || "";
+      const photo = imgSrc ? (imgSrc.startsWith("//") ? `https:${imgSrc}` : imgSrc).split("?")[0] : id ? `https://images.albertsons-media.com/is/image/ABS/${id}` : null;
       return {
         store_product_id: id,
         name,
@@ -222,6 +226,7 @@ async function readJewelPage(storeRef) {
         unit_price_text: per ? `$${per[2]} / ${per[1]}` : null,
         url: link ? link.href.split("?")[0] : id ? `https://www.jewelosco.com/shop/product-details.${id}.html` : null,
         in_stock: !/out of stock/i.test(c.innerText),
+        image_url: photo && photo.startsWith("https://") ? photo : null,
       };
     })
     .filter((x) => x.store_product_id && x.name && x.price);
@@ -266,6 +271,11 @@ async function readWalmartPage(storeRef) {
         unit_price_text: val("UNIT_PRICE", "UNIT_PRICE") || null,
         url: i.canonicalUrl ? `https://www.walmart.com${i.canonicalUrl.split("?")[0]}` : null,
         in_stock: i.availabilityStatusV2?.value ? i.availabilityStatusV2.value === "IN_STOCK" : null,
+        // Walmart's product photo, at a card-sized width.
+        image_url: (() => {
+          const u = (i.imageInfo?.thumbnailUrl || i.image || "").split("?")[0];
+          return u.startsWith("https://") ? `${u}?odnHeight=300&odnWidth=300&odnBg=FFFFFF` : null;
+        })(),
       };
     })
     .filter((x) => x.price);

@@ -7,7 +7,7 @@
 //   POST /admin/browser/result       ← extension: one store's prices, or why it stopped (blocked / error)
 // The extension stops a store at any robot check, CAPTCHA, sign-in page or wrong store, and never retries.
 
-import { normTerm } from "./collect";
+import { imageUrl, normTerm } from "./collect";
 import { isNonVeg } from "./diet";
 import { parseSize, Size, unitPrice } from "./units";
 
@@ -148,6 +148,8 @@ export interface BrowserItem {
   category?: "vegetables" | "fruits" | null;
   in_stock?: boolean | null;
   url?: string | null;
+  /** The product's photo on the store's site (https). */
+  image_url?: string | null;
 }
 
 export interface BrowserResult {
@@ -230,13 +232,14 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
     stmts.push(
       db
         .prepare(
-          `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, updated_at)
-           VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?8)
+          `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, image_url, updated_at)
+           VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?9, ?8)
            ON CONFLICT(store_id, store_product_id) DO UPDATE SET
              name = excluded.name, size_text = excluded.size_text, size_qty = excluded.size_qty,
-             size_unit = excluded.size_unit, url = COALESCE(excluded.url, products.url), updated_at = excluded.updated_at`
+             size_unit = excluded.size_unit, url = COALESCE(excluded.url, products.url),
+             image_url = COALESCE(excluded.image_url, products.image_url), updated_at = excluded.updated_at`
         )
-        .bind(job.store_id, pid, name, text, size?.qty ?? null, size?.unit ?? null, str(it.url, 500), at),
+        .bind(job.store_id, pid, name, text, size?.qty ?? null, size?.unit ?? null, str(it.url, 500), at, imageUrl(it.image_url)),
       db
         .prepare(
           `INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, in_stock, source, run_id, observed_at)

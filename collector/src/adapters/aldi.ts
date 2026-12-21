@@ -21,6 +21,7 @@ interface AldiItem {
   productCanonicalUrl?: { canonicalUrl?: string | null } | null;
   availability?: { available?: boolean | null } | null;
   price?: { viewSection?: { priceValueString?: string | null; priceString?: string | null; fullPriceString?: string | null } | null } | null;
+  viewSection?: { itemImage?: { url?: string | null } | null } | null;
 }
 
 const money = (s: string | null | undefined): number | null => {
@@ -78,6 +79,7 @@ export function toResult(it: AldiItem, term: string): ResultItem | null {
     regular_price: full !== null && full > price ? full : null,
     in_stock: typeof it.availability?.available === "boolean" ? it.availability.available : null,
     url: it.productCanonicalUrl?.canonicalUrl ?? null,
+    image_url: /^https:\/\//.test(it.viewSection?.itemImage?.url ?? "") ? it.viewSection!.itemImage!.url! : null,
   };
 }
 
