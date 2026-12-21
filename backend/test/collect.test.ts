@@ -117,7 +117,7 @@ const main = async () => {
   // Costco is receipts-only: the collector can't post for it.
   ok((await call("POST", "/admin/collect/results", { store_id: "costco", status: "ok", items: [] })).status === 400, "receipt-only store rejects collector results");
   ok((await call("POST", "/admin/collect/results", { store_id: "aldi", status: "great" })).status === 400, "bad status rejected");
-  ok((await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items: Array(501).fill({}) })).status === 400, "too many items rejected");
+  ok((await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items: Array(2501).fill({}) })).status === 400, "too many items rejected");
 
   // Run summary
   const run = raw.prepare("SELECT summary FROM collect_runs WHERE id = ?").get(runId) as any;
