@@ -321,7 +321,7 @@ export default {
         // Public channel facts only (from YouTube), for review and for the app's Sources screen.
         const rows = await env.DB.prepare(
           `SELECT seed_name, id, name, handle, subscriber_count, language,
-                  match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads
+                  match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads, logo_url
              FROM channels ORDER BY seed_name`
         ).all();
         return json({ channels: rows.results });

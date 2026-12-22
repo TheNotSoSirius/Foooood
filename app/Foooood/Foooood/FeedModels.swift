@@ -93,6 +93,8 @@ struct ChannelInfo: Decodable, Identifiable, Hashable, Sendable {
     let subscriberCount: Int?
     let approved: Int
     let enabled: Int
+    /// The channel's YouTube picture (since 2026-12-22).
+    let logoUrl: URL?
 }
 
 struct ChannelsResponse: Decodable, Sendable {

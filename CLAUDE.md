@@ -835,3 +835,7 @@ listing we already read for its price (matches the product, no extra crawling, n
   refreshChannelLogos (channels.list, 1 unit per 50, channels unchecked for 7 days; every asked channel marked
   checked). Video API channel gains logo_url (joined in loadVideos, Tonight list, rank pool). App: FeedVideo.Channel
   .logoUrl; ChannelAvatar shows the picture over the initials (initials while loading / when missing).
+- 2026-12-22: Tonight channel list (ChannelSidebar.swift): every approved channel (GET /v1/channels, now with logo_url)
+  plus tonight's counts; Your Food Lab, favorites, then A–Z. Picking one narrows the feed (Top 10 keep pick numbers;
+  ChannelFilterBar above the chips clears it). Mac: collapsible 250pt column, toggle at .navigation (⌃⌘S),
+  remembered in @AppStorage tonightChannelsShown. iPhone: More › Channels opens it as a sheet.

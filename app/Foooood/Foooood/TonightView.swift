@@ -35,6 +35,13 @@ struct TonightView: View {
     /// Refresh: true while the channels are being checked, then a short note on what changed.
     @State private var refreshing = false
     @State private var refreshNote: String?
+    /// The channel list: a collapsible column on the Mac (remembered), a sheet on iPhone.
+    @AppStorage("tonightChannelsShown") private var showChannels = true
+    @State private var showingChannelsSheet = false
+    /// The channel picked in the list; nil shows every channel.
+    @State private var channelFilter: String?
+    /// Every approved channel (from /v1/channels), so ones with nothing new tonight are listed too.
+    @State private var channelInfos: [ChannelInfo] = []
     /// When the list last came from the server; after an hour it's fetched again (the server then reads YouTube).
     @State private var loadedAt: Date?
     @State private var showingWeek = false
@@ -65,6 +72,13 @@ struct TonightView: View {
                 .brandTitle("Tonight")
                 .toolbar { if sectionActive {
                     #if os(macOS)
+                    ToolbarItem(placement: .navigation) {
+                        Button(showChannels ? "Hide Channels" : "Show Channels", systemImage: "sidebar.left") {
+                            withAnimation(.snappy) { showChannels.toggle() }
+                        }
+                        .keyboardShortcut("s", modifiers: [.command, .control])
+                        .help(showChannels ? "Hide the channel list (⌃⌘S)" : "Show the channel list (⌃⌘S)")
+                    }
                     ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                     #endif
                     // Today's date, just left of Search (owner's ask, 2026-12-22; it used to head the page).
@@ -96,6 +110,9 @@ struct TonightView: View {
                     }
                     ToolbarItem(placement: .trailingActions) {
                         Menu("More", systemImage: "ellipsis.circle") {
+                            #if os(iOS)
+                            Button("Channels", systemImage: "sidebar.left") { showingChannelsSheet = true }
+                            #endif
                             Button("Favorites", systemImage: "star") { showingFavorites = true }
                             Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
                         }
@@ -103,6 +120,19 @@ struct TonightView: View {
                 } }
                 .sheet(isPresented: $showingFavorites) {
                     FavoritesSheet(api: api)
+                }
+                .sheet(isPresented: $showingChannelsSheet) {
+                    NavigationStack {
+                        ChannelSidebar(entries: channelEntries, selection: $channelFilter) { showingChannelsSheet = false }
+                            .navigationTitle("Channels")
+                            #if os(iOS)
+                            .navigationBarTitleDisplayMode(.inline)
+                            #endif
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) { Button("Done") { showingChannelsSheet = false } }
+                            }
+                    }
+                    .presentationDetents([.medium, .large])
                 }
                 .sheet(item: $addingToList) { video in
                     AddToListSheet(recipeTitle: video.displayTitle, ingredients: video.recipe?.ingredients ?? [])
@@ -219,7 +249,55 @@ struct TonightView: View {
         #endif
     }
 
+    /// The feed, with the channel list beside it on the Mac when shown.
+    @ViewBuilder
     private func feed(_ videos: [FeedVideo]) -> some View {
+        #if os(macOS)
+        HStack(spacing: 0) {
+            if showChannels {
+                ChannelSidebar(entries: channelEntries, selection: $channelFilter)
+                    .frame(width: 250)
+                    .safeAreaPadding(.bottom, 80) // clear of the floating tab bar
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                Divider()
+            }
+            feedScroll(videos)
+        }
+        #else
+        feedScroll(videos)
+        #endif
+    }
+
+    /// Every approved channel with tonight's video count: Your Food Lab, then favorites, then the rest (A–Z).
+    private var channelEntries: [ChannelEntry] {
+        guard case .loaded(let videos) = phase else { return [] }
+        let all = unique(picks + videos)
+        var counts: [String: Int] = [:]
+        var known: [String: FeedVideo.Channel] = [:]
+        for v in all {
+            counts[v.channel.id, default: 0] += 1
+            if known[v.channel.id]?.logoUrl == nil { known[v.channel.id] = v.channel }
+        }
+        var ids = channelInfos.map(\.id)
+        for v in all where v.channel.approved && !ids.contains(v.channel.id) { ids.append(v.channel.id) }
+        let infos = Dictionary(channelInfos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let entries = ids.map { id -> ChannelEntry in
+            let info = infos[id]
+            let seen = known[id]
+            let channel = FeedVideo.Channel(
+                id: id, title: info?.name ?? seen?.title, approved: true, logoUrl: info?.logoUrl ?? seen?.logoUrl
+            )
+            return ChannelEntry(channel: channel, count: counts[id] ?? 0,
+                                isTop: id == FavoritesStore.topChannelID, isFavorite: favorites.contains(id))
+        }
+        return entries.sorted { a, b in
+            if a.isTop != b.isTop { return a.isTop }
+            if a.isFavorite != b.isFavorite { return a.isFavorite }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
+    }
+
+    private func feedScroll(_ videos: [FeedVideo]) -> some View {
         let stock = stock
         let shown = groups(videos, filter: filter)
         let available = TonightFilter.allCases.filter { f in
@@ -228,6 +306,9 @@ struct TonightView: View {
         let nothing = shown.allSatisfy { $0.items.isEmpty }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
+                if let channelFilter, let entry = channelEntries.first(where: { $0.id == channelFilter }) {
+                    ChannelFilterBar(entry: entry) { withAnimation(.snappy) { self.channelFilter = nil } }
+                }
                 FilterChips(filters: available, selection: $filter, margin: sideMargin)
                 if filter == .have && stock.isEmpty {
                     ContentUnavailableView {
@@ -279,6 +360,7 @@ struct TonightView: View {
         .refreshable { await refresh() }
         .overlay(alignment: .top) { refreshBanner }
         .animation(.default, value: filter)
+        .animation(.default, value: channelFilter)
         .animation(.default, value: favorites.sortedIDs)
         .sensoryFeedback(.success, trigger: isNewTop3) { _, new in new }
     }
@@ -286,6 +368,17 @@ struct TonightView: View {
     /// The cards to show for a chip, in Tonight's order: Planned, Top 10, Use It Up, Your Food Lab and
     /// the other favorites (most viewed first, Your Food Lab mixed in), then the rest of your channels.
     private func groups(_ videos: [FeedVideo], filter: TonightFilter) -> [FeedGroup] {
+        let all = allGroups(videos, filter: filter)
+        guard let channelFilter else { return all }
+        // One channel picked in the list: only its cards (Top 10 cards keep their pick numbers).
+        return all.compactMap { group in
+            var group = group
+            group.items = group.items.filter { $0.video.channel.id == channelFilter }
+            return group.items.isEmpty && group.title != nil ? nil : group
+        }
+    }
+
+    private func allGroups(_ videos: [FeedVideo], filter: TonightFilter) -> [FeedGroup] {
         let isTop = { (v: FeedVideo) in v.channel.id == FavoritesStore.topChannelID }
         let top3 = picks.filter { $0.pickGroup != "favorite" }
         let favoritePicks = picks.filter { $0.pickGroup == "favorite" }
@@ -475,6 +568,7 @@ struct TonightView: View {
             loadedKey = key
             loadedAt = .now
             DishIndex.save(picks + response.results)
+            if channelInfos.isEmpty || fresh, let infos = try? await api.channels() { channelInfos = infos }
             await WidgetBridge.saveTonight(picks.first)
             return true
         } catch let error where error.isCancellation {

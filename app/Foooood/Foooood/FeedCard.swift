@@ -151,7 +151,10 @@ struct FeedCard: View {
 /// A channel's round badge: its own YouTube picture, or its initials until that loads (or when there isn't one).
 struct ChannelAvatar: View {
     let channel: FeedVideo.Channel
-    @ScaledMetric(relativeTo: .headline) private var size: CGFloat = 34
+    /// A set size (the channel list); otherwise 34pt, growing with the text size.
+    var fixedSize: CGFloat? = nil
+    @ScaledMetric(relativeTo: .headline) private var scaledSize: CGFloat = 34
+    private var size: CGFloat { fixedSize ?? scaledSize }
 
     private var color: Color {
         if channel.id == FavoritesStore.topChannelID { return Theme.saffron }
