@@ -56,7 +56,8 @@ struct InventoryView: View {
                     Section {
                         ForEach(later) { row($0) }
                     } header: {
-                        SectionHeading(title: "Later", count: later.count, color: Theme.herb)
+                        // "Later" confused the owner (2026-12-22): these are the things that keep a while yet.
+                        SectionHeading(title: soon.isEmpty ? "All Fresh" : "Still Fresh", count: later.count, color: Theme.herb)
                     }
                 }
                 if month.used + month.tossed > 0 {
@@ -207,7 +208,9 @@ struct InventoryView: View {
 
     private func detailText(_ item: InventoryItem) -> String {
         let bought = item.boughtAt.formatted(.dateTime.month(.abbreviated).day())
-        let useBy = item.useBy.formatted(.dateTime.month(.abbreviated).day())
+        // The year shows when it isn't this year (rice bought Dec 21 lasts to Dec 21 next year).
+        let sameYear = Calendar.current.isDate(item.useBy, equalTo: .now, toGranularity: .year)
+        let useBy = item.useBy.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
         var parts = ["Bought \(bought)", "use by \(useBy)\(item.useWithinDays == nil ? " (about a week, checking…)" : "")"]
         if let storage = item.storage { parts.append(storage) }
         return parts.joined(separator: " · ")
