@@ -2,6 +2,7 @@
 //   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 1 hour; Refresh reads them now)
 //   Search:  one search.list call per new query (100/day bucket), reused for 24 hours
 
+import { allowRefresh, channelIn, GLOBAL_SCOPE, Scope } from "./scope";
 import { channelsByIds, playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
 import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
@@ -88,12 +89,15 @@ export async function tonight(
   prefs: Prefs = NO_PREFS,
   moreRaw: string | null = null,
   freshRaw: string | null = null,
-  picksRaw: string | null = null
+  picksRaw: string | null = null,
+  scope: Scope = GLOBAL_SCOPE
 ) {
   const limit = clampLimit(limitRaw, 20, TONIGHT_MAX_LIMIT);
   let youtubeCalls = 0;
   // The app's Refresh asks for fresh=1: every channel is read from YouTube again now (1 unit each).
-  const fresh = freshRaw === "1" ? 1 : 0;
+  // An invited household's full Refresh is honored at most every 5 minutes; in between, the hourly reuse applies.
+  const askedFresh = freshRaw === "1";
+  const fresh = askedFresh && (await allowRefresh(db, scope)) ? 1 : 0;
   const favorites = parseFavorites(favoritesRaw);
   const top = parseFavorites(topChannelRaw)[0] ?? null;
   const channels = (
@@ -102,10 +106,10 @@ export async function tonight(
         `SELECT id, name, uploads_playlist_id,
                 (logo_checked_at IS NULL OR logo_checked_at < datetime('now', '-${LOGO_RECHECK_DAYS} days')) AS logo_stale,
                 (?2 = 1 OR uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', ?1)) AS stale
-           FROM channels
-          WHERE approved = 1 AND enabled = 1 AND uploads_playlist_id IS NOT NULL`
+           FROM channels c
+          WHERE ${channelIn("c", 3)} AND uploads_playlist_id IS NOT NULL`
       )
-      .bind(`-${UPLOADS_REUSE_HOURS} hours`, fresh)
+      .bind(`-${UPLOADS_REUSE_HOURS} hours`, fresh, scope.household)
       .all<ChannelRef>()
   ).results;
 
@@ -153,11 +157,11 @@ export async function tonight(
     .prepare(
       `SELECT v.*, 1 AS approved_channel, c.logo_url AS channel_logo
          FROM videos v JOIN channels c ON c.id = v.channel_id
-        WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.published_at > ?2
+        WHERE ${channelIn("c", favorites.length + 5)} AND ${PLAYABLE_SQL} AND v.published_at > ?2
         ORDER BY ${favFirst}v.published_at DESC
         LIMIT ?3`
     )
-    .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, top, ...favorites)
+    .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, top, ...favorites, scope.household)
     .all<VideoRow>();
   const candidates: Candidate[] = rows.results.filter(isVegRow).map((row) => ({ row }));
   // Claude reads what's left of the outbound budget now; the cron reads the rest within the hour.
@@ -169,12 +173,13 @@ export async function tonight(
   const more = Number(moreRaw ?? 0) || 0;
   // ?picks=N: how many Top picks (default 3, at most 10; the app asks for 10).
   const count = Number(picksRaw ?? 0) || undefined;
-  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw), prefs, more, count })).map((p) => p.video);
+  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw), prefs, more, count, household: scope.household })).map((p) => p.video);
   const pickIds = new Set(picks.map((p) => p.id));
   const results = listed.filter((v) => !pickIds.has(v.id) && !isDisliked(v, prefs.dislikes));
 
   return {
     channels_checked: stale.length,
+    ...(askedFresh && !fresh ? { refresh_skipped: true } : {}),
     channels_total: channels.length,
     picks,
     results,
@@ -221,7 +226,8 @@ export async function search(
   favoritesRaw: string | null = null,
   topChannelRaw: string | null = null,
   claude: ClaudeConfig = { key: "" },
-  prefs: Prefs = NO_PREFS
+  prefs: Prefs = NO_PREFS,
+  scope: Scope = GLOBAL_SCOPE
 ) {
   const q = normalizeQuery(rawQuery);
   const limit = clampLimit(limitRaw, 10);
@@ -307,7 +313,7 @@ export async function search(
   // 1 + 2: top channel and favorites, searched inside each channel; only real matches count.
   const perChannel = new Map<string, VideoRow[]>();
   for (const l of lookups.filter((x) => x.channel && x.ids)) {
-    const rows = (await loadVideos(db, l.ids!)).filter(
+    const rows = (await loadVideos(db, l.ids!, scope.household)).filter(
       (v) => v.channel_id === l.channel && matchesQuery(q, v.title, v.description)
     );
     perChannel.set(l.channel!, rows);
@@ -324,7 +330,7 @@ export async function search(
 
   // 3 + 4: general search. A favorite channel's video found here also goes with the favorites.
   const general = lookups.find((l) => !l.channel)?.ids ?? [];
-  const generalRows = await loadVideos(db, general);
+  const generalRows = await loadVideos(db, general, scope.household);
   for (const v of generalRows) if (favoriteSet.has(v.channel_id)) add(v, "favorite");
   let extra = 0;
   for (const v of [...generalRows.filter((r) => r.approved_channel), ...generalRows.filter((r) => !r.approved_channel)]) {

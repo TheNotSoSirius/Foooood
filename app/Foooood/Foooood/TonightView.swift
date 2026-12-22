@@ -177,7 +177,11 @@ struct TonightView: View {
     }
 
     /// Favorites + preferences: when this changes, Tonight reloads.
-    private var reloadKey: String { favorites.sortedIDs.joined(separator: ",") + "|" + prefs.signature }
+    private var reloadKey: String {
+        favorites.sortedIDs.joined(separator: ",") + "|" + (FavoritesStore.topChannelID ?? "") + "|" + prefs.signature
+    }
+    /// The server used the list from a moment ago (an invited household can Refresh every 5 minutes).
+    @State private var refreshSkipped = false
     @State private var loadedKey: String?
     @State private var loadedAvoid: [String] = []
     /// Earlier days' picks (from both devices) and anything cooked in the last two weeks stay out of the Top 10.
@@ -303,7 +307,8 @@ struct TonightView: View {
             await load()
             withAnimation { refreshNote = "Subscribed to \(name). Recipes appear as they're read." }
         } catch {
-            withAnimation { refreshNote = "Couldn't subscribe to \(name). Try again." }
+            let reason = (error as? APIError).flatMap(\.errorDescription)
+            withAnimation { refreshNote = reason ?? "Couldn't subscribe to \(name). Try again." }
         }
         try? await Task.sleep(for: .seconds(4))
         withAnimation { refreshNote = nil }
@@ -377,7 +382,7 @@ struct TonightView: View {
                     ContentUnavailableView {
                         Label("No Dinners Here", systemImage: "fork.knife")
                     } description: {
-                        Text("Nothing in tonight's videos fits \(filter.rawValue).")
+                        Text("Nothing in tonight's videos fits \(filter.title).")
                     } actions: {
                         Button("Show All Dinners") { withAnimation { filter = .all } }
                     }
@@ -611,6 +616,7 @@ struct TonightView: View {
         let ok = await load(fresh: true)
         let added = shownIDs.filter { !before.contains($0) }.count
         let note = !ok ? "Couldn't refresh. Check your connection."
+            : refreshSkipped && added == 0 ? "Checked a moment ago · try again in a few minutes"
             : added == 0 ? "Up to date · no new videos"
             : added == 1 ? "1 new video" : "\(added) new videos"
         withAnimation { refreshing = false; refreshNote = note }
@@ -654,6 +660,7 @@ struct TonightView: View {
                 picks: 10
             )
             warnings = response.warnings
+            refreshSkipped = response.refreshSkipped ?? false
             picks = response.picks ?? []
             // Only the Top 10 count as "shown" (the extra favorites' cards may never be swiped to).
             history.record(picks.filter { $0.pickGroup != "favorite" }.map(\.id))

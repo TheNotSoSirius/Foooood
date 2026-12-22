@@ -19,6 +19,7 @@
 // between devices sealed end to end (X25519 + AES-GCM on the devices): the server only passes the box along.
 
 import { ptDay } from "./quota";
+import { releaseHouseholdChannels } from "./scope";
 
 export const DEVICE_HEADER = "x-foooood-device";
 const KEY_RE = /^[a-f0-9]{64}$/;
@@ -34,7 +35,7 @@ export const HOUSEHOLD_CAPS: Record<string, number> = {
   receipt: 10, // receipt scans
   search: 40, // recipe searches
   channel_search: 10, // channel searches by name
-  subscribe: 20, // subscribe / unsubscribe
+  subscribe: 40, // subscribe / unsubscribe (a new household starts empty and builds its list of up to 30)
 };
 
 export class HouseholdError extends Error {
@@ -228,6 +229,17 @@ export async function joinHousehold(db: D1Database, body: Record<string, unknown
       .prepare("INSERT INTO devices (id, household_id, name, key_hash, created_at, last_seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)")
       .bind(deviceId, householdId, deviceName, keyHash, now),
     db.prepare("UPDATE invites SET status = 'used', used_by = ?2 WHERE id = ?1").bind(invite.id, householdId),
+    // The owner's household starts with today's channels; an invited household starts empty (owner, 2026-12-22).
+    ...(isAdmin
+      ? [
+          db
+            .prepare(
+              `INSERT OR IGNORE INTO household_channels (household_id, channel_id, added_at)
+               SELECT ?1, id, ?2 FROM channels WHERE approved = 1 AND enabled = 1`
+            )
+            .bind(householdId, now),
+        ]
+      : []),
   ]);
   return {
     household: { id: householdId, name, zip: checked.zip, is_admin: isAdmin },
@@ -394,6 +406,7 @@ async function deleteHouseholdData(db: D1Database, householdId: string) {
     db.prepare("DELETE FROM devices WHERE household_id = ?1").bind(householdId),
     db.prepare("DELETE FROM invites WHERE household_id = ?1").bind(householdId),
     db.prepare("DELETE FROM household_quota WHERE household_id = ?1").bind(householdId),
+    ...releaseHouseholdChannels(db, householdId),
     db.prepare("DELETE FROM households WHERE id = ?1").bind(householdId),
   ];
   if (h?.sync_space) {

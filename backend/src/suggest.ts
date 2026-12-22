@@ -2,13 +2,16 @@
 // international) that the owner can add from the app's channel list. They're stored as channels with
 // suggested = 1, approved = 0, so Tonight fetches nothing from them, until he taps Subscribe.
 //   GET  /v1/channels/suggested    the not-yet-subscribed ones, most subscribers first (looks up new seed names)
-//   POST /v1/channels/subscribe    {id}: approve it; Tonight reads its uploads on the next load
-//   POST /v1/channels/unsubscribe  {id}: back to a suggestion (only channels that came from this list)
+//   POST /v1/channels/subscribe    {id}: add it to the household's list; Tonight reads its uploads on the next load
+//   POST /v1/channels/unsubscribe  {id}: take it off the household's list (H3: any channel on the list)
+// H3 (2026-12-22): subscriptions belong to a household (household_channels, see scope.ts). With no household yet
+// the old global list (channels.approved) is used, as before.
 // Lookups are by @handle only (1 unit each, never a 100-unit search); subscriber and view counts refresh weekly.
 
 import seed from "../seed/suggested.json";
 import { channelLogo, SEARCH_SOFT_LIMIT } from "./feed";
 import { addQuota, quotaToday } from "./quota";
+import { ALL_CHANNELS_LIMIT, GLOBAL_SCOPE, HOUSEHOLD_CHANNEL_LIMIT, Scope, subscribedIn } from "./scope";
 import { DAY } from "./videos";
 import { channelByHandle, channelsByIds, searchChannelIds, YtChannel } from "./youtube";
 
@@ -83,7 +86,7 @@ async function saveSuggestion(db: D1Database, s: SeedSuggestion, ch: YtChannel |
   await db.batch(statements);
 }
 
-export async function suggestedChannels(db: D1Database, key: string): Promise<{ channels: Suggestion[] }> {
+export async function suggestedChannels(db: D1Database, key: string, household: string | null = null): Promise<{ channels: Suggestion[] }> {
   // 1. Look up seed names never tried, not found a month ago, or whose channel row is gone.
   const tried = new Map(
     (await db.prepare("SELECT name, channel_id, checked_at FROM channel_suggestions").all<{ name: string; channel_id: string | null; checked_at: string }>())
@@ -148,9 +151,11 @@ export async function suggestedChannels(db: D1Database, key: string): Promise<{ 
     .prepare(
       `SELECT c.id, c.name, c.handle, s.region, c.subscriber_count, c.view_count, c.logo_url
          FROM channel_suggestions s JOIN channels c ON c.id = s.channel_id
-        WHERE c.suggested = 1 AND c.approved = 0
+        WHERE c.suggested = 1 AND c.uploads_playlist_id IS NOT NULL AND NOT ${subscribedIn("c", 1)}
+          AND (?1 IS NOT NULL OR c.approved = 0)
         ORDER BY COALESCE(c.subscriber_count, -1) DESC, c.name`
     )
+    .bind(household)
     .all<Suggestion>();
   return { channels: rows.results };
 }
@@ -161,31 +166,90 @@ const channelId = (body: Record<string, unknown>): string => {
   return id;
 };
 
-/** Subscribe: only channels from the suggestions list can be added this way. */
-export async function subscribe(db: D1Database, body: Record<string, unknown>): Promise<{ ok: true; id: string }> {
+/**
+ * Subscribe. In a household: any known channel with uploads (suggested, found by search, or one of the seed
+ * channels) goes on its list; at most HOUSEHOLD_CHANNEL_LIMIT (not for the owner's household) and at most
+ * ALL_CHANNELS_LIMIT different channels across everyone. With no household: the old rule (suggestions only).
+ */
+export async function subscribe(db: D1Database, body: Record<string, unknown>, scope: Scope = GLOBAL_SCOPE): Promise<{ ok: true; id: string }> {
   const id = channelId(body);
-  const r = await db
-    .prepare(
-      `UPDATE channels SET approved = 1, enabled = 1, uploads_checked_at = NULL, expires_at = datetime('now', '+30 days')
-        WHERE id = ?1 AND suggested = 1 AND uploads_playlist_id IS NOT NULL`
-    )
+  if (!scope.household) {
+    const r = await db
+      .prepare(
+        `UPDATE channels SET approved = 1, enabled = 1, uploads_checked_at = NULL, expires_at = datetime('now', '+30 days')
+          WHERE id = ?1 AND suggested = 1 AND uploads_playlist_id IS NOT NULL`
+      )
+      .bind(id)
+      .run();
+    if (!r.meta.changes) throw new SuggestError(404, "not one of the suggested channels");
+    return { ok: true, id };
+  }
+  const ch = await db
+    .prepare("SELECT approved, enabled FROM channels WHERE id = ?1 AND uploads_playlist_id IS NOT NULL")
     .bind(id)
-    .run();
-  if (!r.meta.changes) throw new SuggestError(404, "not one of the suggested channels");
+    .first<{ approved: number; enabled: number }>();
+  if (!ch) throw new SuggestError(404, "that channel isn't known yet — find it with the search bar first");
+  const mine = await db
+    .prepare("SELECT 1 AS x FROM household_channels WHERE household_id = ?1 AND channel_id = ?2")
+    .bind(scope.household, id)
+    .first();
+  if (mine) return { ok: true, id };
+  if (!scope.admin) {
+    const n = await db.prepare("SELECT COUNT(*) AS n FROM household_channels WHERE household_id = ?1").bind(scope.household).first<{ n: number }>();
+    if ((n?.n ?? 0) >= HOUSEHOLD_CHANNEL_LIMIT) {
+      throw new SuggestError(409, `You can follow up to ${HOUSEHOLD_CHANNEL_LIMIT} channels. Unsubscribe from one to add another.`);
+    }
+  }
+  const live = ch.approved === 1 && ch.enabled === 1;
+  if (!live) {
+    const all = await db.prepare("SELECT COUNT(*) AS n FROM channels WHERE approved = 1 AND enabled = 1").first<{ n: number }>();
+    if ((all?.n ?? 0) >= ALL_CHANNELS_LIMIT) {
+      throw new SuggestError(409, "Foooood is following as many channels as it can right now. Try one that others already follow.");
+    }
+  }
+  await db.batch([
+    db
+      .prepare("INSERT OR IGNORE INTO household_channels (household_id, channel_id, added_at) VALUES (?1, ?2, ?3)")
+      .bind(scope.household, id, new Date().toISOString()),
+    // Fetched and read once for everyone: only a channel nobody had yet is read again now.
+    live
+      ? db.prepare("UPDATE channels SET expires_at = datetime('now', '+30 days') WHERE id = ?1").bind(id)
+      : db
+          .prepare(
+            `UPDATE channels SET approved = 1, enabled = 1, uploads_checked_at = NULL, expires_at = datetime('now', '+30 days')
+              WHERE id = ?1`
+          )
+          .bind(id),
+  ]);
   return { ok: true, id };
 }
 
-/** Unsubscribe: a channel added from the suggestions goes back to being a suggestion (its videos leave Tonight). */
-export async function unsubscribe(db: D1Database, body: Record<string, unknown>): Promise<{ ok: true; id: string }> {
+/** Unsubscribe: off the household's list; a channel no household follows any more stops being fetched. */
+export async function unsubscribe(db: D1Database, body: Record<string, unknown>, scope: Scope = GLOBAL_SCOPE): Promise<{ ok: true; id: string }> {
   const id = channelId(body);
+  if (!scope.household) {
+    const r = await db
+      .prepare(
+        `UPDATE channels SET approved = 0, enabled = 0, expires_at = datetime('now', '+365 days')
+          WHERE id = ?1 AND suggested = 1`
+      )
+      .bind(id)
+      .run();
+    if (!r.meta.changes) throw new SuggestError(404, "only channels added from the suggestions can be removed here");
+    return { ok: true, id };
+  }
   const r = await db
+    .prepare("DELETE FROM household_channels WHERE household_id = ?1 AND channel_id = ?2")
+    .bind(scope.household, id)
+    .run();
+  if (!r.meta.changes) throw new SuggestError(404, "that channel isn't on your list");
+  await db
     .prepare(
       `UPDATE channels SET approved = 0, enabled = 0, expires_at = datetime('now', '+365 days')
-        WHERE id = ?1 AND suggested = 1`
+        WHERE id = ?1 AND approved = 1 AND NOT EXISTS (SELECT 1 FROM household_channels WHERE channel_id = ?1)`
     )
     .bind(id)
     .run();
-  if (!r.meta.changes) throw new SuggestError(404, "only channels added from the suggestions can be removed here");
   return { ok: true, id };
 }
 
@@ -232,15 +296,15 @@ async function storeFound(db: D1Database, channels: YtChannel[]): Promise<void> 
   );
 }
 
-async function loadFound(db: D1Database, ids: string[]): Promise<FoundChannel[]> {
+async function loadFound(db: D1Database, ids: string[], household: string | null): Promise<FoundChannel[]> {
   if (!ids.length) return [];
   const rows = (
     await db
       .prepare(
-        `SELECT id, name, handle, subscriber_count, view_count, logo_url, (approved = 1 AND enabled = 1) AS subscribed
-           FROM channels WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(",")})`
+        `SELECT c.id, c.name, c.handle, c.subscriber_count, c.view_count, c.logo_url, ${subscribedIn("c", 1)} AS subscribed
+           FROM channels c WHERE c.id IN (${ids.map((_, i) => `?${i + 2}`).join(",")})`
       )
-      .bind(...ids)
+      .bind(household, ...ids)
       .all<Omit<FoundChannel, "subscribed"> & { subscribed: number }>()
   ).results;
   const byId = new Map(rows.map((r) => [r.id, { ...r, subscribed: Boolean(r.subscribed) }]));
@@ -250,7 +314,8 @@ async function loadFound(db: D1Database, ids: string[]): Promise<FoundChannel[]>
 export async function findChannels(
   db: D1Database,
   key: string,
-  rawQuery: string | null
+  rawQuery: string | null,
+  household: string | null = null
 ): Promise<{ query: string; source: "handle" | "search" | "cache"; channels: FoundChannel[]; searches_left: number }> {
   const query = (rawQuery ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
   if (query.length < 2) throw new SuggestError(400, "type at least 2 letters");
@@ -262,7 +327,7 @@ export async function findChannels(
     await addQuota(db, "units");
     const ch = await channelByHandle(query, key).catch(() => null);
     if (ch) await storeFound(db, [ch]);
-    return { query, source: "handle", channels: ch ? await loadFound(db, [ch.id]) : [], searches_left: left };
+    return { query, source: "handle", channels: ch ? await loadFound(db, [ch.id], household) : [], searches_left: left };
   }
 
   const q = query.toLowerCase();
@@ -270,7 +335,7 @@ export async function findChannels(
     .prepare("SELECT ids_json FROM channel_searches WHERE q = ?1 AND expires_at > datetime('now')")
     .bind(q)
     .first<{ ids_json: string }>();
-  if (cached) return { query, source: "cache", channels: await loadFound(db, JSON.parse(cached.ids_json)), searches_left: left };
+  if (cached) return { query, source: "cache", channels: await loadFound(db, JSON.parse(cached.ids_json), household), searches_left: left };
 
   if (left <= 0) throw new SuggestError(429, `${CHANNEL_SEARCHES_PER_DAY} channel searches a day — try again tomorrow, or type the channel's @handle`);
   const quota = await quotaToday(db);
@@ -295,5 +360,5 @@ export async function findChannels(
     )
     .bind(q, JSON.stringify(found))
     .run();
-  return { query, source: "search", channels: await loadFound(db, found), searches_left: left - 1 };
+  return { query, source: "search", channels: await loadFound(db, found, household), searches_left: left - 1 };
 }

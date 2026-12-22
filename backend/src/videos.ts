@@ -1,5 +1,6 @@
 // Video cache: store YouTube video data for at most 30 days, and shape it for the app.
 
+import { subscribedIn } from "./scope";
 import { parseDuration, videosByIds, YtVideo } from "./youtube";
 import { addQuota } from "./quota";
 import { isNonVeg } from "./diet";
@@ -153,18 +154,18 @@ export async function ensureVideos(db: D1Database, key: string, ids: string[]): 
 }
 
 /** Load cached, playable videos by ID, keeping the given order. */
-export async function loadVideos(db: D1Database, ids: string[]): Promise<VideoRow[]> {
+export async function loadVideos(db: D1Database, ids: string[], household: string | null = null): Promise<VideoRow[]> {
   const now = new Date().toISOString();
   const byId = new Map<string, VideoRow>();
   for (const part of chunks([...new Set(ids)])) {
-    const marks = part.map((_, i) => `?${i + 2}`).join(",");
+    const marks = part.map((_, i) => `?${i + 3}`).join(",");
     const rows = await db
       .prepare(
-        `SELECT v.*, (c.approved = 1 AND c.enabled = 1) AS approved_channel, c.logo_url AS channel_logo
+        `SELECT v.*, COALESCE(${subscribedIn("c", 2)}, 0) AS approved_channel, c.logo_url AS channel_logo
            FROM videos v LEFT JOIN channels c ON c.id = v.channel_id
           WHERE ${PLAYABLE_SQL} AND v.id IN (${marks})`
       )
-      .bind(now, ...part)
+      .bind(now, household, ...part)
       .all<VideoRow>();
     for (const r of rows.results) byId.set(r.id, r);
   }

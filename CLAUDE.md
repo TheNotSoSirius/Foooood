@@ -936,3 +936,16 @@ Claude/API use beyond the owner's).
   App: DeviceKey + HouseholdStore (bottom of SyncEngine.swift), HouseholdView/JoinHouseholdSections (bottom of
   SyncView.swift), Preferences › Household; APIClient adds the header only once this device is a member.
   Not yet: per-household channels/Top 10 (H3), automatic onboarding screen when REQUIRE_DEVICE is on.
+- 2026-12-22 Phase 5 step 2 BUILT (H3: channels per household). Migration 0024: household_channels (household_id,
+  channel_id), households.last_refresh_at; the owner's household got a copy of the approved channels. src/scope.ts:
+  scopeOf(device) → the device's household; no device → the owner's household, or the old global list (approved)
+  before any household exists. channels.approved now = "some household follows it" (what's fetched + read once,
+  shared). Tonight, Top picks, search's "channel" group, /v1/channels (household: only its list), suggestions,
+  find (subscribed flag) and Subscribe/Unsubscribe use the household list. Invited households start EMPTY (owner's
+  choice B), any known channel can be added, any can be removed; limits: 30 per invited household (owner none),
+  300 different channels across everyone, full Refresh every 5 min for invited households (refresh_skipped:true),
+  daily subscribe cap raised 20 → 40. Deleting a household releases its channels (still fetched if shared).
+  App: top channel is now a synced setting (topChannelID/topChannelName; "" = none). Existing devices migrate to Your
+  Food Lab (topChannel.v1 flag); new installs: no top channel and no starting favorites. Preferences › Top Channel
+  picker; sidebar context menu Make/Stop Being Top Channel and Unsubscribe (any channel when in a household); the
+  Your Food Lab chip shows the top channel's name. No-meat rule applies to every household (unchanged, global).

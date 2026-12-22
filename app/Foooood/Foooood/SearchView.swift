@@ -155,7 +155,7 @@ struct SearchView: View {
     private static func sections(for results: [FeedVideo]) -> [ResultSection] {
         let top = results.filter { $0.group == "top_pick" }
         let groups: [(String, String, [FeedVideo])] = [
-            ("Top Pick · \(top.first?.channel.title ?? "Your Food Lab")", "crown.fill", top),
+            ("Top Pick · \(top.first?.channel.title ?? FavoritesStore.shared.topName ?? "Top Channel")", "crown.fill", top),
             ("From Your Favorites", "star.fill", results.filter { $0.group == "favorite" }),
             ("From Your Channels", "checkmark.seal.fill", results.filter { $0.group == "channel" }),
             ("More on YouTube", "play.rectangle", results.filter { $0.group == "other" || $0.group == nil }),

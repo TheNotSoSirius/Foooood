@@ -74,6 +74,8 @@ struct PreferencesView: View {
                     Text("Recipes using these are hidden everywhere: Tonight, Top 10 and Search. Other names count too, so karela also hides bitter gourd, and onion hides pyaz.")
                 }
 
+                TopChannelSection()
+
                 Section {
                     ForEach(PreferencesStore.allRegions, id: \.self) { region in
                         Toggle(region, isOn: Binding(
@@ -142,3 +144,37 @@ struct PreferencesView: View {
     PreferencesView()
         .environment(PreferencesStore(defaults: UserDefaults(suiteName: "preview")!))
 }
+
+/// Preferences › Top Channel: the household's own (households, 2026-12-22). First in Search and the Top 10.
+struct TopChannelSection: View {
+    @State private var channels: [ChannelInfo] = []
+    private var favorites: FavoritesStore { .shared }
+    private let api = APIClient()
+
+    var body: some View {
+        Section {
+            Picker(selection: Binding(
+                get: { favorites.top ?? "" },
+                set: { id in
+                    let name = channels.first { $0.id == id }?.name ?? favorites.topName
+                    favorites.setTop(id.isEmpty ? nil : id, name: name)
+                }
+            )) {
+                Text("None").tag("")
+                // The current one stays listed even before the channel list loads.
+                if let top = favorites.top, !channels.contains(where: { $0.id == top }) {
+                    Text(favorites.topName ?? "Current channel").tag(top)
+                }
+                ForEach(channels.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { c in
+                    Text(c.name).tag(c.id)
+                }
+            } label: {
+                Label("Top Channel", systemImage: "crown")
+            }
+        } footer: {
+            Text("Its best match comes first in Search, and it leads Tonight's Top 10. Pick from the channels you follow.")
+        }
+        .task { if let found = try? await api.channels() { channels = found } }
+    }
+}
+

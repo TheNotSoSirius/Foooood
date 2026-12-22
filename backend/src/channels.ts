@@ -133,10 +133,22 @@ export async function reviewChannels(
   for (const id of approve) {
     const r = await db.prepare("UPDATE channels SET approved = 1, enabled = 1 WHERE id = ?1").bind(id).run();
     approved += r.meta.changes ?? 0;
+    // H3: an approved channel goes on the owner's household list (if there is one yet).
+    if (r.meta.changes) {
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO household_channels (household_id, channel_id, added_at)
+           SELECT id, ?1, datetime('now') FROM households WHERE is_admin = 1`
+        )
+        .bind(id)
+        .run();
+    }
   }
   for (const id of reject) {
     const r = await db.prepare("UPDATE channels SET approved = 0, enabled = 0 WHERE id = ?1").bind(id).run();
     rejected += r.meta.changes ?? 0;
+    // A rejected (wrong) channel leaves every household's list.
+    await db.prepare("DELETE FROM household_channels WHERE channel_id = ?1").bind(id).run();
   }
   return { approved, rejected };
 }

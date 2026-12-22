@@ -23,6 +23,7 @@ import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
 import { findChannels, subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
+import { scopeOf } from "./scope";
 import {
   adminInvite, approveDevice, capKindOf, deleteHousehold, denyDevice, deviceCode, DeviceAuth, deviceOf, deviceRequest,
   deviceRequestStatus, householdInfo, HouseholdError, inviteHousehold, joinHousehold, leaveHousehold, needsDevice,
@@ -292,9 +293,13 @@ export default {
         const body = await readJson<Record<string, unknown>>(request).catch(() => {
           throw new SuggestError(400, "body must be JSON");
         });
-        return json(url.pathname === "/v1/channels/subscribe" ? await subscribe(env.DB, body) : await unsubscribe(env.DB, body));
+        const scope = await scopeOf(env.DB, device);
+        return json(url.pathname === "/v1/channels/subscribe" ? await subscribe(env.DB, body, scope) : await unsubscribe(env.DB, body, scope));
       } catch (e) {
-        if (e instanceof SuggestError) return json({ error: e.status === 404 ? "not_found" : "bad_request", message: e.message }, e.status);
+        if (e instanceof SuggestError) {
+          const code = e.status === 404 ? "not_found" : e.status === 409 ? "limit" : "bad_request";
+          return json({ error: code, message: e.message }, e.status);
+        }
         throw e;
       }
     }
@@ -349,7 +354,8 @@ export default {
               parsePrefs(url.searchParams),
               url.searchParams.get("more"),
               url.searchParams.get("fresh"),
-              url.searchParams.get("picks")
+              url.searchParams.get("picks"),
+              await scopeOf(env.DB, device)
             )
           );
         case "/v1/search":
@@ -363,7 +369,8 @@ export default {
               url.searchParams.get("favorites"),
               url.searchParams.get("top"),
               claudeConfig(env),
-              parsePrefs(url.searchParams)
+              parsePrefs(url.searchParams),
+              await scopeOf(env.DB, device)
             )
           );
       }
@@ -404,21 +411,30 @@ export default {
         // The channel list's search bar: "@handle" lookup or a YouTube channel search (cached a day, 20/day).
         if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
         try {
-          return json(await findChannels(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("q")));
+          return json(await findChannels(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("q"), (await scopeOf(env.DB, device)).household));
         } catch (e) {
           if (e instanceof SuggestError) return json({ error: e.status === 429 ? "limit" : "bad_request", message: e.message }, e.status);
           throw e;
         }
       case "/v1/channels/suggested":
         if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
-        return json(await suggestedChannels(env.DB, env.YOUTUBE_API_KEY));
+        return json(await suggestedChannels(env.DB, env.YOUTUBE_API_KEY, (await scopeOf(env.DB, device)).household));
       case "/v1/channels": {
         // Public channel facts only (from YouTube), for review and for the app's Sources screen.
-        const rows = await env.DB.prepare(
-          `SELECT seed_name, id, name, handle, subscriber_count, language,
-                  match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads, logo_url, suggested
-             FROM channels ORDER BY seed_name`
-        ).all();
+        // H3: in a household, only its own list (approved = on its list), so nobody sees what others follow.
+        const household = (await scopeOf(env.DB, device)).household;
+        const rows = household
+          ? await env.DB.prepare(
+              `SELECT c.seed_name, c.id, c.name, c.handle, c.subscriber_count, c.language, c.match_method,
+                      1 AS approved, c.enabled, c.uploads_playlist_id IS NOT NULL AS has_uploads, c.logo_url, c.suggested
+                 FROM household_channels h JOIN channels c ON c.id = h.channel_id
+                WHERE h.household_id = ?1 ORDER BY c.seed_name, c.name`
+            ).bind(household).all()
+          : await env.DB.prepare(
+              `SELECT seed_name, id, name, handle, subscriber_count, language,
+                      match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads, logo_url, suggested
+                 FROM channels ORDER BY seed_name`
+            ).all();
         return json({ channels: rows.results });
       }
       case "/v1/suggestions":
