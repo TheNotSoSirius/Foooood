@@ -13,6 +13,8 @@ Planned features, built in phases:
    prices for list items from nearby grocery store websites. Feeds Phase 3.
 3. **Shopping (planned):** given a shopping list, compare live prices at nearby grocery stores and produce a "buy what, where" list.
 4. **Inventory (planned):** track what's at home and remind before items expire ("use the spinach by Thursday").
+5. **Households & sharing (planned 2026-12-22, not started):** other people across the US use Foooood. One
+   household = one home address; every device in that household shares its data. See "## Phase 5 plan" below.
 (The owner will define later phases; don't start them until asked.)
 
 ## Owner & repo
@@ -870,3 +872,28 @@ listing we already read for its price (matches the product, no extra crawling, n
   Channels button + chips + offline/channel bars sit in a safeAreaInset above the cards. Shopping already pins its
   section headers; Search's field is already fixed; the recipe screen scrolls whole (its top is the photo).
 - 2026-12-22: Update Prices — a wrong-store stop (error LIKE '%is set to store %') no longer counts toward the 2 tries a day (COUNTS_AS_TRY in browser.ts; browser.test).
+
+## Phase 5 plan: households & sharing (drafted 2026-12-22; NOT started, owner reviews first)
+Goal: other households anywhere in the US use Foooood. A household is keyed by its home; all its devices share
+lists, At Home, staples, saved/cooked, preferences. Prices come from stores near that home.
+Design notes (from the draft):
+- Household id, not the raw address, as the key: addresses change (moves, typos, "Apt 2B" vs "#2B"). The address
+  is normalized and verified once (USPS / geocoder), stored with the household, and a hash of the normalized
+  address prevents two households for one home. Only ZIP + rough location are needed for stores and prices.
+- Joining: the first device creates the household (address + name); other devices join with an invite (QR / link
+  / 6-digit code, short-lived) approved on a member's device. Builds on today's end-to-end encrypted sync: the
+  household's sync key is shared through the invite, so the server still can't read lists.
+- Sign-in: Sign in with Apple per person (members, remove a member, delete household — App Store requires account
+  deletion). Every /v1 call carries a household token; per-household caps on Claude, search and refresh.
+- Stores and prices by location: today's sources are the owner's (Aldi Bloomingdale + Woodman's via the
+  collector on his Mac, Patel/Jewel flyers, Jewel/Walmart read in his own Chrome). They don't scale to other homes:
+  no reading other people's stores through one Mac or browser. Per-location sources must be official or
+  user-supplied: Kroger public API (Kroger family stores nationwide), flyers where licensed, receipts each
+  household scans (already built), and prices members enter. Stores near a home found by ZIP.
+- Shared costs: YouTube search (100/day for the whole app) becomes the bottleneck → cache searches across
+  households, cap per household. Claude reads stay shared (a recipe is read once for everyone).
+- Distribution: TestFlight (needs the paid Apple Developer Program, enrollment pending 2026-12-22), later the
+  App Store (privacy policy, account deletion, review).
+Open questions for the owner: invite-only vs open sign-up; price sources for other areas; cost (who pays for
+Claude/API use beyond the owner's).
+
