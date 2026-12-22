@@ -15,6 +15,10 @@ const UPLOADS_PER_CHANNEL = 50;      // YouTube's most per call, same 1 unit as 
 const TONIGHT_MAX_LIMIT = 150;       // the app asks for up to 150 videos in the list
 const OUTBOUND_BUDGET = 45;          // Cloudflare allows 50 outbound calls per request; YouTube calls come first
 const UPLOADS_REUSE_MINUTES = 30;    // a channel's uploads are read again after 30 minutes, or on every Refresh (owner, 2026-12-22)
+// Safety net for YouTube's 10,000 daily units: past this many, Refresh stops re-reading and channels are reused for
+// 3 hours, so the day's units never run out (Tonight keeps working from what was read).
+export const UNITS_GUARD = 8500;
+const GUARD_REUSE_MINUTES = 180;
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
 const SEARCH_CACHE_HOURS = 24;
 export const SEARCH_SOFT_LIMIT = 90; // of YouTube's 100 search.list calls per day; keeps a margin
@@ -95,7 +99,8 @@ export async function tonight(
   const limit = clampLimit(limitRaw, 20, TONIGHT_MAX_LIMIT);
   let youtubeCalls = 0;
   // The app's Refresh asks for fresh=1: every channel is read from YouTube again now (1 unit each).
-  const fresh = freshRaw === "1" ? 1 : 0;
+  const saving = (await quotaToday(db)).units >= UNITS_GUARD;
+  const fresh = freshRaw === "1" && !saving ? 1 : 0;
   const favorites = parseFavorites(favoritesRaw);
   const top = parseFavorites(topChannelRaw)[0] ?? null;
   const channels = (
@@ -107,7 +112,7 @@ export async function tonight(
            FROM channels c
           WHERE ${channelIn("c", 3)} AND uploads_playlist_id IS NOT NULL`
       )
-      .bind(`-${UPLOADS_REUSE_MINUTES} minutes`, fresh, scope.household)
+      .bind(`-${saving ? GUARD_REUSE_MINUTES : UPLOADS_REUSE_MINUTES} minutes`, fresh, scope.household)
       .all<ChannelRef>()
   ).results;
 
@@ -177,6 +182,7 @@ export async function tonight(
 
   return {
     channels_checked: stale.length,
+    ...(saving ? { saving_quota: true } : {}),
     channels_total: channels.length,
     picks,
     results,

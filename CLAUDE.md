@@ -953,3 +953,6 @@ Claude/API use beyond the owner's).
   unused). Channels are re-read after 30 minutes on a plain load (UPLOADS_REUSE_MINUTES = 30, was 1 hour), and the
   app reloads Tonight every 30 minutes while open (was hourly). Quota math: ~1 unit per followed channel per 30 min
   while someone has the app open; watch it if the number of different channels grows past ~150.
+- 2026-12-22 (owner): ALL_CHANNELS_LIMIT 300 → 150 (150 × 48 re-reads ≈ 7,200 units/day). Safety net in Tonight:
+  once the day's YouTube units reach UNITS_GUARD (8,500), Refresh stops re-reading and channels are reused for 3 hours
+  (response saving_quota:true) until midnight Pacific.

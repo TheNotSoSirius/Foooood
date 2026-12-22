@@ -15,7 +15,8 @@ export interface Scope {
 export const GLOBAL_SCOPE: Scope = { household: null, admin: true };
 
 export const HOUSEHOLD_CHANNEL_LIMIT = 30;   // owner's decision, 2026-12-22 (the owner's household has no limit)
-export const ALL_CHANNELS_LIMIT = 300;       // different channels across everyone
+export const ALL_CHANNELS_LIMIT = 150;       // different channels across everyone: 150 × 48 re-reads a day ≈ 7,200 of
+                                             // YouTube's 10,000 daily units (owner, 2026-12-22)
 // Refresh has no limit (owner, 2026-12-22): every household can Refresh whenever it wants.
 // (households.last_refresh_at from migration 0024 is unused.)
 

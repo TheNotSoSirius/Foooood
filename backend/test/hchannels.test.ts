@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import worker from "../src/index";
 import { sha256 } from "../src/household";
 import { ALL_CHANNELS_LIMIT, HOUSEHOLD_CHANNEL_LIMIT } from "../src/scope";
+import { UNITS_GUARD } from "../src/feed";
+import { ptDay } from "../src/quota";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 let failures = 0;
@@ -173,6 +175,12 @@ const main = async () => {
   raw.exec(`UPDATE channels SET uploads_checked_at = datetime('now', '-31 minutes')`);
   r = await call("GET", "/v1/tonight?limit=20", { device: FRIEND });
   ok(playlistReads.length === firstReads * 3, "after 30 minutes a plain load reads them again");
+  raw.exec(`INSERT INTO quota_log (day, kind, count) VALUES ('${ptDay()}', 'units', ${UNITS_GUARD})
+            ON CONFLICT(day, kind) DO UPDATE SET count = ${UNITS_GUARD}`);
+  raw.exec(`UPDATE channels SET uploads_checked_at = datetime('now', '-60 minutes')`);
+  r = await call("GET", "/v1/tonight?limit=20&fresh=1", { device: FRIEND });
+  ok(playlistReads.length === firstReads * 3 && r.body.saving_quota === true, "near YouTube's daily limit: Refresh and hour-old channels reuse what was read");
+  raw.exec(`DELETE FROM quota_log`);
 
   // ---- search flags: "your channel" means your household's
   raw.exec(`INSERT INTO search_cache (query, video_ids, expires_at) VALUES ('paneer dish', '["va1","vc1"]', '2099-01-01')`);
