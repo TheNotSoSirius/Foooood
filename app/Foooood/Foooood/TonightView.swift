@@ -47,6 +47,10 @@ struct TonightView: View {
     @State private var subscribing: Set<String> = []
     /// When the list last came from the server; after an hour it's fetched again (the server then reads YouTube).
     @State private var loadedAt: Date?
+    /// When the list on screen came from the server (now, or the saved copy's time when opened offline).
+    @State private var listFrom: Date?
+    /// Set while the server can't be reached and the saved list is showing.
+    @State private var offlineSince: Date?
     @State private var showingWeek = false
     /// Recipe search, pushed inside Tonight (the magnifier, ⌘F, foooood://recipes).
     @State private var showingSearch = false
@@ -356,6 +360,22 @@ struct TonightView: View {
         let nothing = shown.allSatisfy { $0.items.isEmpty }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
+                if let offlineSince {
+                    // No connection: say how old the list is, with a way to try again.
+                    HStack(spacing: 10) {
+                        Label("Offline · showing the list from \(offlineSince.formatted(.relative(presentation: .named)))",
+                              systemImage: "wifi.slash")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Button("Try Again") { Task { await refresh() } }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(refreshing)
+                    }
+                    .padding(12)
+                    .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 12))
+                }
                 if let channelFilter, let entry = channelEntries.first(where: { $0.id == channelFilter }) {
                     ChannelFilterBar(entry: entry) { withAnimation(.snappy) { self.channelFilter = nil } }
                 }
@@ -589,10 +609,20 @@ struct TonightView: View {
     /// False when the server couldn't be reached (the last good list stays on screen).
     @discardableResult
     private func load(fresh: Bool = false) async -> Bool {
-        let previous = phase
+        var previous = phase
         let favoriteIDs = favorites.sortedIDs
         let key = reloadKey
-        if case .loaded = previous {} else { phase = .loading }
+        if case .loaded = previous {
+        } else if let saved = TonightCache.load() {
+            // Offline first: the last list shows at once while the new one loads, and stays without a connection.
+            warnings = saved.warnings
+            picks = saved.picks
+            phase = .loaded(saved.results)
+            listFrom = saved.savedAt
+            previous = phase
+        } else {
+            phase = .loading
+        }
         do {
             // Earlier days' picks and anything cooked in the last two weeks stay out of the Top 10.
             let avoid = currentAvoid
@@ -619,6 +649,9 @@ struct TonightView: View {
             phase = .loaded(response.results)
             loadedKey = key
             loadedAt = .now
+            listFrom = .now
+            withAnimation { offlineSince = nil }
+            TonightCache.save(picks: picks, results: response.results, warnings: response.warnings)
             DishIndex.save(picks + response.results)
             if channelInfos.isEmpty || fresh, let infos = try? await api.channels() { channelInfos = infos }
             if suggestions.isEmpty || fresh, let found = try? await api.suggestedChannels() { suggestions = found }
@@ -628,8 +661,13 @@ struct TonightView: View {
             phase = previous
             return false
         } catch {
-            // Keep showing the last good list if a refresh fails.
-            if case .loaded = previous { phase = previous } else { phase = .failed(error.localizedDescription) }
+            // Keep showing the last good list (this session's, or the saved one) if the server can't be reached.
+            if case .loaded = previous {
+                phase = previous
+                withAnimation { offlineSince = listFrom ?? .now }
+            } else {
+                phase = .failed(error.localizedDescription)
+            }
             return false
         }
     }
@@ -677,5 +715,37 @@ struct HaveLine: View {
             .foregroundStyle(status.missingCount <= 2 ? Theme.herb : .secondary)
             .lineLimit(2)
         }
+    }
+}
+
+/// Tonight's last list, saved on this device (Application Support) after every load, so Tonight opens with it
+/// straight away and still works without a connection. Thumbnails come from the image cache (FooooodApp).
+enum TonightCache {
+    struct Snapshot: Codable {
+        let savedAt: Date
+        let picks: [FeedVideo]
+        let results: [FeedVideo]
+        let warnings: [String]
+    }
+
+    private static var url: URL? {
+        try? FileManager.default
+            .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appending(path: "tonight-cache.json")
+    }
+
+    static func load() -> Snapshot? {
+        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(Snapshot.self, from: data)
+    }
+
+    static func save(picks: [FeedVideo], results: [FeedVideo], warnings: [String]) {
+        guard let url else { return }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(Snapshot(savedAt: .now, picks: picks, results: results, warnings: warnings)) else { return }
+        try? data.write(to: url, options: .atomic)
     }
 }

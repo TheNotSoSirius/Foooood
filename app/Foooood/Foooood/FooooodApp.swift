@@ -28,6 +28,8 @@ struct FooooodApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+        // A bigger image cache on disk, so video thumbnails and channel pictures seen before still show offline.
+        URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
     }
 
     var sharedModelContainer: ModelContainer = {

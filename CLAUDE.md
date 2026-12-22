@@ -854,3 +854,7 @@ listing we already read for its price (matches the product, no extra crawling, n
   video, less at low media resolution). Plan if revived: on-demand "Get the recipe from the video" button on
   watch-only recipes, cached per video, daily cap ~20, owner's Gemini key as a Worker secret. Claude can't take
   video; YouTube captions API is owner-only, so no transcript scraping.
+- 2026-12-22: Tonight offline (from tabled M6). TonightCache (bottom of TonightView.swift) saves picks + results +
+  warnings to Application Support/tonight-cache.json after every load; load() shows it at once when nothing is on
+  screen, then fetches; if the server can't be reached the saved list stays with an "Offline · showing the list
+  from …" bar + Try Again. URLCache.shared enlarged (64 MB memory / 512 MB disk) in FooooodApp.init for thumbnails.
