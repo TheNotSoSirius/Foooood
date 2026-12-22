@@ -120,6 +120,30 @@ enum StoreSection: String, CaseIterable, Identifiable {
     }
 }
 
+extension StoreSection {
+    /// A quick guess from the item's name, used while the server can't decide yet (its daily limit reached, or offline),
+    /// so nothing sits under "Sorting…" for long. Not saved: the server's answer replaces it later.
+    static func guess(_ name: String) -> StoreSection {
+        let n = " " + name.lowercased() + " "
+        // Whole words, plural too ("eggs" is dairy, "eggplant" isn't).
+        func has(_ words: [String]) -> Bool {
+            words.contains { n.contains(" \($0) ") || n.contains(" \($0)s ") || n.contains(" \($0)es ") }
+        }
+        if has(["egg", "milk", "paneer", "yogurt", "yoghurt", "curd", "dahi", "butter", "cheese", "cream", "buttermilk", "tofu"]) { return .dairy }
+        if has(["ghee", "oil"]) { return .oils }
+        if has(["frozen", "ice cream"]) { return .frozen }
+        if has(["bread", "naan", "roti", "bun", "pav", "tortilla", "bagel"]) { return .bakery }
+        if has(["rice", "atta", "flour", "maida", "besan", "sooji", "semolina", "rava", "poha", "oats", "quinoa", "pasta", "noodle"]) { return .grains }
+        if has(["dal", "lentil", "chana", "chickpea", "rajma", "bean", "moong", "urad", "masoor", "toor"]) { return .lentils }
+        if has(["masala", "powder", "seed", "jeera", "cumin", "turmeric", "haldi", "chili flake", "cardamom", "clove", "cinnamon", "pepper", "hing", "asafoetida", "garam"]) { return .spices }
+        if has(["juice", "soda", "water", "tea", "coffee"]) { return .drinks }
+        if has(["chips", "namkeen", "biscuit", "cookie", "cracker"]) { return .snacks }
+        if has(["soap", "detergent", "paper", "foil", "trash", "sponge", "dish"]) { return .household }
+        if has(["sauce", "ketchup", "pickle", "achar", "jam", "sugar", "salt", "honey", "vinegar", "nut", "almond", "cashew", "raisin"]) { return .pantry }
+        return .produce
+    }
+}
+
 /// Item key → store section, as the server decided it (kept on the device so the list groups instantly).
 enum SectionMemory {
     private static let defaultsKey = "storeSections"

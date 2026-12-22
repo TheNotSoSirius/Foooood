@@ -230,10 +230,17 @@ struct ShoppingListView: View {
         let unknown = toBuy.filter { sectionByKey[$0.key] == nil }
         guard byAisle, !unknown.isEmpty else { return }
         let request = unknown.prefix(60).map { MatchRequestItem(key: $0.key, name: $0.name) }
-        guard let response = try? await api.shelfLife(Array(request)) else { return }
-        let found = Dictionary(response.items.compactMap { i in i.section.map { (i.key, $0) } }, uniquingKeysWith: { a, _ in a })
+        let response = try? await api.shelfLife(Array(request))
+        let found = Dictionary((response?.items ?? []).compactMap { i in i.section.map { (i.key, $0) } }, uniquingKeysWith: { a, _ in a })
         SectionMemory.save(found)
-        withAnimation { sectionByKey.merge(found.compactMapValues(StoreSection.init(rawValue:))) { _, new in new } }
+        withAnimation {
+            sectionByKey.merge(found.compactMapValues(StoreSection.init(rawValue:))) { _, new in new }
+            // Anything the server couldn't place yet (daily limit, offline): a guess from its name for now, not
+            // saved, so it never sits under "Sorting…"; the server is asked again next time (2026-12-22).
+            for item in unknown where sectionByKey[item.key] == nil {
+                sectionByKey[item.key] = StoreSection.guess(item.name)
+            }
+        }
     }
 
     private func row(_ item: ShoppingItem, prices matches: ItemMatches? = nil) -> some View {
