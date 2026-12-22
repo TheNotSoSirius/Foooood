@@ -850,3 +850,7 @@ listing we already read for its price (matches the product, no extra crawling, n
 - 2026-12-22: rule — on the Mac every screen's toolbar buttons sit at the right edge: each toolbar with
   .trailingActions items starts with `#if os(macOS) ToolbarSpacer(.flexible) #endif` (Tonight, Shopping, Kitchen
   list/At Home/Staples, Recipe, Spending). Sheets use confirmation/cancellation placements. Add it to new screens.
+- TABLED 2026-12-22: reading "recipe in the video" videos with Gemini (YouTube URL input; ~$0.13–0.26 per 10-min
+  video, less at low media resolution). Plan if revived: on-demand "Get the recipe from the video" button on
+  watch-only recipes, cached per video, daily cap ~20, owner's Gemini key as a Worker secret. Claude can't take
+  video; YouTube captions API is owner-only, so no transcript scraping.
