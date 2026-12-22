@@ -131,6 +131,31 @@ struct AddField: View {
     }
 }
 
+/// The top of a screen that stays put while the rest scrolls (owner's ask, 2026-12-22): the masthead, the add field
+/// and the main button, on the page color with a hairline under it. Used with .safeAreaInset(edge: .top).
+struct FrozenHeader<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) { content }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.page)
+            .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+extension View {
+    /// The add field as a card, for a FrozenHeader (it was a List row before).
+    func addFieldCard() -> some View {
+        padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(Theme.card, in: .rect(cornerRadius: 14))
+    }
+}
+
 /// Autocomplete on iPhone: suggestions as chips under the field, scrolling sideways.
 struct SuggestionChips: View {
     let suggestions: [String]

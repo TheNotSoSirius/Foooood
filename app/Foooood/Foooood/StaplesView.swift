@@ -122,31 +122,7 @@ struct StaplesView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Masthead(leading: "Kitchen staples",
-                         trailing: missing.isEmpty ? "\(store.names.count) · all stocked" : "\(store.names.count) · \(missing.count) out")
-                    .mastheadRow()
-
-                Section {
-                    AddField(prompt: "Add a staple", text: $newStaple, focus: $addFieldFocused,
-                             suggest: { Autocomplete.groceries($0, exclude: Set(store.names)) }) {
-                        withAnimation { store.add(newStaple) }
-                        newStaple = ""
-                        addFieldFocused = true
-                    }
-                    if !missing.isEmpty {
-                        Button(action: addMissing) {
-                            Label("Add Missing to List (\(missing.count))", systemImage: "cart.badge.plus")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
-                        .fontWeight(.semibold)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
-                        .sensoryFeedback(.success, trigger: addedCount) { _, new in new != nil }
-                    }
-                } footer: {
+                Section {} footer: {
                     if let addedCount {
                         Text("Added \(addedCount) to your shopping list.")
                     } else {
@@ -183,6 +159,31 @@ struct StaplesView: View {
                 }
             }
             .themedList()
+            // Frozen top: the counts, the add field and Add Missing stay put while the list scrolls.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                FrozenHeader {
+                    Masthead(leading: "Kitchen staples",
+                             trailing: missing.isEmpty ? "\(store.names.count) · all stocked" : "\(store.names.count) · \(missing.count) out")
+                    AddField(prompt: "Add a staple", text: $newStaple, focus: $addFieldFocused,
+                             suggest: { Autocomplete.groceries($0, exclude: Set(store.names)) }) {
+                        withAnimation { store.add(newStaple) }
+                        newStaple = ""
+                        addFieldFocused = true
+                    }
+                    .addFieldCard()
+                    if !missing.isEmpty {
+                        Button(action: addMissing) {
+                            Label("Add Missing to List (\(missing.count))", systemImage: "cart.badge.plus")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
+                        .fontWeight(.semibold)
+                        .sensoryFeedback(.success, trigger: addedCount) { _, new in new != nil }
+                    }
+                }
+            }
             .brandTitle("Staples", compact: true)
             .kitchenSwitcher()
             .toolbar { if sectionActive {

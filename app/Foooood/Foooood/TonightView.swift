@@ -360,28 +360,6 @@ struct TonightView: View {
         let nothing = shown.allSatisfy { $0.items.isEmpty }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                if let offlineSince {
-                    // No connection: say how old the list is, with a way to try again.
-                    HStack(spacing: 10) {
-                        Label("Offline · showing the list from \(offlineSince.formatted(.relative(presentation: .named)))",
-                              systemImage: "wifi.slash")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        Button("Try Again") { Task { await refresh() } }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(refreshing)
-                    }
-                    .padding(12)
-                    .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 12))
-                }
-                if let channelFilter, let entry = channelEntries.first(where: { $0.id == channelFilter }) {
-                    ChannelFilterBar(entry: entry) { withAnimation(.snappy) { self.channelFilter = nil } }
-                }
-                // The Channels button sits left of "All" (owner's ask): the side list on the Mac, a sheet on iPhone.
-                FilterChips(filters: available, selection: $filter, margin: sideMargin,
-                            channelsActive: channelsButtonActive, onChannels: toggleChannels)
                 if filter == .have && stock.isEmpty {
                     ContentUnavailableView {
                         Label("Nothing At Home Yet", systemImage: "basket")
@@ -429,6 +407,39 @@ struct TonightView: View {
             .padding(.vertical, 12)
         }
         .background(Theme.page)
+        // Frozen top (owner's ask, 2026-12-22): the Channels button and chips (and the offline / channel bars)
+        // stay put while the cards scroll.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let offlineSince {
+                    // No connection: say how old the list is, with a way to try again.
+                    HStack(spacing: 10) {
+                        Label("Offline · showing the list from \(offlineSince.formatted(.relative(presentation: .named)))",
+                              systemImage: "wifi.slash")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Button("Try Again") { Task { await refresh() } }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(refreshing)
+                    }
+                    .padding(12)
+                    .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 12))
+                }
+                if let channelFilter, let entry = channelEntries.first(where: { $0.id == channelFilter }) {
+                    ChannelFilterBar(entry: entry) { withAnimation(.snappy) { self.channelFilter = nil } }
+                }
+                // The Channels button sits left of "All" (owner's ask): the side list on the Mac, a sheet on iPhone.
+                FilterChips(filters: available, selection: $filter, margin: sideMargin,
+                            channelsActive: channelsButtonActive, onChannels: toggleChannels)
+            }
+            .padding(.horizontal, sideMargin)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.page)
+            .overlay(alignment: .bottom) { Divider() }
+        }
         .refreshable { await refresh() }
         .overlay(alignment: .top) { refreshBanner }
         .animation(.default, value: filter)

@@ -865,3 +865,7 @@ listing we already read for its price (matches the product, no extra crawling, n
   UI: AddField(suggest:) on List / At Home (list items boosted) / Staples; Preferences dislikes; iPhone =
   SuggestionChips under the field (tap adds) and .searchSuggestions on Search (recent searches when empty) and
   Shopping; Mac = .macSuggestions → textInputSuggestions dropdown.
+- 2026-12-22: frozen tops. FrozenHeader (Theme.swift) in .safeAreaInset(edge: .top) holds the masthead, AddField
+  (.addFieldCard()) and main button on Kitchen List (Where to Buy), At Home, Staples (Add Missing); Tonight's
+  Channels button + chips + offline/channel bars sit in a safeAreaInset above the cards. Shopping already pins its
+  section headers; Search's field is already fixed; the recipe screen scrolls whole (its top is the photo).

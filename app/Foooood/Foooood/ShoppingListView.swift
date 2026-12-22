@@ -41,28 +41,8 @@ struct ShoppingListView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Masthead(leading: "\(toBuy.count) to buy", trailing: inCart.isEmpty ? nil : "\(inCart.count) in cart")
-                    .mastheadRow()
-
-                Section {
-                    AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused,
-                             suggest: { Autocomplete.groceries($0, exclude: Set(toBuy.map(\.key))) }, onSubmit: addTyped)
-                    if !toBuy.isEmpty {
-                        Button { showPlan = true } label: {
-                            Label("Where to Buy", systemImage: "map")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
-                        .fontWeight(.semibold)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
-                    }
-                } footer: {
-                    if items.isEmpty {
-                        Text("Or open a recipe and tap Add to List.")
-                    }
+                if items.isEmpty {
+                    Section {} footer: { Text("Add something above, or open a recipe and tap Add to List.") }
                 }
 
                 if !toBuy.isEmpty && byAisle {
@@ -120,6 +100,25 @@ struct ShoppingListView: View {
                 }
             }
             .themedList()
+            // Frozen top: the counts, the add field and Where to Buy stay put while the list scrolls.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                FrozenHeader {
+                    Masthead(leading: "\(toBuy.count) to buy", trailing: inCart.isEmpty ? nil : "\(inCart.count) in cart")
+                    AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused,
+                             suggest: { Autocomplete.groceries($0, exclude: Set(toBuy.map(\.key))) }, onSubmit: addTyped)
+                        .addFieldCard()
+                    if !toBuy.isEmpty {
+                        Button { showPlan = true } label: {
+                            Label("Where to Buy", systemImage: "map")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
+                        .fontWeight(.semibold)
+                    }
+                }
+            }
             .brandTitle("Shopping List", compact: true)
             .kitchenSwitcher()
             .navigationDestination(for: String.self) { key in
