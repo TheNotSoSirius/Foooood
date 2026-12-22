@@ -134,6 +134,9 @@ struct TonightView: View {
                                 ToolbarItem(placement: .confirmationAction) { Button("Done") { showingChannelsSheet = false } }
                             }
                     }
+                    #if os(macOS)
+                    .frame(minWidth: 380, minHeight: 520)
+                    #endif
                     .presentationDetents([.medium, .large])
                 }
                 .sheet(item: $addingToList) { video in
@@ -202,11 +205,23 @@ struct TonightView: View {
                     .buttonStyle(.borderedProminent)
             }
         case .loaded(let videos) where videos.isEmpty && picks.isEmpty:
-            ContentUnavailableView(
-                "No New Videos",
-                systemImage: "fork.knife",
-                description: Text("Your channels haven't posted a recipe video in the last 60 days.")
-            )
+            if channelInfos.isEmpty {
+                ContentUnavailableView {
+                    Label("Pick Some Channels", systemImage: "play.rectangle.on.rectangle")
+                } description: {
+                    Text("Tonight's dinner ideas come from the YouTube cooking channels you follow. Pick a few to get started.")
+                } actions: {
+                    Button("Pick Channels") { showingChannelsSheet = true }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.saffron)
+                }
+            } else {
+                ContentUnavailableView(
+                    "No New Videos",
+                    systemImage: "fork.knife",
+                    description: Text("Your channels haven't posted a recipe video in the last 60 days.")
+                )
+            }
         case .loaded(let videos):
             feed(videos)
         }

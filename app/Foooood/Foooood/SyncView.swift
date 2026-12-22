@@ -318,7 +318,8 @@ struct HouseholdView: View {
                         Text("Send this to them. In Foooood they choose Join With an Invite. Works once, for 7 days.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        ShareLink(item: "Join my Foooood household invite: install Foooood, open Preferences › Household › Join With an Invite, and enter \(householdInvite.code)") {
+                        ShareLink(item: HouseholdStore.inviteMessage(code: householdInvite.code),
+                                  subject: Text("Join my household on Foooood")) {
                             Label("Send", systemImage: "square.and.arrow.up")
                         }
                     }
@@ -385,9 +386,11 @@ struct HouseholdView: View {
 }
 
 /// Not in a household yet: join with an invite (a new household), or add this device to an existing one.
-private struct JoinHouseholdSections: View {
+struct JoinHouseholdSections: View {
     @State private var store = HouseholdStore.shared
-    @State private var mode = 0
+    @State private var mode: Int
+    /// The welcome screen picks the way in with its own buttons, so it hides the switch.
+    var showsPicker = true
     @State private var code = ""
     @State private var name = ""
     @State private var address = ""
@@ -397,7 +400,19 @@ private struct JoinHouseholdSections: View {
     @State private var request: (id: String, check: String)?
     @State private var waitNote: String?
 
+    init(startMode: Int = 0, showsPicker: Bool = true) {
+        _mode = State(initialValue: startMode)
+        self.showsPicker = showsPicker
+    }
+
     var body: some View {
+        if showsPicker {
+            joinPicker
+        }
+        joinFields
+    }
+
+    private var joinPicker: some View {
         Section {
             Picker("Join", selection: $mode) {
                 Text("Join With an Invite").tag(0)
@@ -410,7 +425,10 @@ private struct JoinHouseholdSections: View {
                  ? "Starting a household for your home, with the invite code you were sent."
                  : "Your household already uses Foooood: on one of its devices, open Household › Add a Device for a 6-digit code.")
         }
+    }
 
+    @ViewBuilder
+    private var joinFields: some View {
         if mode == 0 {
             Section {
                 TextField("Invite code (ABCD-EFGH)", text: $code)
@@ -516,3 +534,396 @@ private extension String {
     /// "123456" → "123 456"
     var chunked: String { count == 6 ? "\(prefix(3)) \(suffix(3))" : self }
 }
+
+// MARK: - Welcome (households step 3, 2026-12-22)
+
+/// Shown instead of the app on a device that isn't in a household, and right after a new household joins until it
+/// has followed at least 3 channels and gone through the steps: channels → top channel → preferences.
+struct WelcomeFlow: View {
+    private var store: HouseholdStore { .shared }
+    private enum Step: Hashable { case start, join(Int), top, prefs }
+    @State private var step: Step = .start
+
+    var body: some View {
+        Group {
+            if store.paused {
+                PausedHouseholdView()
+            } else if store.household == nil {
+                if case .join(let mode) = step { joinForm(mode) } else { start }
+            } else {
+                switch step {
+                case .top: WelcomeTopChannel(onBack: { step = .start }, onNext: { step = .prefs })
+                case .prefs: WelcomePreferences(onBack: { step = .top }, onDone: { store.finishWelcome() })
+                default: WelcomeChannels(onNext: { step = .top })
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 620)
+        #endif
+        .background(Theme.page)
+    }
+
+    private var start: some View {
+        VStack(spacing: 28) {
+            Spacer(minLength: 20)
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 96, height: 96)
+                .accessibilityHidden(true)
+            VStack(spacing: 10) {
+                Text("Welcome to Foooood")
+                    .font(.largeTitle.bold())
+                    .multilineTextAlignment(.center)
+                Text("Dinner ideas from the vegetarian YouTube cooks you pick, with the recipe and what you already have at home.")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            Spacer(minLength: 20)
+            VStack(spacing: 12) {
+                Button { step = .join(0) } label: {
+                    Text("I Have an Invite Code").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.saffron)
+                .controlSize(.large)
+                Button { step = .join(1) } label: {
+                    Text("Add to My Household").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                Text("Foooood is invite-only for now. Your invite code comes from the person who invited you; “Add to My Household” is for another device in a home that already uses Foooood.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func joinForm(_ mode: Int) -> some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(mode == 0
+                         ? "Enter the invite code you were sent, a name for your household, and your home address."
+                         : "On a device already in your household, open Preferences › Household › Add a Device, then enter the 6-digit code it shows.")
+                        .foregroundStyle(.secondary)
+                }
+                JoinHouseholdSections(startMode: mode, showsPicker: false)
+            }
+            .formStyle(.grouped)
+            .navigationTitle(mode == 0 ? "Join With an Invite" : "Add This Device")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Back") { step = .start }
+                }
+            }
+        }
+    }
+}
+
+/// Welcome step: follow at least 3 channels (suggestions, or search YouTube by name or @handle).
+struct WelcomeChannels: View {
+    var onNext: () -> Void
+    static let minimum = 3
+    private let api = APIClient()
+    @State private var following: [ChannelInfo] = []
+    @State private var suggestions: [SuggestedChannel] = []
+    @State private var found: [FoundChannel] = []
+    @State private var query = ""
+    @State private var searching = false
+    @State private var busy: Set<String> = []
+    @State private var error: String?
+
+    private var followingIDs: Set<String> { Set(following.map(\.id)) }
+    private var ready: Bool { following.count >= Self.minimum }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Pick at least \(Self.minimum) channels you like to cook from. Tonight's dinner ideas come from their newest videos. You can change them any time from Channels on Tonight.")
+                        .foregroundStyle(.secondary)
+                }
+                if !following.isEmpty {
+                    Section("Following · \(following.count) of 30") {
+                        ForEach(following) { c in
+                            row(id: c.id, name: c.name, detail: nil, logo: c.logoUrl, on: true)
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        TextField("Channel name or @handle", text: $query)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .submitLabel(.search)
+                            .onSubmit { Task { await search() } }
+                        if searching {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Search") { Task { await search() } }
+                                .disabled(query.trimmingCharacters(in: .whitespaces).count < 2)
+                        }
+                    }
+                    ForEach(found.filter { !followingIDs.contains($0.id) }) { c in
+                        row(id: c.id, name: c.name, detail: c.statsLine, logo: c.logoUrl, on: false)
+                    }
+                } header: {
+                    Text("Find a Channel on YouTube")
+                }
+                let open = suggestions.filter { !followingIDs.contains($0.id) }
+                ForEach(["indian", "international"], id: \.self) { region in
+                    let list = open.filter { $0.region == region }
+                    if !list.isEmpty {
+                        Section(region == "indian" ? "Suggested · Indian" : "Suggested · International") {
+                            ForEach(list) { s in
+                                row(id: s.id, name: s.name, detail: s.statsLine, logo: s.logoUrl, on: false)
+                            }
+                        }
+                    }
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(Theme.chili) }
+                }
+            }
+            .navigationTitle("Pick Your Channels")
+            .safeAreaInset(edge: .bottom) {
+                Button(action: onNext) {
+                    Text(ready ? "Next" : "Follow \(Self.minimum - following.count) more to continue")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.saffron)
+                .controlSize(.large)
+                .disabled(!ready)
+                .padding()
+                .background(.bar)
+            }
+            .task { await reload() }
+        }
+    }
+
+    private func row(id: String, name: String, detail: String?, logo: URL?, on: Bool) -> some View {
+        HStack(spacing: 12) {
+            ChannelAvatar(channel: FeedVideo.Channel(id: id, title: name, approved: on, logoUrl: logo), fixedSize: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).lineLimit(1)
+                if let detail, !detail.isEmpty {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if busy.contains(id) {
+                ProgressView().controlSize(.small)
+            } else if on {
+                Button("Following") { Task { await set(id, following: false) } }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityHint("Unfollow \(name)")
+            } else {
+                Button("Subscribe") { Task { await set(id, following: true) } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.saffron)
+                    .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func reload() async {
+        if let infos = try? await api.channels() { following = infos }
+        if let more = try? await api.suggestedChannels() { suggestions = more }
+    }
+
+    private func set(_ id: String, following on: Bool) async {
+        busy.insert(id)
+        defer { busy.remove(id) }
+        do {
+            if on { try await api.subscribe(channelID: id) } else { try await api.unsubscribe(channelID: id) }
+            error = nil
+            await reload()
+        } catch {
+            self.error = (error as? APIError)?.errorDescription ?? "Couldn't change that channel. Try again."
+        }
+    }
+
+    private func search() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { return }
+        searching = true
+        defer { searching = false }
+        do {
+            found = try await api.findChannels(q).channels
+            error = found.isEmpty ? "No channels found for “\(q)”. Try its @handle." : nil
+        } catch {
+            self.error = (error as? APIError)?.errorDescription ?? "Couldn't search right now. Try again."
+        }
+    }
+}
+
+/// Welcome step: the household's top channel (first in Search and the Top 10), or none.
+struct WelcomeTopChannel: View {
+    var onBack: () -> Void
+    var onNext: () -> Void
+    private let api = APIClient()
+    private var favorites: FavoritesStore { .shared }
+    @State private var channels: [ChannelInfo] = []
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Your top channel's best match comes first in Search, and it leads Tonight's Top 10. You can change it later in Preferences.")
+                        .foregroundStyle(.secondary)
+                }
+                Section {
+                    choice(id: nil, name: "No Top Channel", logo: nil)
+                    ForEach(channels.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { c in
+                        choice(id: c.id, name: c.name, logo: c.logoUrl)
+                    }
+                }
+            }
+            .navigationTitle("Pick a Top Channel")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Back", action: onBack) }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button(action: onNext) { Text("Next").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.saffron)
+                    .controlSize(.large)
+                    .padding()
+                    .background(.bar)
+            }
+            .task { if let infos = try? await api.channels() { channels = infos } }
+        }
+    }
+
+    private func choice(id: String?, name: String, logo: URL?) -> some View {
+        Button {
+            favorites.setTop(id, name: id == nil ? nil : name)
+        } label: {
+            HStack(spacing: 12) {
+                if let id {
+                    ChannelAvatar(channel: FeedVideo.Channel(id: id, title: name, approved: true, logoUrl: logo), fixedSize: 32)
+                } else {
+                    Image(systemName: "circle.slash")
+                        .frame(width: 32, height: 32)
+                        .foregroundStyle(.secondary)
+                }
+                Text(name).foregroundStyle(.primary)
+                Spacer()
+                if favorites.top == id {
+                    Image(systemName: "checkmark").foregroundStyle(Theme.saffron).fontWeight(.semibold)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(favorites.top == id ? .isSelected : [])
+    }
+}
+
+/// Welcome step: weeknight cook time and ingredients to never show (both optional).
+struct WelcomePreferences: View {
+    var onBack: () -> Void
+    var onDone: () -> Void
+    private var prefs: PreferencesStore { .shared }
+    @State private var newDislike = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Weeknight cook time", selection: Binding(get: { prefs.maxMinutes }, set: { prefs.setMaxMinutes($0) })) {
+                        ForEach(PreferencesStore.timeChoices, id: \.self) { minutes in
+                            Text(minutes == 0 ? "Any length" : "Up to \(minutes) min").tag(minutes)
+                        }
+                    }
+                } footer: {
+                    Text("Longer dishes won't be picked for Tonight's Top 10.")
+                }
+                Section {
+                    ForEach(prefs.dislikes, id: \.self) { word in
+                        HStack {
+                            Text(word.capitalized)
+                            Spacer()
+                            Button("Remove", systemImage: "minus.circle") { prefs.removeDislike(word) }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack {
+                        TextField("Add an ingredient, like mushroom", text: $newDislike)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .submitLabel(.done)
+                            .onSubmit(add)
+                        Button("Add", action: add)
+                            .disabled(newDislike.trimmingCharacters(in: .whitespaces).count < 2)
+                    }
+                } header: {
+                    Text("Never Show Me")
+                } footer: {
+                    Text("Recipes using these are hidden everywhere. Foooood never shows meat or fish.")
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("A Few Preferences")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Back", action: onBack) }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button(action: onDone) { Text("Show Me Dinner Ideas").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.saffron)
+                    .controlSize(.large)
+                    .padding()
+                    .background(.bar)
+            }
+        }
+    }
+
+    private func add() {
+        if prefs.addDislike(newDislike) { newDislike = "" }
+    }
+}
+
+/// The household was paused by the person who invited it.
+struct PausedHouseholdView: View {
+    private let api = APIClient()
+    @State private var checking = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Your Household Is Paused", systemImage: "pause.circle")
+        } description: {
+            Text("The person who invited you has paused Foooood for your household. Ask them to turn it back on.")
+        } actions: {
+            Button {
+                Task {
+                    checking = true
+                    defer { checking = false }
+                    if (try? await api.householdInfo()) != nil { HouseholdStore.shared.paused = false }
+                }
+            } label: {
+                if checking { ProgressView() } else { Text("Try Again") }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.saffron)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+

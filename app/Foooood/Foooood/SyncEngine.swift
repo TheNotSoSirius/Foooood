@@ -576,6 +576,34 @@ final class HouseholdStore {
     }()
     var isMember: Bool { household != nil }
 
+    /// A new household is still going through the welcome steps (channels, top channel, preferences).
+    private static let onboardingKey = "household.onboarding"
+    private(set) var onboarding: Bool = UserDefaults.standard.bool(forKey: "household.onboarding")
+    /// The server said this household is paused (by the person who invited it).
+    var paused = false
+    /// The welcome screen shows instead of the app: not in a household, still setting up, or paused.
+    var needsWelcome: Bool { household == nil || onboarding || paused }
+
+    func finishWelcome() {
+        onboarding = false
+        UserDefaults.standard.set(false, forKey: Self.onboardingKey)
+    }
+
+    /// The text sent with a household invite code.
+    static func inviteMessage(code: String) -> String {
+        let install = AppConfig.installURL.map { "1. Install Foooood: \($0.absoluteString)" }
+            ?? "1. Install Foooood (I'll send you the link)."
+        return """
+        Join my household on Foooood! It picks vegetarian dinner ideas from YouTube cooking channels, with the recipe and what you already have at home.
+
+        \(install)
+        2. Open it and tap I Have an Invite Code.
+        3. Enter this code: \(code)
+
+        The code works once and expires in 7 days.
+        """
+    }
+
     /// A new device's pending request: its one-time key pair waits here for the approval (memory only).
     @ObservationIgnored private var joinKey: Curve25519.KeyAgreement.PrivateKey?
     @ObservationIgnored private let api = APIClient()
@@ -612,6 +640,9 @@ final class HouseholdStore {
         let response = try await api.householdJoin(HouseholdJoinBody(
             code: code, householdName: name, address: address, deviceName: deviceName,
             deviceKey: DeviceKey.loadOrCreate(), syncSpace: syncSpace))
+        // A new household picks its channels, top channel and preferences next (the welcome steps).
+        onboarding = true
+        UserDefaults.standard.set(true, forKey: Self.onboardingKey)
         save(Household(id: response.household.id, name: response.household.name, zip: response.household.zip,
                        isAdmin: response.household.isAdmin))
         return response.matchedAddress
@@ -691,6 +722,8 @@ final class HouseholdStore {
 
     /// The server says this device isn't in a household any more (removed, or the household was deleted).
     func forget() {
+        finishWelcome()
+        paused = false
         save(nil)
         DeviceKey.delete()
         SyncEngine.shared.turnOff()

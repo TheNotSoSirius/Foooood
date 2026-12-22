@@ -965,3 +965,11 @@ Claude/API use beyond the owner's).
   (never past UNITS_GUARD 8,500). Video details only for new videos or copies expiring within 3 days (ensureVideos
   newOnly); views of the newest 15 come from the feed. Migration 0025 (channels.push_requested_at, push_expires_at).
   ALL_CHANNELS_LIMIT 150 → 500. Without PUSH_SECRET push stays off and the feed does it all (still ~free).
+- 2026-12-22 Households step 3 BUILT (app only): welcome screen. ContentView shows WelcomeFlow (bottom of SyncView.swift)
+  instead of the app when HouseholdStore.needsWelcome (no household, a new household still onboarding
+  ["household.onboarding", set by join()], or paused). Steps: Welcome (I Have an Invite Code / Add to My Household,
+  reusing JoinHouseholdSections(startMode:showsPicker:)) → WelcomeChannels (min 3, owner's choice) → WelcomeTopChannel
+  → WelcomePreferences (cook time, Never Show Me) → finishWelcome(). "Add to My Household" skips the steps (household
+  settings arrive by sync). APIClient.notice: error "device_unknown" → HouseholdStore.forget() (back to welcome),
+  "household_paused" → PausedHouseholdView. Tonight with no channels: "Pick Some Channels" → channel sheet.
+  Invite text: HouseholdStore.inviteMessage(code:), install link from AppConfig.installURL (nil until TestFlight).

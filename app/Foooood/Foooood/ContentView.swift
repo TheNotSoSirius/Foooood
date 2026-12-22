@@ -79,7 +79,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        root
+        mainOrWelcome
         .fontDesign(.rounded)
         .onOpenURL { router.open($0) }
         .sheet(isPresented: Binding(get: { router.pendingSyncKey != nil }, set: { if !$0 { router.pendingSyncKey = nil } })) {
@@ -128,6 +128,17 @@ struct ContentView: View {
 }
 
 extension ContentView {
+    /// Invite-only (households, 2026-12-22): a device that isn't in a household, or a new household still setting
+    /// up, sees the welcome steps instead of the app.
+    @ViewBuilder
+    var mainOrWelcome: some View {
+        if HouseholdStore.shared.needsWelcome {
+            WelcomeFlow()
+        } else {
+            root
+        }
+    }
+
     #if os(macOS)
     /// The Mac: the iPhone's floating glass tab bar (Tonight, Kitchen, Shopping) at the bottom of the window, pages
     /// scrolling under it (2026-12-21: the owner wanted both to look the same). Each section keeps its own navigation

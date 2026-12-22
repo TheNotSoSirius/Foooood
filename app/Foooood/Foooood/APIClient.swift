@@ -227,6 +227,19 @@ struct APIClient: Sendable {
     func householdApprove(_ body: ApproveBody) async throws { let _: OkResponse = try await post("v1/household/approve", body) }
     func householdPost<B: Encodable>(_ path: String, _ body: B) async throws { let _: OkResponse = try await post(path, body) }
 
+    /// Households: this device was removed (or its household deleted) → back to the welcome screen;
+    /// the household was paused → the paused screen.
+    private static func notice(_ code: String) {
+        switch code {
+        case "device_unknown":
+            Task { @MainActor in if HouseholdStore.shared.household != nil { HouseholdStore.shared.forget() } }
+        case "household_paused":
+            Task { @MainActor in HouseholdStore.shared.paused = true }
+        default:
+            break
+        }
+    }
+
     private func decode<T: Decodable>(_ data: Data, _ response: URLResponse) throws -> T {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 
@@ -235,8 +248,9 @@ struct APIClient: Sendable {
         decoder.dateDecodingStrategy = .iso8601
 
         guard (200..<300).contains(status) else {
-            if let body = try? decoder.decode(ErrorBody.self, from: data), let message = body.message {
-                throw APIError.server(message: message)
+            if let body = try? decoder.decode(ErrorBody.self, from: data) {
+                Self.notice(body.error)
+                if let message = body.message { throw APIError.server(message: message) }
             }
             throw APIError.badStatus(status)
         }
