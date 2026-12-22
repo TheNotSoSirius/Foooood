@@ -594,26 +594,63 @@ struct TonightView: View {
                systemImage: isFavorite ? "star.slash" : "star") {
             withAnimation { favorites.toggle(video.channel.id) }
         }
-        let planned = plannedTonight.contains { $0.id == video.id }
-        Button(planned ? "Remove From Tonight" : "Plan for Tonight",
-               systemImage: planned ? "calendar.badge.minus" : "calendar.badge.plus") {
-            togglePlanTonight(video)
+        // Plan it for any of the next 7 days, the same days as This Week (owner's ask, 2026-12-22).
+        let plannedDay = context.kept(video.id)?.plannedFor
+        Menu {
+            ForEach(0..<7, id: \.self) { offset in
+                let day = Calendar.current.date(byAdding: .day, value: offset, to: Calendar.current.startOfDay(for: .now)) ?? .now
+                Button {
+                    plan(video, on: day)
+                } label: {
+                    if let plannedDay, Calendar.current.isDate(plannedDay, inSameDayAs: day) {
+                        Label(Self.dayTitle(offset, day), systemImage: "checkmark")
+                    } else {
+                        Text(Self.dayTitle(offset, day))
+                    }
+                }
+            }
+            if plannedDay != nil {
+                Divider()
+                Button("Remove From Plan", systemImage: "calendar.badge.minus", role: .destructive) { unplan(video) }
+            }
+        } label: {
+            Label(plannedDay.map { "Planned · \(Self.plannedTitle($0))" } ?? "Plan For…",
+                  systemImage: plannedDay == nil ? "calendar.badge.plus" : "calendar.badge.checkmark")
         }
         if let recipe = video.recipe, !recipe.ingredients.isEmpty {
             Button("Add Ingredients to List", systemImage: "cart.badge.plus") { addingToList = video }
         }
     }
 
-    private func togglePlanTonight(_ video: FeedVideo) {
+    /// "Tonight", "Tomorrow", then the weekday ("Friday").
+    static func dayTitle(_ offset: Int, _ day: Date) -> String {
+        switch offset {
+        case 0: "Tonight"
+        case 1: "Tomorrow"
+        default: day.formatted(.dateTime.weekday(.wide))
+        }
+    }
+
+    /// The planned day as the menu shows it ("Tonight", "Tomorrow", "Friday", or a date further out).
+    static func plannedTitle(_ day: Date) -> String {
+        let today = Calendar.current.startOfDay(for: .now)
+        let offset = Calendar.current.dateComponents([.day], from: today, to: Calendar.current.startOfDay(for: day)).day ?? 0
+        return (0..<7).contains(offset) ? dayTitle(offset, day) : day.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    private func plan(_ video: FeedVideo, on day: Date) {
         withAnimation {
-            if let kept = context.kept(video.id), let day = kept.plannedFor, Calendar.current.isDateInToday(day) {
-                kept.plannedFor = nil
-                if kept.isUnused { context.delete(kept) }
-            } else {
-                let kept = context.keptOrNew(video)
-                kept.update(from: video)
-                kept.plannedFor = Calendar.current.startOfDay(for: .now)
-            }
+            let kept = context.keptOrNew(video)
+            kept.update(from: video)
+            kept.plannedFor = day
+        }
+    }
+
+    private func unplan(_ video: FeedVideo) {
+        withAnimation {
+            guard let kept = context.kept(video.id) else { return }
+            kept.plannedFor = nil
+            if kept.isUnused { context.delete(kept) }
         }
     }
 
