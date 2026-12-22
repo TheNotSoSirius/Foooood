@@ -921,3 +921,6 @@ Claude/API use beyond the owner's).
   channels are global: approved=1); H4 stores near each home + per-household price sources (Kroger API, receipts,
   typed prices; owner's collector/extension stay his own); H5 per-household caps + rate limits; H6 app screens
   (onboarding, Household settings: members, devices, invite, leave, delete); H7 TestFlight beta.
+- 2026-12-22 owner decisions for Phase 5: invite-only (owner approves each new household); prices for other areas
+  later (H4 deferred); fixed daily caps per household (owner pays). Proposed: no Sign in with Apple for the beta
+  (needs the paid program; invites + per-device keys instead), added before any App Store release.
