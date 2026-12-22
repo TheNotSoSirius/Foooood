@@ -283,14 +283,21 @@ struct TonightView: View {
     }
 
     /// The cards to show for a chip, in Tonight's order: Planned, Top 10, Use It Up, Your Food Lab and
-    /// the other favorites, then the rest of your channels. Your Food Lab always leads among favorites.
+    /// the other favorites (most viewed first, Your Food Lab mixed in), then the rest of your channels.
     private func groups(_ videos: [FeedVideo], filter: TonightFilter) -> [FeedGroup] {
         let isTop = { (v: FeedVideo) in v.channel.id == FavoritesStore.topChannelID }
-        let foodLabFirst = { (list: [FeedVideo]) in list.filter(isTop) + list.filter { !isTop($0) } }
         let top3 = picks.filter { $0.pickGroup != "favorite" }
         let favoritePicks = picks.filter { $0.pickGroup == "favorite" }
         // Grouped here as well as on the server, so starring a channel moves it up instantly.
-        let favoriteVideos = foodLabFirst(unique(favoritePicks + videos.filter { isTop($0) || favorites.contains($0.channel.id) }))
+        // Favorites (Your Food Lab included) by views, most first, so the channels mix (owner's ask, 2026-12-22);
+        // Your Food Lab stays first in the Top 10 and in Search, not here.
+        let favoriteVideos = unique(favoritePicks + videos.filter { isTop($0) || favorites.contains($0.channel.id) })
+            .enumerated()
+            .sorted { a, b in
+                let va = a.element.views ?? -1, vb = b.element.views ?? -1
+                return va != vb ? va > vb : a.offset < b.offset
+            }
+            .map(\.element)
         let otherVideos = videos.filter { !isTop($0) && !favorites.contains($0.channel.id) }
         let ordered = unique(top3 + favoriteVideos + otherVideos)
         let plain = { (list: [FeedVideo]) in list.map { FeedItem(video: $0) } }

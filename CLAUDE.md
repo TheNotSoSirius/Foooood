@@ -829,3 +829,5 @@ listing we already read for its price (matches the product, no extra crawling, n
   principal so the tab name isn't shown); Kitchen sections use compact (logo only, the List/At Home/Staples picker
   is in the middle). Mac: ContentView root navigationTitle "Foooood" + toolbar(removing: .title) + BrandMark at
   .navigation. Shopping's iPhone type/store menus moved to topBarTrailing.
+- 2026-12-22: Tonight's "From Your Favorites" (and the Favorites chip) sorted by views, most first, Your Food Lab
+  mixed in (owner's ask). Your Food Lab still #1 in the Top 10 and first in Search (top_pick, then its other matches).
