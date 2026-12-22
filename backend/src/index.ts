@@ -25,6 +25,7 @@ import { FeedError, search, tonight } from "./feed";
 import { findChannels, subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
 import { scopeOf } from "./scope";
 import { pushMaintenance, receivePush, verifyPush } from "./push";
+import { ownerUsage } from "./usage";
 import {
   adminInvite, approveDevice, capKindOf, deleteHousehold, denyDevice, deviceCode, DeviceAuth, deviceOf, deviceRequest,
   deviceRequestStatus, householdInfo, HouseholdError, inviteHousehold, joinHousehold, leaveHousehold, needsDevice,
@@ -71,6 +72,7 @@ const claudeConfig = (env: Env): ClaudeConfig => ({
   key: env.ANTHROPIC_API_KEY,
   model: env.CLAUDE_MODEL,
   dailyCap: env.CLAUDE_DAILY_CAP,
+  db: env.DB,
 });
 
 export const EXTRACT_CRON = "*/30 * * * *";
@@ -229,6 +231,12 @@ export default {
     if (url.pathname.startsWith("/v1/household")) {
       try {
         if (request.method === "GET" && url.pathname === "/v1/household") return json(await householdInfo(env.DB, device));
+        if (request.method === "GET" && url.pathname === "/v1/household/usage") {
+          return json(await ownerUsage(env.DB, device, {
+            recipe: env.CLAUDE_DAILY_CAP, flyer: env.FLYER_DAILY_CAP, match: env.MATCH_DAILY_CAP,
+            shelf: env.SHELF_DAILY_CAP, receipt: env.RECEIPT_DAILY_CAP, catalog: env.CATALOG_DAILY_CAP,
+          }));
+        }
         if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
         const body = await readJson<Record<string, unknown>>(request).catch(() => {
           throw new HouseholdError(400, "body must be JSON");

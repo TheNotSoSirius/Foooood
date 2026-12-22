@@ -21,6 +21,8 @@ export interface ClaudeConfig {
   key: string;
   model?: string;
   dailyCap?: string | number;
+  /** Where Claude's token counts are kept for the owner view's cost estimate (usage.ts). */
+  db?: D1Database;
 }
 
 export type RecipeStatus = "ready" | "watch_only" | "pending" | "unavailable";
@@ -84,7 +86,8 @@ export async function extractVideos(
         const x = await extractRecipe(
           { title: v.title, channel: v.channel_title, description: v.description },
           cfg.key,
-          cfg.model || DEFAULT_MODEL
+          cfg.model || DEFAULT_MODEL,
+          db
         );
         await addQuota(db, "claude");
         read++;

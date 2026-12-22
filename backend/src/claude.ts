@@ -3,6 +3,7 @@
 // Never log the request: it carries the API key in a header.
 
 export const DEFAULT_MODEL = "claude-haiku-5-5";
+import { ClaudeUsage, recordClaude } from "./usage";
 const API = "https://api.anthropic.com/v1/messages";
 const MAX_DESCRIPTION_CHARS = 6000;
 
@@ -137,7 +138,8 @@ export function cleanDescription(description: string | null | undefined): string
 export async function extractRecipe(
   input: { title: string; channel: string | null; description: string | null },
   apiKey: string,
-  model = DEFAULT_MODEL
+  model = DEFAULT_MODEL,
+  db?: D1Database
 ): Promise<Extraction> {
   const res = await fetch(API, {
     method: "POST",
@@ -174,7 +176,8 @@ export async function extractRecipe(
     throw new ClaudeError(res.status, `Claude ${res.status}: ${message}`, stopAll);
   }
 
-  const body = (await res.json()) as { content?: { type: string; name?: string; input?: unknown }[] };
+  const body = (await res.json()) as { content?: { type: string; name?: string; input?: unknown }[]; usage?: ClaudeUsage };
+  await recordClaude(db, "recipe", model, body.usage);
   const call = body.content?.find((c) => c.type === "tool_use" && c.name === TOOL.name);
   if (!call?.input || typeof call.input !== "object") throw new ClaudeError(502, "Claude returned no recipe", false);
   return normalize(call.input as Partial<Extraction>);
