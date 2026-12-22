@@ -824,3 +824,8 @@ listing we already read for its price (matches the product, no extra crawling, n
 - 2026-12-21 (later): Top 10 instead of Top 3. /v1/tonight?picks=N (default 3, MAX_PICKS 10; rank.ts opts.count);
   app sends picks: 10. pick_group value stays "top3" on the wire. Avoid list cap 60 → 120 (a week of 10/day).
   Chip "Top 10", heading "Tonight's Top 10", badges Pick 1…10; user-facing "Top 3" text renamed everywhere.
+- 2026-12-21 (later): app logo + "Foooood" top left. Theme.swift BrandMark (Logo.imageset made from the iOS icon,
+  32pt @1-3x, dark variant) and View.brandTitle(_:compact:): iPhone = inline title + topBarLeading BrandMark (+ empty
+  principal so the tab name isn't shown); Kitchen sections use compact (logo only, the List/At Home/Staples picker
+  is in the middle). Mac: ContentView root navigationTitle "Foooood" + toolbar(removing: .title) + BrandMark at
+  .navigation. Shopping's iPhone type/store menus moved to topBarTrailing.

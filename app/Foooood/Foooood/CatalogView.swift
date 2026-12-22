@@ -153,7 +153,7 @@ struct CatalogView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.page)
-                .sectionTitle("Shopping")
+                .brandTitle("Shopping")
                 #if os(iOS)
                 .searchable(text: $query, prompt: "Okra, mango, basmati…")
                 #endif
@@ -167,8 +167,9 @@ struct CatalogView: View {
                     ToolbarItem(placement: .primaryAction) { sortMenu }
                     ToolbarItem(placement: .primaryAction) { UpdatePricesButton() }
                     #else
-                    ToolbarItem(placement: .topBarLeading) { typeMenu }
-                    ToolbarItem(placement: .topBarLeading) { storeMenu }
+                    // Top left is the app's logo and name now, so the two menus sit on the right.
+                    ToolbarItem(placement: .topBarTrailing) { typeMenu }
+                    ToolbarItem(placement: .topBarTrailing) { storeMenu }
                     ToolbarItem(placement: .topBarTrailing) {
                         // Sort and Update Prices share one menu on the iPhone, so the bar doesn't overflow.
                         Menu {

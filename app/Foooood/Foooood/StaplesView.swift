@@ -180,7 +180,7 @@ struct StaplesView: View {
                 }
             }
             .themedList()
-            .sectionTitle("Staples")
+            .brandTitle("Staples", compact: true)
             .kitchenSwitcher()
         }
     }

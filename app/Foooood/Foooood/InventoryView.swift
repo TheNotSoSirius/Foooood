@@ -86,7 +86,7 @@ struct InventoryView: View {
                 }
             }
             .themedList()
-            .sectionTitle("At Home")
+            .brandTitle("At Home", compact: true)
             .kitchenSwitcher()
             .toolbar { if sectionActive {
                 ToolbarItem(placement: .primaryAction) {

@@ -228,4 +228,53 @@ extension View {
         navigationTitle(title)
         #endif
     }
+
+    /// A top-level screen on iPhone: the app's logo and name top left instead of the tab's name.
+    /// The name is still the screen's title, for back buttons and VoiceOver. `compact` shows the logo only
+    /// (Kitchen, whose bar also holds the List / At Home / Staples switch). The Mac shows the brand once,
+    /// in the window's toolbar (ContentView).
+    @ViewBuilder
+    func brandTitle(_ title: String, compact: Bool = false) -> some View {
+        #if os(macOS)
+        self
+        #else
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { BrandMark(compact: compact) }
+                    .sharedBackgroundVisibility(.hidden)
+                if !compact {
+                    // Takes the title's place in the middle of the bar, so the tab's name isn't shown twice.
+                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                }
+            }
+        #endif
+    }
+}
+
+/// The app's logo and name, top left on every main screen.
+struct BrandMark: View {
+    var compact = false
+    @ScaledMetric(relativeTo: .title3) private var size: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .clipShape(.rect(cornerRadius: size * 0.24, style: .continuous))
+            if !compact {
+                Text("Foooood")
+                    .font(.title3.weight(.bold))
+                    .fontDesign(.serif)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Foooood")
+        .accessibilityAddTraits(.isHeader)
+    }
 }

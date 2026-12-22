@@ -156,7 +156,14 @@ extension ContentView {
         .background(Theme.page)
         // Same window chrome on every section: the title is the section's name and the toolbar always shows,
         // so switching sections never moves the sidebar or the page.
-        .navigationTitle(router.tab.macTitle)
+        // The app's logo and name top left on every section (owner's ask, 2026-12-21); "Foooood" stays the
+        // window's name for the Window menu and Mission Control, with the plain title text removed.
+        .navigationTitle("Foooood")
+        .toolbar(removing: .title)
+        .toolbar {
+            ToolbarItem(placement: .navigation) { BrandMark() }
+                .sharedBackgroundVisibility(.hidden)
+        }
         .toolbar(.visible, for: .windowToolbar)
         .onAppear { openedTabs.insert(router.tab) }
         .onChange(of: router.tab) { _, tab in openedTabs.insert(tab) }
