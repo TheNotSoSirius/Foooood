@@ -21,6 +21,10 @@ final class KeptRecipe {
     var cookedDates: [Date]
     /// The day it's planned for in the week plan (start of that day), if any.
     var plannedFor: Date? = nil
+    /// Which meal of that day: "lunch", or nil for dinner (everything planned before 2026-12-22 is dinner).
+    var plannedMeal: String? = nil
+
+    var meal: Meal { plannedMeal == Meal.lunch.rawValue ? .lunch : .dinner }
 
     init(video: FeedVideo) {
         videoID = video.id
@@ -67,3 +71,59 @@ extension ModelContext {
         return all.filter { ($0.lastCooked ?? .distantPast) > cutoff }.map(\.videoID)
     }
 }
+
+/// The two meals the week plan has (owner's ask, 2026-12-22: lunch as well as dinner).
+enum Meal: String, CaseIterable, Identifiable {
+    case lunch, dinner
+    var id: Self { self }
+    var title: String { self == .lunch ? "Lunch" : "Dinner" }
+    var symbol: String { self == .lunch ? "sun.max" : "moon.stars" }
+}
+
+/// What's typed into the week plan's boxes: anything at all ("leftovers", "eat out"), per day and meal.
+/// Kept as a setting so it syncs with the household; a pasted YouTube link becomes the video instead.
+enum MealNotes {
+    static let defaultsKey = "mealNotes"
+
+    static func dayString(_ day: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: day)
+    }
+
+    static func key(_ day: Date, _ meal: Meal) -> String { "\(dayString(day))|\(meal.rawValue)" }
+
+    static var all: [String: String] {
+        (UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: String]) ?? [:]
+    }
+
+    static func set(_ text: String, day: Date, meal: Meal) {
+        var notes = all
+        let k = key(day, meal)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { notes.removeValue(forKey: k) } else { notes[k] = text }
+        // Days already gone are done with.
+        let today = dayString(.now)
+        notes = notes.filter { $0.key >= today }
+        UserDefaults.standard.set(notes, forKey: defaultsKey)
+    }
+
+    /// The video id in a YouTube link (watch?v=, youtu.be/, shorts/, live/, embed/), if the text has one.
+    static func youTubeID(in text: String) -> String? {
+        let pattern = #"(?:youtube\.com/(?:watch\?(?:[^\s]*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let r = Range(m.range(at: 1), in: text) else { return nil }
+        return String(text[r])
+    }
+
+    /// The text with any YouTube link taken out (the video shows in its place).
+    static func removingLinks(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\S*(?:youtube\.com|youtu\.be)\S*"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+

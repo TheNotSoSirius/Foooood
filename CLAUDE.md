@@ -994,3 +994,8 @@ Claude/API use beyond the owner's).
 - 2026-12-22 Reinstall fix: DeviceKey.fresh() — joining (create household or add this device) always uses a new device
   key, since the Keychain keeps the old key after the app is deleted and the server would refuse it as already a
   member. The old device entry stays listed until the main device removes it.
+- 2026-12-22 WEEK PLAN: lunch + dinner. KeptRecipe.plannedMeal ("lunch" or nil = dinner; synced in KeptRecord).
+  Each meal has a free-text box (MealNotes, UserDefaults "mealNotes" {"yyyy-MM-dd|lunch": text}, synced setting,
+  past days dropped). A YouTube link typed/pasted there → api.recipe(videoID:) → planned as a video for that meal
+  and the link leaves the box; refused (not a veg recipe / Short) → text stays with a note. Tonight's "Planned for
+  Tonight" and Plan For… / the recipe Plan button are dinner. Shop for the Week covers both meals' videos.

@@ -62,7 +62,7 @@ struct TonightView: View {
     private var router: AppRouter? { .shared }
     @Query private var kept: [KeptRecipe]
     private var plannedTonight: [FeedVideo] {
-        kept.filter { $0.plannedFor.map(Calendar.current.isDateInToday) ?? false }.compactMap(\.video)
+        kept.filter { ($0.plannedFor.map(Calendar.current.isDateInToday) ?? false) && $0.meal == .dinner }.compactMap(\.video)
     }
 
     private var footerText: String {
@@ -643,6 +643,7 @@ struct TonightView: View {
             let kept = context.keptOrNew(video)
             kept.update(from: video)
             kept.plannedFor = day
+            kept.plannedMeal = nil // dinner
         }
     }
 
