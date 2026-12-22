@@ -14,7 +14,7 @@ const ok = (cond: unknown, msg: string) => {
 // ---- D1 stand-in -------------------------------------------------------------
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -70,6 +70,8 @@ const fetchedIds: string[] = [];
 let keyOk = true;
 globalThis.fetch = (async (input: string) => {
   const u = new URL(input);
+  // The channel's free feed: this fake has none, so Tonight falls back to the uploads list (paid).
+  if (u.pathname === "/feeds/videos.xml") { calls.push(`feed:${u.searchParams.get("channel_id")}`); return new Response("gone", { status: 404 }); }
   if (u.searchParams.get("key") !== "TEST_KEY") keyOk = false;
   const path = u.pathname.split("/").pop()!;
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -132,7 +134,7 @@ const main = async () => {
   const ids = r.body.results.map((v: any) => v.id);
   ok(r.status === 200 && JSON.stringify(ids) === JSON.stringify(["a1", "b1"]), `tonight → playable recent videos only, newest first (${ids})`);
   ok(r.body.warnings.filter((w: string) => /Chan UCc/.test(w)).length === 1, "failing channel reported as warning, others still served");
-  ok(r.body.channels_checked === 3 && r.body.channels_total === 3, "only approved channels checked");
+  ok(r.body.channels_checked === 2 && r.body.channels_total === 3, "only approved channels checked (the failing one isn't counted as read)");
   const st = (id: string) => (raw.prepare("SELECT extraction_status s FROM videos WHERE id = ?").get(id) as any)?.s;
   ok(st("a5") === "non_veg" && st("a6") === "non_veg" && st("a1") === "pending", "meat videos stored as non_veg (title or ingredients)");
   ok(!calls.includes("playlistItems:UUd"), "unapproved channel never fetched");

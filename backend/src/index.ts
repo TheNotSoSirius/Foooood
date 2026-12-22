@@ -24,6 +24,7 @@ import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
 import { findChannels, subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
 import { scopeOf } from "./scope";
+import { pushMaintenance, receivePush, verifyPush } from "./push";
 import {
   adminInvite, approveDevice, capKindOf, deleteHousehold, denyDevice, deviceCode, DeviceAuth, deviceOf, deviceRequest,
   deviceRequestStatus, householdInfo, HouseholdError, inviteHousehold, joinHousehold, leaveHousehold, needsDevice,
@@ -60,6 +61,10 @@ export interface Env {
   REQUIRE_DEVICE?: string;
   /** Key for the address fingerprint (falls back to ADMIN_TOKEN). */
   ADDRESS_SECRET?: string;
+  /** Signs YouTube's push notifications (push.ts). Unset: push stays off and the free feed does it all. */
+  PUSH_SECRET?: string;
+  /** This Worker's address, for the hub's callback (default: the workers.dev address). */
+  PUBLIC_URL?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -69,6 +74,8 @@ const claudeConfig = (env: Env): ClaudeConfig => ({
 });
 
 export const EXTRACT_CRON = "*/30 * * * *";
+/** Push renewals + backup feed reads, on its own run (Cloudflare counts outbound calls per run). */
+export const PUSH_CRON = "15,45 * * * *";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data, null, 2), {
@@ -191,6 +198,17 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
+
+    // YouTube's hub: subscription checks (GET) and new-upload notifications (POST).
+    if (url.pathname === "/push/youtube") {
+      if (request.method === "GET") return verifyPush(env, url);
+      if (request.method === "POST") {
+        const r = await receivePush(env, request);
+        if (r.ignored && r.ignored !== "not followed") console.log("push", JSON.stringify(r));
+        return new Response(null, { status: 204 });
+      }
+      return json({ error: "method_not_allowed" }, 405);
+    }
 
     // Households (Phase 5): who's calling, and their household's daily caps.
     let device: DeviceAuth | null = null;
@@ -447,7 +465,9 @@ export default {
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     // "*/30 * * * *": read the recipe backlog. Daily "0 11 * * *": 30-day purge + channel refresh.
-    if (controller.cron === EXTRACT_CRON) {
+    if (controller.cron === PUSH_CRON) {
+      ctx.waitUntil(pushMaintenance(env).then((r) => console.log("push maintenance", JSON.stringify(r))));
+    } else if (controller.cron === EXTRACT_CRON) {
       // Read the recipe backlog; and for the Shopping tab, name new products ("Fresh Yellow Onions, 3 lb Bag" →
       // "yellow onion"), a few hundred per run. One promise, so the run lasts until both are done.
       ctx.waitUntil(

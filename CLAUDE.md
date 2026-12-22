@@ -956,3 +956,12 @@ Claude/API use beyond the owner's).
 - 2026-12-22 (owner): ALL_CHANNELS_LIMIT 300 → 150 (150 × 48 re-reads ≈ 7,200 units/day). Safety net in Tonight:
   once the day's YouTube units reach UNITS_GUARD (8,500), Refresh stops re-reading and channels are reused for 3 hours
   (response saving_quota:true) until midnight Pacific.
+- 2026-12-22 FEWER YOUTUBE READS (owner approved). New uploads: (1) push from YouTube's hub (src/push.ts;
+  GET/POST /push/youtube, signed with Worker secret PUSH_SECRET via X-Hub-Signature sha1; leases ~5-10 days, renewed
+  48 h before they end; unfollowed channels get an unsubscribe), (2) each channel's FREE public feed
+  (src/ytfeed.ts, 15 newest + view counts), read by Tonight (30 min, or 3 h when push is on; Refresh any time; at most
+  30 channels per request, oldest first) and by the new cron "15,45 * * * *" (PUSH_CRON: push renewals + up to 30
+  backup feed reads). The paid uploads list (src/uploads.ts) only for a channel's first read or when its feed fails
+  (never past UNITS_GUARD 8,500). Video details only for new videos or copies expiring within 3 days (ensureVideos
+  newOnly); views of the newest 15 come from the feed. Migration 0025 (channels.push_requested_at, push_expires_at).
+  ALL_CHANNELS_LIMIT 150 → 500. Without PUSH_SECRET push stays off and the feed does it all (still ~free).

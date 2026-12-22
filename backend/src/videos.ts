@@ -89,10 +89,11 @@ function chunks<T>(xs: T[], n = D1_MAX_PARAMS): T[][] {
 }
 
 /** IDs that are missing from the cache, expired, or have stats older than a day. */
-async function idsNeedingFetch(db: D1Database, ids: string[]): Promise<string[]> {
+async function idsNeedingFetch(db: D1Database, ids: string[], newOnly = false): Promise<string[]> {
   const fresh = new Set<string>();
-  const now = new Date().toISOString();
-  const statsCutoff = isoAgo(STATS_REFRESH_HOURS * HOUR);
+  // newOnly: only videos we don't have, or whose copy expires within 3 days (views come from the free feed).
+  const now = newOnly ? isoIn(3 * DAY) : new Date().toISOString();
+  const statsCutoff = newOnly ? "0000" : isoAgo(STATS_REFRESH_HOURS * HOUR);
   for (const part of chunks(ids)) {
     const marks = part.map((_, i) => `?${i + 3}`).join(",");
     const rows = await db
@@ -106,9 +107,9 @@ async function idsNeedingFetch(db: D1Database, ids: string[]): Promise<string[]>
 
 /** Make sure these videos are cached and fresh; calls videos.list only for the ones that aren't. */
 /** Fetches details for videos not stored yet (or with day-old stats). Returns how many YouTube calls it made. */
-export async function ensureVideos(db: D1Database, key: string, ids: string[]): Promise<number> {
+export async function ensureVideos(db: D1Database, key: string, ids: string[], opts: { newOnly?: boolean } = {}): Promise<number> {
   const unique = [...new Set(ids)];
-  const need = await idsNeedingFetch(db, unique);
+  const need = await idsNeedingFetch(db, unique, opts.newOnly);
   if (!need.length) return 0;
   const { videos, calls } = await videosByIds(need, key);
   await addQuota(db, "units", calls);

@@ -1,9 +1,11 @@
 // M2: the two live ways into Foooood. Both read YouTube on demand and cache for at most 30 days.
-//   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 30 minutes; Refresh reads them now)
+//   Tonight: recent uploads from the household's channels. New uploads arrive by push (push.ts) and from each channel's
+//            free feed (ytfeed.ts), re-read after 30 minutes (3 hours when push is on) or on Refresh; see uploads.ts.
 //   Search:  one search.list call per new query (100/day bucket), reused for 24 hours
 
 import { channelIn, GLOBAL_SCOPE, Scope } from "./scope";
-import { channelsByIds, playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
+import { channelsByIds, searchVideoIds, YouTubeError } from "./youtube";
+import { readUploads, UploadsChannel } from "./uploads";
 import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 import { matchesQuery } from "./match";
@@ -11,14 +13,13 @@ import { Candidate, ClaudeConfig, EXTRACT_PER_REQUEST, withRecipes } from "./rec
 import { parseAvoid, topPicks } from "./rank";
 import { isDisliked, NO_PREFS, Prefs } from "./prefs";
 
-const UPLOADS_PER_CHANNEL = 50;      // YouTube's most per call, same 1 unit as 10
 const TONIGHT_MAX_LIMIT = 150;       // the app asks for up to 150 videos in the list
 const OUTBOUND_BUDGET = 45;          // Cloudflare allows 50 outbound calls per request; YouTube calls come first
-const UPLOADS_REUSE_MINUTES = 30;    // a channel's uploads are read again after 30 minutes, or on every Refresh (owner, 2026-12-22)
-// Safety net for YouTube's 10,000 daily units: past this many, Refresh stops re-reading and channels are reused for
-// 3 hours, so the day's units never run out (Tonight keeps working from what was read).
+const UPLOADS_REUSE_MINUTES = 30;    // a channel's feed is read again after 30 minutes, or on every Refresh (owner, 2026-12-22)
+const PUSH_REUSE_MINUTES = 180;      // with push on, the feed is only a backup check
+export const FEED_READS_PER_REQUEST = 30; // channels read per request (oldest first; the rest next time or by the cron)
+// Safety net for YouTube's 10,000 daily units: past this many, only the free feed is read (no paid uploads list).
 export const UNITS_GUARD = 8500;
-const GUARD_REUSE_MINUTES = 180;
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
 const SEARCH_CACHE_HOURS = 24;
 export const SEARCH_SOFT_LIMIT = 90; // of YouTube's 100 search.list calls per day; keeps a margin
@@ -36,10 +37,7 @@ const clampLimit = (raw: string | null, dflt: number, max = 50) => {
 
 // ---------------------------------------------------------------- Tonight
 
-interface ChannelRef {
-  id: string;
-  name: string;
-  uploads_playlist_id: string;
+interface ChannelRef extends UploadsChannel {
   stale: number;
   logo_stale: number;
 }
@@ -100,56 +98,32 @@ export async function tonight(
   let youtubeCalls = 0;
   // The app's Refresh asks for fresh=1: every channel is read from YouTube again now (1 unit each).
   const saving = (await quotaToday(db)).units >= UNITS_GUARD;
-  const fresh = freshRaw === "1" && !saving ? 1 : 0;
+  const fresh = freshRaw === "1" ? 1 : 0;
   const favorites = parseFavorites(favoritesRaw);
   const top = parseFavorites(topChannelRaw)[0] ?? null;
   const channels = (
     await db
       .prepare(
-        `SELECT id, name, uploads_playlist_id,
+        `SELECT id, name, uploads_playlist_id, uploads_checked_at,
                 (logo_checked_at IS NULL OR logo_checked_at < datetime('now', '-${LOGO_RECHECK_DAYS} days')) AS logo_stale,
-                (?2 = 1 OR uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', ?1)) AS stale
+                (?2 = 1 OR uploads_checked_at IS NULL OR uploads_checked_at < datetime('now',
+                  CASE WHEN push_expires_at > datetime('now') THEN ?4 ELSE ?1 END)) AS stale
            FROM channels c
-          WHERE ${channelIn("c", 3)} AND uploads_playlist_id IS NOT NULL`
+          WHERE ${channelIn("c", 3)} AND uploads_playlist_id IS NOT NULL
+          ORDER BY uploads_checked_at IS NOT NULL, uploads_checked_at`
       )
-      .bind(`-${saving ? GUARD_REUSE_MINUTES : UPLOADS_REUSE_MINUTES} minutes`, fresh, scope.household)
+      .bind(`-${UPLOADS_REUSE_MINUTES} minutes`, fresh, scope.household, `-${PUSH_REUSE_MINUTES} minutes`)
       .all<ChannelRef>()
   ).results;
 
   const warnings: string[] = [];
   // Channel pictures for the app, re-read weekly (one call for up to 50 channels).
   youtubeCalls += await refreshChannelLogos(db, key, channels.filter((c) => c.logo_stale).map((c) => c.id), warnings);
-  const stale = channels.filter((c) => c.stale);
-  if (stale.length) {
-    const settled = await Promise.allSettled(
-      // Only uploads inside Tonight's 60-day window: older ones would never be shown.
-      stale.map((c) => playlistVideoIds(c.uploads_playlist_id, key, UPLOADS_PER_CHANNEL, isoAgo(TONIGHT_WINDOW_DAYS * DAY)))
-    );
-    await addQuota(db, "units", stale.length);
-    youtubeCalls += stale.length;
-    const ids: string[] = [];
-    const checked: string[] = [];
-    settled.forEach((r, i) => {
-      if (r.status === "fulfilled") {
-        ids.push(...r.value);
-        checked.push(stale[i].id);
-      } else {
-        warnings.push(`${stale[i].name}: ${(r.reason as Error).message}`);
-      }
-    });
-    try {
-      youtubeCalls += await ensureVideos(db, key, ids);
-      if (checked.length) {
-        await db.batch(
-          checked.map((id) =>
-            db.prepare("UPDATE channels SET uploads_checked_at = datetime('now') WHERE id = ?1").bind(id)
-          )
-        );
-      }
-    } catch (e) {
-      warnings.push(`video details: ${(e as Error).message}`);
-    }
-  }
+  // Oldest first, at most FEED_READS_PER_REQUEST now; the cron reads the rest in the background.
+  const stale = channels.filter((c) => c.stale).slice(0, FEED_READS_PER_REQUEST);
+  const read = await readUploads(db, key, stale, { allowApi: !saving });
+  youtubeCalls += read.outbound;
+  warnings.push(...read.warnings);
 
   // The top channel (Your Food Lab) always comes first, then the other favorites, then everything else;
   // newest first within each group. ?4 = top channel (or NULL), ?5… = favorites.
@@ -181,7 +155,8 @@ export async function tonight(
   const results = listed.filter((v) => !pickIds.has(v.id) && !isDisliked(v, prefs.dislikes));
 
   return {
-    channels_checked: stale.length,
+    channels_checked: read.checked,
+    youtube_units: read.units,
     ...(saving ? { saving_quota: true } : {}),
     channels_total: channels.length,
     picks,
