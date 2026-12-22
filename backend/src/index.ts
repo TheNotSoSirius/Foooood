@@ -11,6 +11,7 @@
 // Shopping tab: GET /v1/catalog (one row per item: every store's best price + all products behind it);
 //   products are named by Claude once (items.ts, cron + GET /admin/catalog/name)
 // Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
+// Households (Phase 5, see src/household.ts): /v1/household/*, X-Foooood-Device header, per-household caps
 // Sync: POST /v1/sync/push, GET /v1/sync/pull?since=N (Bearer token; device-encrypted records, newest change wins)
 // Update Prices: POST+GET /v1/price-refresh (app), GET /admin/browser/next + POST /admin/browser/result (our Chrome
 //   extension on the owner's Mac reads Jewel/Walmart fruits & vegetables in his browser, only when he taps the button)
@@ -22,6 +23,11 @@ import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
 import { findChannels, subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
+import {
+  adminInvite, approveDevice, capKindOf, deleteHousehold, denyDevice, deviceCode, DeviceAuth, deviceOf, deviceRequest,
+  deviceRequestStatus, householdInfo, HouseholdError, inviteHousehold, joinHousehold, leaveHousehold, needsDevice,
+  pauseInvited, removeDevice, removeInvited, useHouseholdCap,
+} from "./household";
 import { purge } from "./purge";
 import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
 import { parsePrefs } from "./prefs";
@@ -49,6 +55,10 @@ export interface Env {
   SHELF_DAILY_CAP?: string;
   RECEIPT_DAILY_CAP?: string;
   CATALOG_DAILY_CAP?: string;
+  /** "1" once the owner's devices have joined: then every /v1 call (but sync and household) needs a device. */
+  REQUIRE_DEVICE?: string;
+  /** Key for the address fingerprint (falls back to ADMIN_TOKEN). */
+  ADDRESS_SECRET?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -126,6 +136,9 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
       };
       return json({ summary, quota_today: await quotaToday(env.DB), results });
     }
+    case "/admin/households/invite":
+      // Bootstrap: {"admin": true} gives the invite that creates the owner's household.
+      return json(await adminInvite(env.DB, body));
     case "/admin/purge":
       return json(await purge(env.DB, env.YOUTUBE_API_KEY));
     case "/admin/extract":
@@ -177,6 +190,63 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
+
+    // Households (Phase 5): who's calling, and their household's daily caps.
+    let device: DeviceAuth | null = null;
+    const joining = ["/v1/household/join", "/v1/household/device-request", "/v1/household/device-request/status"].includes(url.pathname);
+    if (!url.pathname.startsWith("/v1/sync/") && !joining) {
+      try {
+        device = await deviceOf(env.DB, request);
+        if (!device && env.REQUIRE_DEVICE === "1" && needsDevice(url.pathname)) {
+          throw new HouseholdError(401, "Join a household to use Foooood. Ask the person who invited you for a code.", "device_required");
+        }
+        const capKind = device ? capKindOf(request.method, url.pathname) : null;
+        if (device && capKind) await useHouseholdCap(env.DB, device.household_id, capKind);
+      } catch (e) {
+        if (e instanceof HouseholdError) return json({ error: e.code, message: e.message }, e.status);
+        throw e;
+      }
+    }
+    if (url.pathname.startsWith("/v1/household")) {
+      try {
+        if (request.method === "GET" && url.pathname === "/v1/household") return json(await householdInfo(env.DB, device));
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+        const body = await readJson<Record<string, unknown>>(request).catch(() => {
+          throw new HouseholdError(400, "body must be JSON");
+        });
+        switch (url.pathname) {
+          case "/v1/household/join":
+            return json(await joinHousehold(env.DB, body, env.ADDRESS_SECRET || env.ADMIN_TOKEN));
+          case "/v1/household/invite":
+            return json(await inviteHousehold(env.DB, device));
+          case "/v1/household/device-code":
+            return json(await deviceCode(env.DB, device));
+          case "/v1/household/device-request":
+            return json(await deviceRequest(env.DB, body));
+          case "/v1/household/device-request/status":
+            return json(await deviceRequestStatus(env.DB, body));
+          case "/v1/household/approve":
+            return json(await approveDevice(env.DB, device, body));
+          case "/v1/household/deny":
+            return json(await denyDevice(env.DB, device, body));
+          case "/v1/household/devices/remove":
+            return json(await removeDevice(env.DB, device, body));
+          case "/v1/household/leave":
+            return json(await leaveHousehold(env.DB, device));
+          case "/v1/household/delete":
+            return json(await deleteHousehold(env.DB, device));
+          case "/v1/household/invited/pause":
+            return json(await pauseInvited(env.DB, device, body));
+          case "/v1/household/invited/remove":
+            return json(await removeInvited(env.DB, device, body));
+          default:
+            return json({ error: "not_found" }, 404);
+        }
+      } catch (e) {
+        if (e instanceof HouseholdError) return json({ error: e.code, message: e.message }, e.status);
+        throw e;
+      }
+    }
     // Device sync (encrypted on the device; the bearer token picks the owner's space).
     if (url.pathname === "/v1/sync/push" || url.pathname === "/v1/sync/pull") {
       try {

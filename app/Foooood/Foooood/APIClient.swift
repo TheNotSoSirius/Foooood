@@ -189,8 +189,15 @@ struct APIClient: Sendable {
     private func get<T: Decodable>(_ path: String, _ query: [URLQueryItem]) async throws -> T {
         var url = baseURL.appending(path: path)
         if !query.isEmpty { url.append(queryItems: query) }
-        let (data, response) = try await session.data(from: url)
+        var request = URLRequest(url: url)
+        Self.addDevice(&request)
+        let (data, response) = try await session.data(for: request)
         return try decode(data, response)
+    }
+
+    /// Households (Phase 5): every app call says which device (and so which household) is asking.
+    private static func addDevice(_ request: inout URLRequest) {
+        if let key = DeviceKey.forRequests { request.setValue(key, forHTTPHeaderField: "X-Foooood-Device") }
     }
 
     private func post<B: Encodable, T: Decodable>(_ path: String, _ body: B) async throws -> T {
@@ -200,9 +207,25 @@ struct APIClient: Sendable {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         request.httpBody = try encoder.encode(body)
+        Self.addDevice(&request)
         let (data, response) = try await session.data(for: request)
         return try decode(data, response)
     }
+
+    // MARK: Households
+
+    func householdJoin(_ body: HouseholdJoinBody) async throws -> HouseholdJoinResponse { try await post("v1/household/join", body) }
+    func householdDeviceRequest(_ body: DeviceRequestBody) async throws -> DeviceRequestResponse {
+        try await post("v1/household/device-request", body)
+    }
+    func householdRequestStatus(_ body: RequestStatusBody) async throws -> RequestStatusResponse {
+        try await post("v1/household/device-request/status", body)
+    }
+    func householdInfo() async throws -> HouseholdInfo { try await get("v1/household", []) }
+    func householdDeviceCode() async throws -> CodeResponse { try await post("v1/household/device-code", EmptyBody()) }
+    func householdInvite() async throws -> CodeResponse { try await post("v1/household/invite", EmptyBody()) }
+    func householdApprove(_ body: ApproveBody) async throws { let _: OkResponse = try await post("v1/household/approve", body) }
+    func householdPost<B: Encodable>(_ path: String, _ body: B) async throws { let _: OkResponse = try await post(path, body) }
 
     private func decode<T: Decodable>(_ data: Data, _ response: URLResponse) throws -> T {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

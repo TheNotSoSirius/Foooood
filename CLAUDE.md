@@ -924,3 +924,15 @@ Claude/API use beyond the owner's).
 - 2026-12-22 owner decisions for Phase 5: invite-only (owner approves each new household); prices for other areas
   later (H4 deferred); fixed daily caps per household (owner pays). Proposed: no Sign in with Apple for the beta
   (needs the paid program; invites + per-device keys instead), added before any App Store release.
+- 2026-12-22 Phase 5 step 1 BUILT (households, invite-only). Backend: migration 0023 (households, devices, invites,
+  household_quota), src/household.ts, test/household.test.ts. Device key header X-Foooood-Device (64 hex, server
+  keeps SHA-256); index.ts reads it on every /v1 call except sync + joining; REQUIRE_DEVICE="1" (env var, off by
+  default) refuses /v1 calls without a member device; HOUSEHOLD_CAPS per household per Pacific day (match 60, shelf
+  40, receipt 10, search 40, channel_search 10, subscribe 20). Address → US Census geocoder (matched address,
+  ZIP, coords rounded 2 dp); HMAC(ADDRESS_SECRET||ADMIN_TOKEN, matched) unique per home; full address not stored.
+  Bootstrap: POST /admin/households/invite {"admin":true}. Device add: 6-digit code (10 min) → new device posts
+  X25519 public key → member approves, sealing the sync key (HKDF "foooood-household-v1"/"sync-key", AES-GCM) →
+  new device opens it once; both screens show a 4-digit check number from SHA-256(public key).
+  App: DeviceKey + HouseholdStore (bottom of SyncEngine.swift), HouseholdView/JoinHouseholdSections (bottom of
+  SyncView.swift), Preferences › Household; APIClient adds the header only once this device is a member.
+  Not yet: per-household channels/Top 10 (H3), automatic onboarding screen when REQUIRE_DEVICE is on.
