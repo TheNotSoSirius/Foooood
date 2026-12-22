@@ -153,15 +153,15 @@ const main = async () => {
   r = await get("/v1/tonight");
   ok(JSON.stringify(calls) === JSON.stringify(["playlistItems:UUc"]), `another open: cached channels skipped, failed one retried (${calls})`);
 
-  // Channels are reused for an hour; Refresh (fresh=1) reads every one again, every time.
-  raw.prepare("UPDATE channels SET uploads_checked_at = datetime('now', '-50 minutes') WHERE uploads_checked_at IS NOT NULL").run();
+  // Channels are reused for 30 minutes; Refresh (fresh=1) reads every one again, every time.
+  raw.prepare("UPDATE channels SET uploads_checked_at = datetime('now', '-20 minutes') WHERE uploads_checked_at IS NOT NULL").run();
   calls.length = 0;
   await get("/v1/tonight");
-  ok(!calls.includes("playlistItems:UUa") && !calls.includes("playlistItems:UUb"), `plain open: 50-minute-old channels reused (${calls})`);
-  raw.prepare("UPDATE channels SET uploads_checked_at = datetime('now', '-70 minutes') WHERE uploads_checked_at IS NOT NULL").run();
+  ok(!calls.includes("playlistItems:UUa") && !calls.includes("playlistItems:UUb"), `plain open: 20-minute-old channels reused (${calls})`);
+  raw.prepare("UPDATE channels SET uploads_checked_at = datetime('now', '-40 minutes') WHERE uploads_checked_at IS NOT NULL").run();
   calls.length = 0;
   await get("/v1/tonight");
-  ok(calls.includes("playlistItems:UUa") && calls.includes("playlistItems:UUb"), `plain open: channels older than an hour read again (${calls})`);
+  ok(calls.includes("playlistItems:UUa") && calls.includes("playlistItems:UUb"), `plain open: channels older than 30 minutes read again (${calls})`);
   calls.length = 0;
   await get("/v1/tonight?fresh=1");
   ok(calls.includes("playlistItems:UUa") && calls.includes("playlistItems:UUb"), `refresh: just-checked channels read again (${calls})`);

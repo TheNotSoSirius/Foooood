@@ -1,8 +1,8 @@
 // M2: the two live ways into Foooood. Both read YouTube on demand and cache for at most 30 days.
-//   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 1 hour; Refresh reads them now)
+//   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 30 minutes; Refresh reads them now)
 //   Search:  one search.list call per new query (100/day bucket), reused for 24 hours
 
-import { allowRefresh, channelIn, GLOBAL_SCOPE, Scope } from "./scope";
+import { channelIn, GLOBAL_SCOPE, Scope } from "./scope";
 import { channelsByIds, playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
 import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
@@ -14,7 +14,7 @@ import { isDisliked, NO_PREFS, Prefs } from "./prefs";
 const UPLOADS_PER_CHANNEL = 50;      // YouTube's most per call, same 1 unit as 10
 const TONIGHT_MAX_LIMIT = 150;       // the app asks for up to 150 videos in the list
 const OUTBOUND_BUDGET = 45;          // Cloudflare allows 50 outbound calls per request; YouTube calls come first
-const UPLOADS_REUSE_HOURS = 1;       // a channel's uploads are read again after an hour, or on every Refresh
+const UPLOADS_REUSE_MINUTES = 30;    // a channel's uploads are read again after 30 minutes, or on every Refresh (owner, 2026-12-22)
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
 const SEARCH_CACHE_HOURS = 24;
 export const SEARCH_SOFT_LIMIT = 90; // of YouTube's 100 search.list calls per day; keeps a margin
@@ -95,9 +95,7 @@ export async function tonight(
   const limit = clampLimit(limitRaw, 20, TONIGHT_MAX_LIMIT);
   let youtubeCalls = 0;
   // The app's Refresh asks for fresh=1: every channel is read from YouTube again now (1 unit each).
-  // An invited household's full Refresh is honored at most every 5 minutes; in between, the hourly reuse applies.
-  const askedFresh = freshRaw === "1";
-  const fresh = askedFresh && (await allowRefresh(db, scope)) ? 1 : 0;
+  const fresh = freshRaw === "1" ? 1 : 0;
   const favorites = parseFavorites(favoritesRaw);
   const top = parseFavorites(topChannelRaw)[0] ?? null;
   const channels = (
@@ -109,7 +107,7 @@ export async function tonight(
            FROM channels c
           WHERE ${channelIn("c", 3)} AND uploads_playlist_id IS NOT NULL`
       )
-      .bind(`-${UPLOADS_REUSE_HOURS} hours`, fresh, scope.household)
+      .bind(`-${UPLOADS_REUSE_MINUTES} minutes`, fresh, scope.household)
       .all<ChannelRef>()
   ).results;
 
@@ -179,7 +177,6 @@ export async function tonight(
 
   return {
     channels_checked: stale.length,
-    ...(askedFresh && !fresh ? { refresh_skipped: true } : {}),
     channels_total: channels.length,
     picks,
     results,

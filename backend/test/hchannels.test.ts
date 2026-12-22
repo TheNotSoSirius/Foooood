@@ -161,20 +161,18 @@ const main = async () => {
   ok((await call("POST", "/v1/channels/subscribe", { device: OWNER_MAC, body: { id: id(101) } })).status === 200, "…but a channel someone already follows can still be added");
   raw.exec(`DELETE FROM channels WHERE name = 'f'`);
 
-  // ---- Refresh: an invited household at most every 5 minutes; the owner any time
+  // ---- Refresh: any household, any time; otherwise channels are re-read after 30 minutes
   playlistReads.length = 0;
   r = await call("GET", "/v1/tonight?limit=20&fresh=1", { device: FRIEND });
   const firstReads = playlistReads.length;
-  ok(r.status === 200 && firstReads === HOUSEHOLD_CHANNEL_LIMIT && !r.body.refresh_skipped, `friend's Refresh reads its ${HOUSEHOLD_CHANNEL_LIMIT} channels (${firstReads})`);
+  ok(r.status === 200 && firstReads === HOUSEHOLD_CHANNEL_LIMIT, `friend's Refresh reads its ${HOUSEHOLD_CHANNEL_LIMIT} channels (${firstReads})`);
   r = await call("GET", "/v1/tonight?limit=20&fresh=1", { device: FRIEND });
-  ok(r.body.refresh_skipped === true && playlistReads.length === firstReads, "a second Refresh within 5 minutes uses the list from a moment ago");
-  raw.exec(`UPDATE households SET last_refresh_at = '2026-01-01T00:00:00Z' WHERE id = 'friend'`);
-  r = await call("GET", "/v1/tonight?limit=20&fresh=1", { device: FRIEND });
-  ok(!r.body.refresh_skipped && playlistReads.length > firstReads, "after 5 minutes Refresh reads again");
-  const ownerBefore = playlistReads.length;
-  await call("GET", "/v1/tonight?limit=20&fresh=1", { device: OWNER_MAC });
-  r = await call("GET", "/v1/tonight?limit=20&fresh=1", { device: OWNER_MAC });
-  ok(!r.body.refresh_skipped && playlistReads.length > ownerBefore, "the owner can Refresh any time");
+  ok(playlistReads.length === firstReads * 2, "a second Refresh right away reads again (no limit)");
+  r = await call("GET", "/v1/tonight?limit=20", { device: FRIEND });
+  ok(playlistReads.length === firstReads * 2, "a plain load reuses what was read in the last 30 minutes");
+  raw.exec(`UPDATE channels SET uploads_checked_at = datetime('now', '-31 minutes')`);
+  r = await call("GET", "/v1/tonight?limit=20", { device: FRIEND });
+  ok(playlistReads.length === firstReads * 3, "after 30 minutes a plain load reads them again");
 
   // ---- search flags: "your channel" means your household's
   raw.exec(`INSERT INTO search_cache (query, video_ids, expires_at) VALUES ('paneer dish', '["va1","vc1"]', '2099-01-01')`);

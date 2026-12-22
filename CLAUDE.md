@@ -949,3 +949,7 @@ Claude/API use beyond the owner's).
   Food Lab (topChannel.v1 flag); new installs: no top channel and no starting favorites. Preferences › Top Channel
   picker; sidebar context menu Make/Stop Being Top Channel and Unsubscribe (any channel when in a household); the
   Your Food Lab chip shows the top channel's name. No-meat rule applies to every household (unchanged, global).
+- 2026-12-22 (owner): Refresh has NO limit for any household (the 5-minute limit was removed; households.last_refresh_at
+  unused). Channels are re-read after 30 minutes on a plain load (UPLOADS_REUSE_MINUTES = 30, was 1 hour), and the
+  app reloads Tonight every 30 minutes while open (was hourly). Quota math: ~1 unit per followed channel per 30 min
+  while someone has the app open; watch it if the number of different channels grows past ~150.

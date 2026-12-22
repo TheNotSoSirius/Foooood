@@ -78,8 +78,6 @@ struct TonightResponse: Decodable, Sendable {
     var picks: [FeedVideo]? = nil
     let results: [FeedVideo]
     let warnings: [String]
-    /// True when a Refresh came too soon after the last one (invited households: every 5 minutes).
-    var refreshSkipped: Bool? = nil
 }
 
 struct SearchResponse: Decodable, Sendable {

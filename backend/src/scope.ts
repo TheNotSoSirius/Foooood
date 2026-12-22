@@ -15,8 +15,9 @@ export interface Scope {
 export const GLOBAL_SCOPE: Scope = { household: null, admin: true };
 
 export const HOUSEHOLD_CHANNEL_LIMIT = 30;   // owner's decision, 2026-12-22 (the owner's household has no limit)
-export const ALL_CHANNELS_LIMIT = 300;       // different channels across everyone (keeps hourly reads well under quota)
-export const REFRESH_MINUTES = 5;            // a full Refresh at most this often per invited household
+export const ALL_CHANNELS_LIMIT = 300;       // different channels across everyone
+// Refresh has no limit (owner, 2026-12-22): every household can Refresh whenever it wants.
+// (households.last_refresh_at from migration 0024 is unused.)
 
 export async function scopeOf(db: D1Database, device: DeviceAuth | null): Promise<Scope> {
   if (device) return { household: device.household_id, admin: device.is_admin };
@@ -52,16 +53,4 @@ export function releaseHouseholdChannels(db: D1Database, householdId: string): D
       .bind(householdId),
     db.prepare("DELETE FROM household_channels WHERE household_id = ?1").bind(householdId),
   ];
-}
-
-/** A Refresh from an invited household is honored at most every REFRESH_MINUTES. True = go ahead. */
-export async function allowRefresh(db: D1Database, scope: Scope, now = Date.now()): Promise<boolean> {
-  if (!scope.household || scope.admin) return true;
-  const row = await db
-    .prepare("SELECT last_refresh_at FROM households WHERE id = ?1")
-    .bind(scope.household)
-    .first<{ last_refresh_at: string | null }>();
-  if (row?.last_refresh_at && now - Date.parse(row.last_refresh_at) < REFRESH_MINUTES * 60_000) return false;
-  await db.prepare("UPDATE households SET last_refresh_at = ?2 WHERE id = ?1").bind(scope.household, new Date(now).toISOString()).run();
-  return true;
 }
