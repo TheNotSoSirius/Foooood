@@ -831,3 +831,7 @@ listing we already read for its price (matches the product, no extra crawling, n
   .navigation. Shopping's iPhone type/store menus moved to topBarTrailing.
 - 2026-12-22: Tonight's "From Your Favorites" (and the Favorites chip) sorted by views, most first, Your Food Lab
   mixed in (owner's ask). Your Food Lab still #1 in the Top 10 and first in Search (top_pick, then its other matches).
+- 2026-12-22: channel logos. Migration 0020 (channels.logo_url, logo_checked_at). Tonight calls
+  refreshChannelLogos (channels.list, 1 unit per 50, channels unchecked for 7 days; every asked channel marked
+  checked). Video API channel gains logo_url (joined in loadVideos, Tonight list, rank pool). App: FeedVideo.Channel
+  .logoUrl; ChannelAvatar shows the picture over the initials (initials while loading / when missing).

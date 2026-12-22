@@ -148,7 +148,7 @@ struct FeedCard: View {
     }
 }
 
-/// A channel's round badge with its initials (YouTube shows the channel's picture here; we don't have it).
+/// A channel's round badge: its own YouTube picture, or its initials until that loads (or when there isn't one).
 struct ChannelAvatar: View {
     let channel: FeedVideo.Channel
     @ScaledMetric(relativeTo: .headline) private var size: CGFloat = 34
@@ -175,6 +175,18 @@ struct ChannelAvatar: View {
                     .foregroundStyle(.white)
                     .minimumScaleFactor(0.6)
             }
+            .overlay {
+                if let logo = channel.logoUrl {
+                    AsyncImage(url: logo) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        }
+                    }
+                    .frame(width: size, height: size)
+                    .clipShape(.circle)
+                }
+            }
+            .overlay { Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5) }
             .accessibilityHidden(true)
     }
 }

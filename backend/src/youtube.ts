@@ -4,7 +4,7 @@ const YT = "https://www.googleapis.com/youtube/v3";
 
 export interface YtChannel {
   id: string;
-  snippet: { title: string; customUrl?: string };
+  snippet: { title: string; customUrl?: string; thumbnails?: Record<string, { url?: string } | undefined> };
   contentDetails?: { relatedPlaylists?: { uploads?: string } };
   statistics?: { subscriberCount?: string; hiddenSubscriberCount?: boolean; videoCount?: string };
 }

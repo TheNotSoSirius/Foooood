@@ -2,7 +2,7 @@
 //   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 1 hour; Refresh reads them now)
 //   Search:  one search.list call per new query (100/day bucket), reused for 24 hours
 
-import { playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
+import { channelsByIds, playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
 import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 import { matchesQuery } from "./match";
@@ -36,6 +36,38 @@ interface ChannelRef {
   name: string;
   uploads_playlist_id: string;
   stale: number;
+  logo_stale: number;
+}
+
+const LOGO_RECHECK_DAYS = 7;
+
+/** The channel's picture: the 240px one (sharp at 34pt on 3× screens), https only. */
+const channelLogo = (t: Record<string, { url?: string } | undefined> | undefined): string | null => {
+  const url = t?.medium?.url ?? t?.high?.url ?? t?.default?.url;
+  return typeof url === "string" && /^https:\/\/[^\s"']{8,600}$/.test(url) ? url : null;
+};
+
+/** Reads the pictures of channels not checked this week (1 unit per 50). Returns the YouTube calls made. */
+async function refreshChannelLogos(db: D1Database, key: string, ids: string[], warnings: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  try {
+    const { channels, calls } = await channelsByIds(ids, key);
+    await addQuota(db, "units", calls);
+    const logos = new Map(channels.map((c) => [c.id, channelLogo(c.snippet?.thumbnails)]));
+    const now = new Date().toISOString();
+    // Every asked-for channel is marked checked, found or not, so a missing one isn't asked about every hour.
+    await db.batch(
+      ids.map((id) =>
+        db
+          .prepare("UPDATE channels SET logo_url = COALESCE(?2, logo_url), logo_checked_at = ?3 WHERE id = ?1")
+          .bind(id, logos.get(id) ?? null, now)
+      )
+    );
+    return calls;
+  } catch (e) {
+    warnings.push(`Channel pictures: ${(e as Error).message}`);
+    return 1;
+  }
 }
 
 /** Parse ?favorites=UC…,UC… (the app keeps the list; the server only uses it for ordering). */
@@ -68,6 +100,7 @@ export async function tonight(
     await db
       .prepare(
         `SELECT id, name, uploads_playlist_id,
+                (logo_checked_at IS NULL OR logo_checked_at < datetime('now', '-${LOGO_RECHECK_DAYS} days')) AS logo_stale,
                 (?2 = 1 OR uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', ?1)) AS stale
            FROM channels
           WHERE approved = 1 AND enabled = 1 AND uploads_playlist_id IS NOT NULL`
@@ -77,6 +110,8 @@ export async function tonight(
   ).results;
 
   const warnings: string[] = [];
+  // Channel pictures for the app, re-read weekly (one call for up to 50 channels).
+  youtubeCalls += await refreshChannelLogos(db, key, channels.filter((c) => c.logo_stale).map((c) => c.id), warnings);
   const stale = channels.filter((c) => c.stale);
   if (stale.length) {
     const settled = await Promise.allSettled(
@@ -116,7 +151,7 @@ export async function tonight(
   const favFirst = "(v.channel_id = ?4) DESC, " + (favorites.length ? `(v.channel_id IN (${favMarks})) DESC, ` : "");
   const rows = await db
     .prepare(
-      `SELECT v.*, 1 AS approved_channel
+      `SELECT v.*, 1 AS approved_channel, c.logo_url AS channel_logo
          FROM videos v JOIN channels c ON c.id = v.channel_id
         WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.published_at > ?2
         ORDER BY ${favFirst}v.published_at DESC

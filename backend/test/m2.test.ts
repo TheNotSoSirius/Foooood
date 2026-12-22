@@ -14,7 +14,7 @@ const ok = (cond: unknown, msg: string) => {
 // ---- D1 stand-in -------------------------------------------------------------
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -99,7 +99,7 @@ globalThis.fetch = (async (input: string) => {
     const ids = (u.searchParams.get("id") ?? "").split(",");
     calls.push(`channels:${ids.join("+")}`);
     const items = ids.filter((id) => id !== "UCa").map((id) => ({
-      id, snippet: { title: `${id} renamed`, customUrl: `@${id}` },
+      id, snippet: { title: `${id} renamed`, customUrl: `@${id}`, thumbnails: { medium: { url: `https://yt3.ggpht.com/${id}-240` } } },
       contentDetails: { relatedPlaylists: { uploads: "UU" + id.slice(2) } },
       statistics: { subscriberCount: "999", hiddenSubscriberCount: false },
     }));
@@ -138,7 +138,11 @@ const main = async () => {
   ok(!calls.includes("playlistItems:UUd"), "unapproved channel never fetched");
   const v0 = r.body.results[0];
   ok(v0.url === "https://www.youtube.com/watch?v=a1" && v0.channel.approved === true && v0.duration_seconds === 750 && v0.recipe === null, "API video shape");
-  ok(quota().units === 4, `quota: 3 playlist + 1 videos call (${JSON.stringify(quota())})`);
+  ok(quota().units === 5, `quota: 1 channel pictures + 3 playlist + 1 videos call (${JSON.stringify(quota())})`);
+  const logoOf = (ch: string) => r.body.results.find((v: any) => v.channel.id === ch)?.channel.logo_url;
+  ok(logoOf("UCb") === "https://yt3.ggpht.com/UCb-240", `channel picture on each video (${logoOf("UCb")})`);
+  ok(logoOf("UCa") === null, "no picture from YouTube: null (the app shows initials)");
+  ok(calls.filter((c) => c.startsWith("channels:")).length === 1, `one channels.list call for every channel's picture (${calls})`);
   raw.prepare(
     "INSERT INTO videos (id, channel_id, title, duration_seconds, published_at, expires_at) VALUES ('old1', 'UCb', 'Fish Fry', 600, ?, ?)"
   ).run(daysAgo(0.1), new Date(Date.now() + 86400000).toISOString());

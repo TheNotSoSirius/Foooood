@@ -90,7 +90,7 @@ export async function topPicks(
   const pool = (
     await db
       .prepare(
-        `SELECT v.*, 1 AS approved_channel, r.title AS r_title, r.course, r.total_minutes, r.watch_only, r.region
+        `SELECT v.*, 1 AS approved_channel, c.logo_url AS channel_logo, r.title AS r_title, r.course, r.total_minutes, r.watch_only, r.region
            FROM videos v JOIN channels c ON c.id = v.channel_id JOIN recipes r ON r.video_id = v.id
           WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.extraction_status = 'done'
             AND v.published_at > ?2`

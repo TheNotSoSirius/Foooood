@@ -13,6 +13,8 @@ struct FeedVideo: Codable, Identifiable, Hashable, Sendable {
         let title: String?
         /// True when this is one of the owner's approved channels.
         let approved: Bool
+        /// The channel's own YouTube picture (approved channels; re-read weekly by the server). Nil: show initials.
+        var logoUrl: URL? = nil
     }
 
     let id: String
