@@ -28,7 +28,6 @@ struct ShoppingListView: View {
     /// Optional so previews work without it.
     private var router: AppRouter? { .shared }
     @State private var showingSpending = false
-    @State private var sectionByKey: [String: StoreSection] = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
     private let api = APIClient()
     @FocusState private var addFieldFocused: Bool
 
@@ -44,24 +43,14 @@ struct ShoppingListView: View {
 
                 if !toBuy.isEmpty && byAisle {
                     // Shopping now: the list in the order you walk the store.
-                    ForEach(aisles, id: \.0) { group in
-                        let section = group.0
-                        Section {
-                            ForEach(group.1) { toBuyRow($0) }
-                        } header: {
-                            Label {
-                                Text(section?.title ?? "Sorting…").dishTitle(.title3).foregroundStyle(.primary)
-                            } icon: {
-                                Image(systemName: section?.symbol ?? "hourglass").foregroundStyle(Theme.saffron)
-                            }
-                            .textCase(nil)
+                    ForEach(StoreSections.shared.grouped(toBuy, key: \.key)) { group in
+                        CollapsibleSection(id: "list.\(group.id)", title: group.title, count: group.items.count, symbol: group.symbol) {
+                            ForEach(group.items) { toBuyRow($0) }
                         }
                     }
                 } else if !toBuy.isEmpty {
-                    Section {
+                    CollapsibleSection(id: "list.toBuy", title: "To Buy", count: toBuy.count) {
                         ForEach(toBuy) { toBuyRow($0) }
-                    } header: {
-                        SectionHeading(title: "To Buy", count: toBuy.count)
                     } footer: {
                         if let pricesError {
                             Label(pricesError, systemImage: "exclamationmark.triangle")
@@ -72,7 +61,7 @@ struct ShoppingListView: View {
                 }
 
                 if !inCart.isEmpty {
-                    Section {
+                    CollapsibleSection(id: "list.inCart", title: "In the Cart", count: inCart.count, color: Theme.herb) {
                         ForEach(inCart) { item in
                             row(item)
                                 .swipeActions(edge: .trailing) { deleteButton(item) }
@@ -80,8 +69,6 @@ struct ShoppingListView: View {
                         Button("Clear Bought Items", role: .destructive) {
                             withAnimation { for item in inCart { context.delete(item) } }
                         }
-                    } header: {
-                        SectionHeading(title: "In the Cart", count: inCart.count, color: Theme.herb)
                     }
                 }
             }
@@ -127,7 +114,10 @@ struct ShoppingListView: View {
                 )
             }
             .task { for item in leftoverHaveIt { haveIt(item) } }
-            .task(id: toBuyKeys + [byAisle ? "aisle" : ""]) { await loadSections() }
+            .task(id: toBuyKeys + [byAisle ? "aisle" : ""]) {
+                guard byAisle else { return }
+                await StoreSections.shared.load(toBuy.map { MatchRequestItem(key: $0.key, name: $0.name) })
+            }
             .onChange(of: router?.addItemRequest) { addFieldFocused = true }
             .task(id: toBuyKeys) {
                 // Wait a moment so typing several items asks once.
@@ -213,27 +203,6 @@ struct ShoppingListView: View {
                 .tint(.teal)
         }
         .swipeActions(edge: .trailing) { deleteButton(item) }
-    }
-
-    /// To-buy items grouped by store section, in walking order; items not sorted yet come last.
-    private var aisles: [(StoreSection?, [ShoppingItem])] {
-        let known = sectionByKey
-        let grouped = Dictionary(grouping: toBuy) { known[$0.key] }
-        return (StoreSection.allCases.map { Optional($0) } + [nil]).compactMap { section in
-            grouped[section].map { (section, $0) }
-        }
-    }
-
-    /// Ask the server for the sections of items not sorted yet (it decides each item once, for good).
-    private func loadSections() async {
-        sectionByKey.merge(SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))) { _, new in new }
-        let unknown = toBuy.filter { sectionByKey[$0.key] == nil }
-        guard byAisle, !unknown.isEmpty else { return }
-        let request = unknown.prefix(60).map { MatchRequestItem(key: $0.key, name: $0.name) }
-        guard let response = try? await api.shelfLife(Array(request)) else { return }
-        let found = Dictionary(response.items.compactMap { i in i.section.map { (i.key, $0) } }, uniquingKeysWith: { a, _ in a })
-        SectionMemory.save(found)
-        withAnimation { sectionByKey.merge(found.compactMapValues(StoreSection.init(rawValue:))) { _, new in new } }
     }
 
     private func row(_ item: ShoppingItem, prices matches: ItemMatches? = nil) -> some View {

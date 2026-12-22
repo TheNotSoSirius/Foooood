@@ -994,3 +994,9 @@ Claude/API use beyond the owner's).
 - 2026-12-22 Reinstall fix: DeviceKey.fresh() — joining (create household or add this device) always uses a new device
   key, since the Keychain keeps the old key after the app is deleted and the server would refuse it as already a
   member. The old device entry stays listed until the main device removes it.
+- 2026-12-22 (owner): Kitchen sections. At Home and Staples got the List's category grouping (toolbar button "Sort by
+  Category"; @AppStorage homeByCategory / staplesByCategory, off by default like listByAisle). StoreSections.shared
+  (KitchenSmarts.swift) = the known item → store section map as shared state + grouped() + load() (asks /v1/shelf-life in
+  batches of 60); all three screens use it. At Home leaves items without a shelf life to ContentView.fillShelfLife
+  (one Claude call, not two). Every section in List / At Home / Staples is a CollapsibleSection (Theme.swift): tap the
+  heading; closed ones are kept per device in @AppStorage "collapsedSections" (not synced). App only, no deploy.

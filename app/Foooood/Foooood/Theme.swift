@@ -66,9 +66,16 @@ struct SectionHeading: View {
     let title: String
     var count: Int?
     var color: Color = Theme.saffron
+    /// SF Symbol before the title (store sections).
+    var symbol: String?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .foregroundStyle(color)
+                    .accessibilityHidden(true)
+            }
             Text(title)
                 .dishTitle(.title3)
                 .foregroundStyle(.primary)
@@ -81,6 +88,81 @@ struct SectionHeading: View {
         .textCase(nil)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Which sections are closed, kept on this device (@AppStorage "collapsedSections"). Ids look like "list.produce".
+struct CollapsedSections: RawRepresentable, Equatable {
+    static let storageKey = "collapsedSections"
+    private var ids: Set<String> = []
+
+    init() {}
+    init(rawValue: String) { ids = Set(rawValue.split(separator: "\n").map(String.init)) }
+    var rawValue: String { ids.sorted().joined(separator: "\n") }
+
+    func contains(_ id: String) -> Bool { ids.contains(id) }
+    mutating func toggle(_ id: String) {
+        if ids.remove(id) == nil { ids.insert(id) }
+    }
+}
+
+/// A List section that opens and closes when its heading is tapped; it stays that way next time.
+/// (Section(isExpanded:) only shows its arrow in sidebar-style lists, so the heading does it here.)
+struct CollapsibleSection<Rows: View, Footer: View>: View {
+    let id: String
+    let title: String
+    var count: Int?
+    var color: Color = Theme.saffron
+    var symbol: String?
+    @ViewBuilder let rows: () -> Rows
+    @ViewBuilder let footer: () -> Footer
+    @AppStorage(CollapsedSections.storageKey) private var collapsed = CollapsedSections()
+
+    init(id: String, title: String, count: Int? = nil, color: Color = Theme.saffron, symbol: String? = nil,
+         @ViewBuilder rows: @escaping () -> Rows, @ViewBuilder footer: @escaping () -> Footer) {
+        self.id = id
+        self.title = title
+        self.count = count
+        self.color = color
+        self.symbol = symbol
+        self.rows = rows
+        self.footer = footer
+    }
+
+    var body: some View {
+        let isOpen = !collapsed.contains(id)
+        Section {
+            if isOpen { rows() }
+        } header: {
+            Button {
+                withAnimation { collapsed.toggle(id) }
+            } label: {
+                HStack(spacing: 8) {
+                    SectionHeading(title: title, count: count, color: color, symbol: symbol)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isOpen ? 0 : -90))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 32)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+        } footer: {
+            if isOpen { footer() }
+        }
+    }
+}
+
+extension CollapsibleSection where Footer == EmptyView {
+    init(id: String, title: String, count: Int? = nil, color: Color = Theme.saffron, symbol: String? = nil,
+         @ViewBuilder rows: @escaping () -> Rows) {
+        self.init(id: id, title: title, count: count, color: color, symbol: symbol, rows: rows, footer: { EmptyView() })
     }
 }
 

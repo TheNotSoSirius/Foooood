@@ -5,6 +5,7 @@
 //  Phase 4 / Round 2: what's at home meets the recipes.
 //  - KitchenStock: does a recipe's ingredient match something At Home (or a staple you always have)?
 //  - StoreSection + SectionMemory: the part of the store an item is in, for shopping aisle by aisle.
+//  - StoreSections: those sections as shared state, for grouping List, At Home and Staples by category.
 //  - PantryLog: what was used up vs tossed, for the monthly waste line.
 //  - DishIndex: recent dishes and their ingredients, so a use-by reminder can suggest one.
 //  - Autocomplete: suggestions for every text field (learned on this device, typo-tolerant).
@@ -137,6 +138,61 @@ enum SectionMemory {
         var merged = all
         merged.merge(sections) { _, new in new }
         UserDefaults.standard.set(merged, forKey: defaultsKey)
+        StoreSections.shared.reload()
+    }
+}
+
+/// The known store sections, shared by the List, At Home and Staples screens so they all sort the same way.
+@Observable
+final class StoreSections {
+    static let shared = StoreSections()
+
+    /// Items of one store section; nil = not sorted yet.
+    struct Group<Item>: Identifiable {
+        let section: StoreSection?
+        let items: [Item]
+        var id: String { section?.rawValue ?? "unsorted" }
+        var title: String { section?.title ?? "Sorting…" }
+        var symbol: String { section?.symbol ?? "hourglass" }
+    }
+
+    private(set) var byKey: [String: StoreSection]
+    @ObservationIgnored private var syncObserver: NSObjectProtocol?
+
+    init() {
+        byKey = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
+        // The other device sorted something: read them again.
+        syncObserver = NotificationCenter.default.addObserver(forName: .fooooodSettingsSynced, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.reload()
+            }
+        }
+    }
+
+    func reload() {
+        let saved = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
+        if saved != byKey { withAnimation { byKey = saved } }
+    }
+
+    /// Items grouped in the order you walk the store, keeping their order inside each group; unsorted ones last.
+    func grouped<Item>(_ items: [Item], key: (Item) -> String) -> [Group<Item>] {
+        let groups = Dictionary(grouping: items) { byKey[key($0)] }
+        return (StoreSection.allCases.map { Optional($0) } + [nil]).compactMap { section in
+            groups[section].map { Group(section: section, items: $0) }
+        }
+    }
+
+    /// Ask the server for the sections of items not sorted yet (it decides each item once, for good).
+    func load(_ items: [MatchRequestItem]) async {
+        var seen = Set<String>()
+        var unknown = items.filter { byKey[$0.key] == nil && seen.insert($0.key).inserted }
+        while !unknown.isEmpty, !Task.isCancelled {
+            let batch = Array(unknown.prefix(60)) // the server's limit per request
+            unknown.removeFirst(batch.count)
+            guard let response = try? await APIClient().shelfLife(batch) else { return }
+            SectionMemory.save(Dictionary(response.items.compactMap { i in i.section.map { (i.key, $0) } }, uniquingKeysWith: { a, _ in a }))
+        }
     }
 }
 
