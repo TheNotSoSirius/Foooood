@@ -31,6 +31,9 @@ struct TonightView: View {
     /// The Top 3 last time Tonight loaded; a different Top 3 shows "New Tonight" in the masthead.
     @AppStorage("lastSeenTop3") private var lastSeenTop3 = ""
     @State private var isNewTop3 = false
+    /// Refresh: true while the channels are being checked, then a short note on what changed.
+    @State private var refreshing = false
+    @State private var refreshNote: String?
     @State private var showingWeek = false
     /// Recipe search, pushed inside Tonight (the magnifier, ⌘F, foooood://recipes).
     @State private var showingSearch = false
@@ -71,10 +74,10 @@ struct TonightView: View {
                         Menu("More", systemImage: "ellipsis.circle") {
                             Button("Favorites", systemImage: "star") { showingFavorites = true }
                             Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
-                            Button("Refresh", systemImage: "arrow.clockwise") {
-                                Task { await load() }
+                            Button(refreshing ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
+                                Task { await refresh() }
                             }
-                            .disabled(isLoading)
+                            .disabled(isLoading || refreshing)
                         }
                     }
                 } }
@@ -250,7 +253,8 @@ struct TonightView: View {
             .padding(.vertical, 12)
         }
         .background(Theme.page)
-        .refreshable { await load() }
+        .refreshable { await refresh() }
+        .overlay(alignment: .top) { refreshBanner }
         .animation(.default, value: filter)
         .animation(.default, value: favorites.sortedIDs)
         .sensoryFeedback(.success, trigger: isNewTop3) { _, new in new }
@@ -361,11 +365,55 @@ struct TonightView: View {
         }
     }
 
+    /// "Checking your channels…", then "2 new videos" / "Up to date" for a few seconds.
+    @ViewBuilder
+    private var refreshBanner: some View {
+        if refreshing || refreshNote != nil {
+            HStack(spacing: 8) {
+                if refreshing {
+                    ProgressView().controlSize(.small)
+                    Text("Checking your channels…")
+                } else if let refreshNote {
+                    Text(refreshNote)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.top, 8)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .accessibilityAddTraits(.updatesFrequently)
+        }
+    }
+
+    private var shownIDs: [String] {
+        if case .loaded(let videos) = phase { (picks + videos).map(\.id) } else { [] }
+    }
+
+    /// The Refresh button and pull to refresh: asks the server to check the channels again now,
+    /// then says what changed, since an unchanged list otherwise looks like nothing happened.
+    private func refresh() async {
+        guard !refreshing else { return }
+        let before = Set(shownIDs)
+        withAnimation { refreshNote = nil; refreshing = true }
+        let ok = await load(fresh: true)
+        let added = shownIDs.filter { !before.contains($0) }.count
+        let note = !ok ? "Couldn't refresh. Check your connection."
+            : added == 0 ? "Up to date · no new videos"
+            : added == 1 ? "1 new video" : "\(added) new videos"
+        withAnimation { refreshing = false; refreshNote = note }
+        try? await Task.sleep(for: .seconds(3))
+        if refreshNote == note { withAnimation { refreshNote = nil } }
+    }
+
     private var isLoading: Bool {
         if case .loading = phase { true } else { false }
     }
 
-    private func load() async {
+    /// False when the server couldn't be reached (the last good list stays on screen).
+    @discardableResult
+    private func load(fresh: Bool = false) async -> Bool {
         let previous = phase
         let favoriteIDs = favorites.sortedIDs
         let key = reloadKey
@@ -379,7 +427,8 @@ struct TonightView: View {
                 favorites: favoriteIDs,
                 avoid: avoid,
                 preferences: prefs.queryItems,
-                morePicks: 9
+                morePicks: 9,
+                fresh: fresh
             )
             warnings = response.warnings
             picks = response.picks ?? []
@@ -394,11 +443,14 @@ struct TonightView: View {
             loadedKey = key
             DishIndex.save(picks + response.results)
             await WidgetBridge.saveTonight(picks.first)
+            return true
         } catch let error where error.isCancellation {
             phase = previous
+            return false
         } catch {
             // Keep showing the last good list if a refresh fails.
             if case .loaded = previous { phase = previous } else { phase = .failed(error.localizedDescription) }
+            return false
         }
     }
 }

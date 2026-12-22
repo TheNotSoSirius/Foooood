@@ -33,9 +33,12 @@ struct APIClient: Sendable {
         favorites: [String] = [],
         avoid: [String] = [],
         preferences: [URLQueryItem] = [],
-        morePicks: Int = 0
+        morePicks: Int = 0,
+        fresh: Bool = false
     ) async throws -> TonightResponse {
         var query = [URLQueryItem(name: "limit", value: String(limit))] + preferences
+        // Refresh: the server re-reads channels checked more than 15 minutes ago (normally every 6 hours).
+        if fresh { query.append(URLQueryItem(name: "fresh", value: "1")) }
         // After the Top 3, this many more top dinners from the favorite channels.
         if morePicks > 0 { query.append(URLQueryItem(name: "more", value: String(morePicks))) }
         if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }

@@ -11,6 +11,8 @@ import { parseAvoid, topPicks } from "./rank";
 import { isDisliked, NO_PREFS, Prefs } from "./prefs";
 
 const UPLOADS_PER_CHANNEL = 10;
+const UPLOADS_REUSE_HOURS = 6;       // a channel's uploads are read again after 6 hours…
+const FRESH_RECHECK_MINUTES = 15;    // …or after 15 minutes when the owner taps Refresh
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
 const SEARCH_CACHE_HOURS = 24;
 export const SEARCH_SOFT_LIMIT = 90; // of YouTube's 100 search.list calls per day; keeps a margin
@@ -51,19 +53,24 @@ export async function tonight(
   claude: ClaudeConfig = { key: "" },
   avoidRaw: string | null = null,
   prefs: Prefs = NO_PREFS,
-  moreRaw: string | null = null
+  moreRaw: string | null = null,
+  freshRaw: string | null = null
 ) {
   const limit = clampLimit(limitRaw, 20);
+  // The app's Refresh asks for fresh=1: channels checked more than 15 minutes ago are read again
+  // (1 unit each) instead of waiting out the usual 6 hours.
+  const recheckAfter = freshRaw === "1" ? `-${FRESH_RECHECK_MINUTES} minutes` : `-${UPLOADS_REUSE_HOURS} hours`;
   const favorites = parseFavorites(favoritesRaw);
   const top = parseFavorites(topChannelRaw)[0] ?? null;
   const channels = (
     await db
       .prepare(
         `SELECT id, name, uploads_playlist_id,
-                (uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', '-6 hours')) AS stale
+                (uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', ?1)) AS stale
            FROM channels
           WHERE approved = 1 AND enabled = 1 AND uploads_playlist_id IS NOT NULL`
       )
+      .bind(recheckAfter)
       .all<ChannelRef>()
   ).results;
 

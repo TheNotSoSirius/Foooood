@@ -811,3 +811,6 @@ listing we already read for its price (matches the product, no extra crawling, n
   once. Cook From What I Have toolbar button replaced by the Have It chip. Swipe-to-favorite gone (not a List);
   card context menu = favorite toggle, Plan/Remove for Tonight, Add Ingredients to List. PickCarousel/PickCard/
   PickRow removed (VideoRow still used by Search/Saved).
+- 2026-12-21 Tonight Refresh: /v1/tonight?fresh=1 re-reads channels checked 15+ min ago (normally 6 h reuse;
+  FRESH_RECHECK_MINUTES/UPLOADS_REUSE_HOURS in feed.ts; m2 test). App: More › Refresh and pull to refresh call
+  refresh() → load(fresh: true), with a glass banner "Checking your channels…" then "N new videos" / "Up to date".

@@ -143,6 +143,18 @@ const main = async () => {
   r = await get("/v1/tonight");
   ok(JSON.stringify(calls) === JSON.stringify(["playlistItems:UUc"]), `another open: cached channels skipped, failed one retried (${calls})`);
 
+  // Refresh (fresh=1): channels checked 15+ minutes ago are read again; without it they wait 6 hours.
+  raw.prepare("UPDATE channels SET uploads_checked_at = datetime('now', '-20 minutes') WHERE uploads_checked_at IS NOT NULL").run();
+  calls.length = 0;
+  await get("/v1/tonight");
+  ok(!calls.includes("playlistItems:UUa") && !calls.includes("playlistItems:UUb"), `plain open: 20-minute-old channels reused (${calls})`);
+  calls.length = 0;
+  await get("/v1/tonight?fresh=1");
+  ok(calls.includes("playlistItems:UUa") && calls.includes("playlistItems:UUb"), `refresh: 20-minute-old channels read again (${calls})`);
+  calls.length = 0;
+  await get("/v1/tonight?fresh=1");
+  ok(!calls.includes("playlistItems:UUa") && !calls.includes("playlistItems:UUb"), `refresh right after: just-checked channels reused (${calls})`);
+
   r = await get("/v1/tonight?limit=1");
   ok(r.body.results.length === 1, "limit clamps results");
   // Favorites: b1 (UCb, older) moves above a1 (UCa, newer) when UCb is a favorite.
