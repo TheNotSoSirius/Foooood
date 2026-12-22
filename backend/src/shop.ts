@@ -42,7 +42,7 @@ export interface Candidate {
   observed_at: string;
   /** For a deal covering several products, the one that is the item ("Seedless Cucumbers"); else null. */
   focus?: string | null;
-  /** Shopping tab: vegetables | fruits | herbs (whole sections read), produce (a produce deal), other. */
+  /** Shopping tab: vegetables | fruits | herbs | dairy | bakery (whole sections read), produce (a produce deal), other. */
   section?: string;
   /** Shelf price before a sale, when the store shows one. */
   regular_price?: number | null;
@@ -71,7 +71,12 @@ export const cleanKey = (v: unknown) => {
 
 /** Which Shopping-tab section a collected price belongs to, from the term it was filed under. */
 export const sectionOf = (term: string) =>
-  term === "fresh vegetables" ? "vegetables" : term === "fresh fruits" ? "fruits" : term === "fresh herbs" ? "herbs" : "other";
+  term === "fresh vegetables" ? "vegetables"
+  : term === "fresh fruits" ? "fruits"
+  : term === "fresh herbs" ? "herbs"
+  : term === "dairy & eggs" ? "dairy" // whole departments since 2026-12-22
+  : term === "bakery" ? "bakery"
+  : "other";
 
 export interface CatalogItem {
   /** A row: the basic item ("onion"); inside it, a variety ("yellow onion"). From item_names (Claude) or fallbackItem(). */
@@ -91,7 +96,7 @@ export interface CatalogItem {
 export const imageOf = (options: Candidate[]) =>
   options.filter((o) => o.image_url).sort((a, b) => a.name.length - b.name.length)[0]?.image_url ?? null;
 
-const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 2, produce: 3, other: 4 };
+const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 2, dairy: 3, bakery: 4, produce: 5, other: 6 };
 
 /** Comparable cost of one option: price per unit of `basis` when it has one, else its price per piece. */
 const costIn = (c: Candidate, basis: string | null) =>

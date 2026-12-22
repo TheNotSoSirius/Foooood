@@ -7,6 +7,7 @@
 
 import type { Page, Response } from "playwright";
 import type { AdapterContext, ResultItem, StoreAdapter } from "../types";
+import { BlockedError } from "../guard";
 
 const SITE = "https://www.aldi.us/store/aldi/storefront";
 
@@ -157,6 +158,57 @@ export interface Section {
   term: string;
 }
 
+/**
+ * A whole department (2026-12-22: Dairy & Eggs, Bakery), found on the storefront by its name rather than a fixed
+ * address: its sub-collections (Milk, Eggs, Cheese, …) are read one by one, every product filed under `term`.
+ */
+export interface Department {
+  find: RegExp;
+  term: string;
+}
+
+export const DEPARTMENTS: Department[] = [
+  { find: /^dairy/i, term: "dairy & eggs" },
+  { find: /^(bakery|bread)/i, term: "bakery" },
+];
+
+/** The department's sub-collections, from the storefront's own menu and the department page. */
+export async function departmentSections(ctx: AdapterContext, site: string, dep: Department): Promise<Section[]> {
+  const page = ctx.page;
+  await ctx.pause();
+  const first = await page.goto(site, { waitUntil: "domcontentloaded", timeout: 45000 });
+  await ctx.checkBlocked(first?.status());
+  await page.waitForSelector('a[href*="/collections/"]', { timeout: 20000 }).catch(() => null);
+  const deptHref = await page.evaluate(
+    ([src, flags]) => {
+      const re = new RegExp(src, flags);
+      const a = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/"]')).find((x) =>
+        re.test((x.textContent || x.getAttribute("aria-label") || "").trim())
+      );
+      return a ? a.href : null;
+    },
+    [dep.find.source, dep.find.flags] as const
+  );
+  if (!deptHref) return [];
+  await ctx.pause();
+  const res = await page.goto(deptHref, { waitUntil: "domcontentloaded", timeout: 45000 });
+  await ctx.checkBlocked(res?.status());
+  await page.waitForSelector('a[href*="/collections/"]', { timeout: 20000 }).catch(() => null);
+  // The sub-collections show as rows down the page: scroll a few times so all of their links are there.
+  for (let i = 0; i < 6; i++) {
+    await ctx.pause();
+    await page.mouse.wheel(0, 2400);
+  }
+  await ctx.checkBlocked();
+  const deptSlug = new URL(deptHref).pathname.split("/").pop() ?? "";
+  const subs = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/n-"]')).map((a) => new URL(a.href).pathname.split("/").pop() ?? "")
+  );
+  const slugs = [...new Set(subs.filter((s) => s && s !== deptSlug))];
+  // No sub-collections listed: read the department page itself as one section.
+  return (slugs.length ? slugs : [deptSlug]).map((slug) => ({ slug, term: dep.term }));
+}
+
 /** Every product in a section's responses, de-duplicated, filed under the section's term. */
 export function sectionResults(bodies: unknown[], term: string): ResultItem[] {
   const seen = new Set<string>();
@@ -289,6 +341,7 @@ export async function collectSections(
   const items: ResultItem[] = [];
   const shops = new Set<string>();
   const short: string[] = [];
+  const seen = new Set<string>(); // a product in two sub-collections (Milk and Organic) is sent once
   for (const section of sections) {
     const bodies = await readSection(ctx.page, ctx, `${base}/collections/${section.slug}`, shops);
     const locations = new Set<string>();
@@ -303,7 +356,11 @@ export async function collectSections(
     ctx.log(`${section.term}: ${found.length} product(s)${listed ? ` of ${listed} listed` : ""}`);
     if (!found.length) short.push(`${section.term}: no products (site may have changed)`);
     else if (listed && found.length < listed * 0.8) short.push(`${section.term}: read ${found.length} of ${listed}`);
-    items.push(...found);
+    for (const it of found) {
+      if (seen.has(it.store_product_id)) continue;
+      seen.add(it.store_product_id);
+      items.push(it);
+    }
   }
   return { items, error: short.length ? `sections incomplete (${short.join("; ")})` : undefined };
 }
@@ -357,15 +414,40 @@ export function termsLeft(terms: string[], produce: ResultItem[]): string[] {
   return terms.filter((t) => !produce.some((p) => nameMatches(p.name, t)));
 }
 
-export async function collectAll(ctx: AdapterContext, site: string, base: string, sections: Section[], label: string, storeId: string) {
-  const produce = await collectSections(ctx, base, sections, label, storeId);
+export async function collectAll(
+  ctx: AdapterContext,
+  site: string,
+  base: string,
+  sections: Section[],
+  label: string,
+  storeId: string,
+  departments: Department[] = DEPARTMENTS
+) {
+  // Whole departments (Dairy & Eggs, Bakery): their sub-collections join the fixed produce sections.
+  const notes: string[] = [];
+  const all = [...sections];
+  for (const dep of departments) {
+    // A department that can't be found costs only that department; a check on the site still stops the store.
+    let found: Section[] = [];
+    try {
+      found = await departmentSections(ctx, site, dep);
+    } catch (e) {
+      if (e instanceof BlockedError) throw e;
+      ctx.log(`${dep.term}: couldn't open the department (${(e as Error).message})`);
+    }
+    ctx.log(`${dep.term}: ${found.length} collection(s) found${found.length ? ` (${found.map((s) => s.slug).join(", ")})` : ""}`);
+    if (!found.length) notes.push(`${dep.term}: department not found on the storefront (site may have changed)`);
+    all.push(...found);
+  }
+  const produce = await collectSections(ctx, base, all, label, storeId);
+  if (produce.error) notes.push(produce.error);
   // Only search for what the sections don't cover (rice, dal, paneer, spices, …).
   const left = termsLeft(ctx.terms, produce.items);
   if (ctx.terms.length) ctx.log(`watch list: ${ctx.terms.length - left.length} item(s) already found in produce, searching ${left.length}`);
   const searched = left.length ? await collectInstacart({ ...ctx, terms: left }, site, label, storeId) : [];
   const have = new Set(produce.items.map((i) => i.store_product_id));
   const items = [...produce.items, ...searched.filter((i) => !have.has(i.store_product_id))];
-  return { items, error: produce.error };
+  return { items, error: notes.length ? notes.join("; ") : undefined };
 }
 
 export const aldiAdapter: StoreAdapter = {

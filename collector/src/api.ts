@@ -24,8 +24,27 @@ export const updateWatch = (change: { add?: string[]; remove?: string[] }) =>
 export const updateStore = (change: { id: string; store_ref?: string; location_label?: string; enabled?: boolean }) =>
   call<Record<string, unknown>>("POST", "/admin/stores", change);
 
-export const postResults = (result: StoreResult) =>
-  call<{ store_id: string; status: string; accepted: number; deals?: number; rejected: string[] }>("POST", "/admin/collect/results", result);
+type ResultReply = { store_id: string; status: string; accepted: number; deals?: number; rejected: string[] };
+const RESULT_PART = 2000; // the Worker takes up to 2,500 items per call; dairy and bakery make a run bigger than that
+
+/** Send a store's results; a big run goes in parts (deals and flyers with the first part), replies added up. */
+export async function postResults(result: StoreResult): Promise<ResultReply> {
+  if (result.items.length <= RESULT_PART) return call<ResultReply>("POST", "/admin/collect/results", result);
+  let total: ResultReply | null = null;
+  for (let i = 0; i < result.items.length; i += RESULT_PART) {
+    const part: StoreResult = {
+      ...result,
+      items: result.items.slice(i, i + RESULT_PART),
+      deals: i === 0 ? result.deals : undefined,
+      flyers: i === 0 ? result.flyers : undefined,
+    };
+    const reply = await call<ResultReply>("POST", "/admin/collect/results", part);
+    total = total
+      ? { ...reply, accepted: total.accepted + reply.accepted, deals: (total.deals ?? 0) + (reply.deals ?? 0), rejected: [...total.rejected, ...reply.rejected] }
+      : reply;
+  }
+  return total!;
+}
 
 /** Claude (in the Worker) reads up to 10 Flipp weekly-ad tiles. Stores nothing. */
 export const readTiles = (storeId: string, tiles: FlippTile[]) => call<TileRead>("POST", "/admin/collect/flyer/tiles", { store_id: storeId, tiles });

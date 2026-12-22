@@ -1003,3 +1003,14 @@ Claude/API use beyond the owner's).
   sentence case, amount + unit parsed from the line when Claude left them empty (nos. → piece), name cut to the item.
   Applied to new readings (claude.ts normalize; the tool schema also asks for it) and to stored recipes on the way
   out (recipes.ts), so old recipes show cleanly without re-reading.
+- 2026-12-22 DAIRY & BAKERY PRICES (owner: read everything, both whole departments; slower Update Prices is OK).
+  Collector (Aldi, Woodman's): collectAll(…, DEPARTMENTS) finds "Dairy…" and "Bakery/Bread…" on the storefront by
+  name, then the department page's /collections/n-… sub-collections, each read whole (term "dairy & eggs" / "bakery");
+  products de-duplicated across sub-collections; a department not found costs only that department. Results over
+  2,000 items go to the Worker in parts (api.ts postResults). Extension 1.2.0: Jewel aisles dairy-eggs-cheese and
+  bread-bakery (sub-aisles found on the aisle page, up to 30 pages each), Walmart browse 976759_9176907 (dairy & eggs)
+  and 976759_976779 (bakery & bread), 25 pages; dairy/bakery are optional (a page that won't load skips that
+  section, a robot check still stops the store). Server: sectionOf → "dairy" / "bakery"; browser MAX_ITEMS 4000;
+  isNonVegProduct() (adds ham, prosciutto, chorizo… for products only: "ham" is Hinglish "we" in video titles)
+  filters collector + extension products; item naming examples for dairy/bakery. App: Shopping tab sections
+  Dairy & Eggs, Bakery. NOT yet verified against the live sites: first dry run / Update Prices will tell.

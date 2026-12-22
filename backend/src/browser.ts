@@ -8,7 +8,7 @@
 // The extension stops a store at any robot check, CAPTCHA, sign-in page or wrong store, and never retries.
 
 import { imageUrl, normTerm } from "./collect";
-import { isNonVeg } from "./diet";
+import { isNonVegProduct } from "./diet";
 import { parseSize, Size, unitPrice } from "./units";
 
 export const BROWSER_STORES = ["jewel", "walmart"] as const;
@@ -17,7 +17,7 @@ export const REFRESHES_PER_DAY = 2;
 // A stop because the browser is set to another store ("Walmart is set to store 5402, not Bloomingdale (1553)")
 // doesn't use up a try: it reads one page and stops, and the owner fixes the store and taps again (2026-12-22).
 const COUNTS_AS_TRY = "status != 'expired' AND NOT (status = 'error' AND COALESCE(error, '') LIKE '%is set to store %')";
-const MAX_ITEMS = 1500;
+const MAX_ITEMS = 4000; // fruits & vegetables plus whole dairy and bakery aisles (2026-12-22)
 const QUEUED_EXPIRES_MIN = 30; // Mac asleep or Chrome closed: the request lapses instead of firing hours later
 const RUNNING_TIMEOUT_MIN = 20;
 
@@ -148,7 +148,7 @@ export interface BrowserItem {
   /** As the site shows it: "$1.00 / Lb", "$1.54/lb", "15.6 ¢/oz", "($1.33 / Count)". */
   unit_price_text?: string | null;
   size_text?: string | null;
-  category?: "vegetables" | "fruits" | null;
+  category?: "vegetables" | "fruits" | "dairy" | "bakery" | null;
   in_stock?: boolean | null;
   url?: string | null;
   /** The product's photo on the store's site (https). */
@@ -222,7 +222,7 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
     const pid = str(it?.store_product_id, 100);
     const name = str(it?.name, 300);
     const price = money(it?.price);
-    if (!pid || !name || price === null || seen.has(pid) || isNonVeg(name)) {
+    if (!pid || !name || price === null || seen.has(pid) || isNonVegProduct(name)) {
       skipped++;
       continue;
     }
@@ -231,7 +231,12 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
     if (regular !== null && regular <= price) regular = null;
     const { size, text } = sizeFor(name, str(it.size_text, 100), price, str(it.unit_price_text, 60));
     const up = unitPrice(price, size);
-    const term = normTerm(it.category === "fruits" ? "fresh fruits" : "fresh vegetables");
+    const term = normTerm(
+      it.category === "fruits" ? "fresh fruits"
+      : it.category === "dairy" ? "dairy & eggs"
+      : it.category === "bakery" ? "bakery"
+      : "fresh vegetables"
+    );
     stmts.push(
       db
         .prepare(

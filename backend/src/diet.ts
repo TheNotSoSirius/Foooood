@@ -68,3 +68,11 @@ export function nonVegMatch(title: string, description = ""): string | null {
 }
 
 export const isNonVeg = (title: string, description?: string | null) => nonVegMatch(title, description ?? "") !== null;
+
+// Store products only (not video titles, where "ham" is Hinglish for "we"): cured meats that turn up in the dairy and
+// bakery aisles ("Ham & Cheese Croissant"), read since 2026-12-22.
+const PRODUCT_MEAT_RE = /\b(?:ham|prosciutto|pancetta|chorizo|pastrami|jerky|bratwurst|kielbasa|bologna|pepperoni)\b/i;
+
+export function isNonVegProduct(name: string): boolean {
+  return isNonVeg(name) || PRODUCT_MEAT_RE.test(name);
+}

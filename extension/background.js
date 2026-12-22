@@ -1,7 +1,8 @@
 // Foooood Price Reader. Runs ONLY when the owner taps "Update Prices" in the Foooood app:
 // the app queues a request on our server; this extension asks the server once a minute whether there is one
-// (the server is ours, the stores are not contacted), and when there is, reads that store's fruits & vegetables
-// pages in a background tab of this browser, one page at a time, and sends the prices back.
+// (the server is ours, the stores are not contacted), and when there is, reads that store's fruits & vegetables,
+// dairy & eggs and bread & bakery pages (dairy and bakery since 2026-12-22) in a background tab of this browser,
+// one page at a time, and sends the prices back.
 // It stops a store at any robot check, CAPTCHA, sign-in page or wrong store. It never retries or works around one.
 
 const API = "https://foooood-api.smitthakkar.workers.dev";
@@ -16,6 +17,9 @@ const STORES = {
     sections: [
       { category: "vegetables", url: (p) => `https://www.jewelosco.com/shop/aisles/fruits-vegetables/fresh-vegetables-herbs.html?sort=&page=${p}&loc=2346` },
       { category: "fruits", url: (p) => `https://www.jewelosco.com/shop/aisles/fruits-vegetables/fresh-fruits.html?sort=&page=${p}&loc=2346` },
+      // Whole aisles: their sub-aisles (Milk, Eggs, Cheese…) are found on the aisle page and each read page by page.
+      { category: "dairy", aisle: "https://www.jewelosco.com/shop/aisles/dairy-eggs-cheese.html?loc=2346", subPrefix: "/shop/aisles/dairy-eggs-cheese/", maxPages: 30 },
+      { category: "bakery", aisle: "https://www.jewelosco.com/shop/aisles/bread-bakery.html?loc=2346", subPrefix: "/shop/aisles/bread-bakery/", maxPages: 30 },
     ],
   },
   walmart: {
@@ -25,6 +29,8 @@ const STORES = {
     sections: [
       { category: "vegetables", url: (p) => `https://www.walmart.com/browse/food/fresh-vegetables/976759_976793_8910423?page=${p}` },
       { category: "fruits", url: (p) => `https://www.walmart.com/browse/food/fresh-fruits/976759_976793_9756351?page=${p}` },
+      { category: "dairy", url: (p) => `https://www.walmart.com/browse/food/dairy-eggs/976759_9176907?page=${p}`, maxPages: 25, optional: true },
+      { category: "bakery", url: (p) => `https://www.walmart.com/browse/food/bakery-bread/976759_976779?page=${p}`, maxPages: 25, optional: true },
     ],
   },
 };
@@ -91,19 +97,51 @@ async function runJob(job) {
     await api("/admin/browser/result", { method: "POST", body: JSON.stringify({ id: job.id, status: "error", error: "this extension doesn't know that store" }) });
     return;
   }
-  await log(`${store.name}: reading fruits & vegetables…`);
+  await log(`${store.name}: reading fruits & vegetables, dairy & eggs, bread & bakery…`);
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
   const items = [];
   const seen = new Set();
   let pages = 0;
   let stop = null; // { status, error }
   try {
+    // An aisle section becomes one section per sub-aisle found on its page (or the aisle itself if none are).
+    const sections = [];
     for (const section of store.sections) {
-      for (let page = 1; page <= store.maxPages && !stop; page++) {
+      if (!section.aisle) {
+        sections.push(section);
+        continue;
+      }
+      await loadTab(tab.id, section.aisle);
+      pages++;
+      const found = await readPage(tab.id, findSubAisles, section.subPrefix);
+      if (found.state === "blocked") {
+        stop = { status: "blocked", error: found.message };
+        break;
+      }
+      if (found.state !== "ok") {
+        await log(`${store.name}: ${section.category}: skipped (${found.message})`);
+        continue;
+      }
+      const subs = found.links.length ? found.links : [section.aisle.split("?")[0]];
+      await log(`${store.name}: ${section.category}: ${subs.length} sub-aisle(s)`);
+      for (const sub of subs) {
+        const base = sub.split("?")[0];
+        sections.push({ category: section.category, maxPages: section.maxPages, optional: true, url: (p) => `${base}?sort=&page=${p}&loc=${store.storeRef}` });
+      }
+      await sleep(PAGE_PAUSE_MS);
+    }
+    for (const section of stop ? [] : sections) {
+      for (let page = 1; page <= (section.maxPages || store.maxPages) && !stop; page++) {
         await loadTab(tab.id, section.url(page));
         pages++;
         const result = await readPage(tab.id, job.store_id === "jewel" ? readJewelPage : readWalmartPage, store.storeRef);
         if (result.state !== "ok") {
+          // Dairy and bakery are extras: a page that doesn't load (an address the store changed) skips that section
+          // and keeps the fruits & vegetables. A robot check always stops the whole store.
+          if (section.optional && !/robot check/i.test(result.message || "")) {
+            await log(`${store.name}: ${section.category}: skipped a section (${result.message})`);
+            break;
+          }
           stop = { status: result.state === "blocked" ? "blocked" : "error", error: result.message };
           break;
         }
@@ -153,6 +191,25 @@ async function readPage(tabId, reader, storeRef) {
     }
   }
   return { state: "error", message: `couldn't read the page (${lastError})`, items: [] };
+}
+
+/** Runs in the tab: the sub-aisle links on an aisle page (Jewel), or a robot check. */
+async function findSubAisles(prefix) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const shown = (el) => el && el.offsetWidth > 60 && el.offsetHeight > 60;
+  const challenge = () =>
+    [...document.querySelectorAll('iframe[src*="captcha"], iframe[src*="hcaptcha"], iframe[title*="challenge" i], #px-captcha')].some(shown) ||
+    /access denied|verify you are human|are you a robot|unusual activity/i.test(document.body?.innerText || "");
+  let links = [];
+  for (let i = 0; i < 24; i++) {
+    if (challenge()) return { state: "blocked", message: "Jewel-Osco showed a robot check", links: [] };
+    links = [...document.querySelectorAll(`a[href*="${prefix}"]`)]
+      .map((a) => a.href.split("?")[0].split("#")[0])
+      .filter((h) => h.endsWith(".html") && new URL(h).pathname.startsWith(prefix));
+    if (links.length) break;
+    await wait(500);
+  }
+  return { state: "ok", links: [...new Set(links)].slice(0, 30) };
 }
 
 function loadTab(tabId, url) {
