@@ -817,3 +817,7 @@ listing we already read for its price (matches the product, no extra crawling, n
 - 2026-12-21 (later): Refresh is its own toolbar button beside Search (out of More). fresh=1 now re-reads EVERY
   channel every time (no 15-min floor); normal reuse window is 1 hour (UPLOADS_REUSE_HOURS = 1). App reloads Tonight
   when the list is over an hour old (5-minute timer check; loadedAt). YouTube cost: 1 unit per channel per read.
+- 2026-12-21 (later): every channel reads its newest 50 uploads (UPLOADS_PER_CHANNEL = 50, same 1 unit), keeping only
+  ones inside the 60-day window (playlistItems videoPublishedAt). /v1/tonight limit up to 150 (TONIGHT_MAX_LIMIT);
+  app asks limit: 150. ensureVideos returns its YouTube call count; Tonight gives Claude only what's left of a
+  45-call outbound budget (Cloudflare's 50/request), the 30-min cron reads the rest (150/day cap → backlog ~3 days).

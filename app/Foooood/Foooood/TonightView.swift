@@ -442,6 +442,7 @@ struct TonightView: View {
             let avoid = currentAvoid
             loadedAvoid = avoid
             let response = try await api.tonight(
+                limit: 150,
                 topChannel: FavoritesStore.topChannelID,
                 favorites: favoriteIDs,
                 avoid: avoid,

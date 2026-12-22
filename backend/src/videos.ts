@@ -102,13 +102,14 @@ async function idsNeedingFetch(db: D1Database, ids: string[]): Promise<string[]>
 }
 
 /** Make sure these videos are cached and fresh; calls videos.list only for the ones that aren't. */
-export async function ensureVideos(db: D1Database, key: string, ids: string[]): Promise<void> {
+/** Fetches details for videos not stored yet (or with day-old stats). Returns how many YouTube calls it made. */
+export async function ensureVideos(db: D1Database, key: string, ids: string[]): Promise<number> {
   const unique = [...new Set(ids)];
   const need = await idsNeedingFetch(db, unique);
-  if (!need.length) return;
+  if (!need.length) return 0;
   const { videos, calls } = await videosByIds(need, key);
   await addQuota(db, "units", calls);
-  if (!videos.length) return;
+  if (!videos.length) return calls;
   const now = new Date().toISOString();
   const expires = isoIn(VIDEO_TTL_DAYS * DAY);
   await db.batch(
@@ -146,6 +147,7 @@ export async function ensureVideos(db: D1Database, key: string, ids: string[]): 
         );
     })
   );
+  return calls;
 }
 
 /** Load cached, playable videos by ID, keeping the given order. */

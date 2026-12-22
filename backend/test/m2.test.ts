@@ -66,6 +66,7 @@ const PLAYLISTS: Record<string, string[] | "error"> = {
 };
 let searchMode: "ok" | "403" = "ok";
 const calls: string[] = [];
+const fetchedIds: string[] = [];
 let keyOk = true;
 globalThis.fetch = (async (input: string) => {
   const u = new URL(input);
@@ -77,11 +78,16 @@ globalThis.fetch = (async (input: string) => {
     calls.push(`playlistItems:${pl}`);
     const v = PLAYLISTS[pl];
     if (v === "error") return reply({ error: { message: "backendError" } }, 500);
-    return reply({ items: (v ?? []).map((id) => ({ contentDetails: { videoId: id } })) });
+    // "id@ISO-date" entries carry the upload date, like YouTube's videoPublishedAt.
+    return reply({ items: (v ?? []).map((e) => {
+      const [id, at] = e.split("@");
+      return { contentDetails: at ? { videoId: id, videoPublishedAt: at } : { videoId: id } };
+    }) });
   }
   if (path === "videos") {
     const ids = u.searchParams.get("id")!.split(",");
     calls.push(`videos:${ids.length}`);
+    fetchedIds.push(...ids);
     return reply({ items: ids.map((id) => VIDEOS[id]).filter(Boolean) });
   }
   if (path === "search") {
@@ -161,6 +167,15 @@ const main = async () => {
   calls.length = 0;
   await get("/v1/tonight");
   ok(!calls.includes("playlistItems:UUa") && !calls.includes("playlistItems:UUb"), `plain open after refresh: reused (${calls})`);
+  // Uploads older than the 60-day window are never fetched.
+  const ua = PLAYLISTS.UUa as string[];
+  ua.push(`ancient1@${daysAgo(90)}`, `recent9@${daysAgo(5)}`);
+  fetchedIds.length = 0;
+  await get("/v1/tonight?fresh=1");
+  ok(!fetchedIds.includes("ancient1") && fetchedIds.includes("recent9"), `90-day-old upload skipped, 5-day-old fetched (${fetchedIds})`);
+  ua.splice(ua.length - 2, 2);
+  r = await get("/v1/tonight?limit=150");
+  ok(r.status === 200, "limit up to 150 accepted");
 
   r = await get("/v1/tonight?limit=1");
   ok(r.body.results.length === 1, "limit clamps results");

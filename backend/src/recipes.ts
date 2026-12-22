@@ -234,11 +234,13 @@ export async function withRecipes(
   db: D1Database,
   cfg: ClaudeConfig,
   candidates: Candidate[],
-  limit: number
+  limit: number,
+  /** Most videos Claude may read during this request (fewer when YouTube already used many calls). */
+  maxReads = EXTRACT_PER_REQUEST
 ): Promise<{ results: (ApiVideo & { recipe: ApiRecipe | null; recipe_status: RecipeStatus })[]; claude: Omit<ExtractOutcome, "statuses"> }> {
   // Read the ones that would be shown first. A little headroom covers non-recipes that drop out.
   const window = candidates.slice(0, Math.ceil(limit * 1.5));
-  const outcome = await extractVideos(db, cfg, window.map((c) => c.row));
+  const outcome = await extractVideos(db, cfg, window.map((c) => c.row), maxReads);
   const statusOf = (v: VideoRow) => outcome.statuses.get(v.id) ?? v.extraction_status;
 
   const verified = candidates.filter((c) => statusOf(c.row) === "done");

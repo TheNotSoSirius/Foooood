@@ -6,11 +6,13 @@ import { playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
 import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 import { matchesQuery } from "./match";
-import { Candidate, ClaudeConfig, withRecipes } from "./recipes";
+import { Candidate, ClaudeConfig, EXTRACT_PER_REQUEST, withRecipes } from "./recipes";
 import { parseAvoid, topPicks } from "./rank";
 import { isDisliked, NO_PREFS, Prefs } from "./prefs";
 
-const UPLOADS_PER_CHANNEL = 10;
+const UPLOADS_PER_CHANNEL = 50;      // YouTube's most per call, same 1 unit as 10
+const TONIGHT_MAX_LIMIT = 150;       // the app asks for up to 150 videos in the list
+const OUTBOUND_BUDGET = 45;          // Cloudflare allows 50 outbound calls per request; YouTube calls come first
 const UPLOADS_REUSE_HOURS = 1;       // a channel's uploads are read again after an hour, or on every Refresh
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
 const SEARCH_CACHE_HOURS = 24;
@@ -22,9 +24,9 @@ export class FeedError extends Error {
   }
 }
 
-const clampLimit = (raw: string | null, dflt: number) => {
+const clampLimit = (raw: string | null, dflt: number, max = 50) => {
   const n = Number(raw ?? dflt);
-  return Number.isFinite(n) ? Math.min(50, Math.max(1, Math.floor(n))) : dflt;
+  return Number.isFinite(n) ? Math.min(max, Math.max(1, Math.floor(n))) : dflt;
 };
 
 // ---------------------------------------------------------------- Tonight
@@ -55,7 +57,8 @@ export async function tonight(
   moreRaw: string | null = null,
   freshRaw: string | null = null
 ) {
-  const limit = clampLimit(limitRaw, 20);
+  const limit = clampLimit(limitRaw, 20, TONIGHT_MAX_LIMIT);
+  let youtubeCalls = 0;
   // The app's Refresh asks for fresh=1: every channel is read from YouTube again now (1 unit each).
   const fresh = freshRaw === "1" ? 1 : 0;
   const favorites = parseFavorites(favoritesRaw);
@@ -76,9 +79,11 @@ export async function tonight(
   const stale = channels.filter((c) => c.stale);
   if (stale.length) {
     const settled = await Promise.allSettled(
-      stale.map((c) => playlistVideoIds(c.uploads_playlist_id, key, UPLOADS_PER_CHANNEL))
+      // Only uploads inside Tonight's 60-day window: older ones would never be shown.
+      stale.map((c) => playlistVideoIds(c.uploads_playlist_id, key, UPLOADS_PER_CHANNEL, isoAgo(TONIGHT_WINDOW_DAYS * DAY)))
     );
     await addQuota(db, "units", stale.length);
+    youtubeCalls += stale.length;
     const ids: string[] = [];
     const checked: string[] = [];
     settled.forEach((r, i) => {
@@ -90,7 +95,7 @@ export async function tonight(
       }
     });
     try {
-      await ensureVideos(db, key, ids);
+      youtubeCalls += await ensureVideos(db, key, ids);
       if (checked.length) {
         await db.batch(
           checked.map((id) =>
@@ -119,7 +124,9 @@ export async function tonight(
     .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, top, ...favorites)
     .all<VideoRow>();
   const candidates: Candidate[] = rows.results.filter(isVegRow).map((row) => ({ row }));
-  const { results: listed, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit);
+  // Claude reads what's left of the outbound budget now; the cron reads the rest within the hour.
+  const maxReads = Math.max(0, Math.min(EXTRACT_PER_REQUEST, OUTBOUND_BUDGET - youtubeCalls));
+  const { results: listed, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit, maxReads);
 
   // M4: Tonight's Top 3, chosen from all verified recipes; they aren't repeated in the list below.
   // ?more=N adds up to N more top dinners from the favorite channels after the Top 3 (the app's swipeable cards).
