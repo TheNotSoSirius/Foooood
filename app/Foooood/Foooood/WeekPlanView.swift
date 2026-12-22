@@ -24,6 +24,8 @@ struct WeekPlanView: View {
     @State private var failures: [String: String] = [:]
     /// Videos already tried and refused, so typing more in that box doesn't look them up again.
     @State private var refusedIDs: Set<String> = []
+    /// Meals with a video where "Add Note" was tapped (the box shows then; otherwise only the video does).
+    @State private var addingNote: Set<String> = []
 
     private var days: [Date] {
         let today = Calendar.current.startOfDay(for: .now)
@@ -57,12 +59,30 @@ struct WeekPlanView: View {
                 ForEach(days, id: \.self) { day in
                     Section {
                         ForEach(Meal.allCases) { meal in
-                            Label(meal.title, systemImage: meal.symbol)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .textCase(.uppercase)
-                                .listRowSeparator(.hidden, edges: .bottom)
-                            ForEach(planned(on: day, meal)) { record in
+                            let key = MealNotes.key(day, meal)
+                            let dishes = planned(on: day, meal)
+                            let hasNote = !(notes[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            // Every row has its own id: the same meals repeat in every day's section.
+                            HStack {
+                                Label(meal.title, systemImage: meal.symbol)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .textCase(.uppercase)
+                                Spacer()
+                                // With a video planned, the box only shows once there's a note (or you add one).
+                                if !dishes.isEmpty && !hasNote && !addingNote.contains(key) {
+                                    Button("Add Note", systemImage: "square.and.pencil") {
+                                        withAnimation { _ = addingNote.insert(key) }
+                                    }
+                                    .labelStyle(.iconOnly)
+                                    .buttonStyle(.borderless)
+                                    .foregroundStyle(.secondary)
+                                    .help("Add a note to this meal")
+                                }
+                            }
+                            .listRowSeparator(.hidden)
+                            .id("\(key)|label")
+                            ForEach(dishes) { record in
                                 if let video = record.video {
                                     NavigationLink(value: video) {
                                         VideoRow(video: video)
@@ -73,9 +93,14 @@ struct WeekPlanView: View {
                                     .contextMenu {
                                         Button("Remove From Plan", systemImage: "calendar.badge.minus", role: .destructive) { unplan(record) }
                                     }
+                                    .listRowSeparator(.hidden)
+                                    .id("\(key)|\(record.videoID)")
                                 }
                             }
-                            noteField(day, meal)
+                            if dishes.isEmpty || hasNote || addingNote.contains(key) {
+                                noteField(day, meal)
+                                    .id("\(key)|note")
+                            }
                         }
                     } header: {
                         SectionHeading(title: dayTitle(day), color: Theme.saffron)
@@ -130,7 +155,7 @@ struct WeekPlanView: View {
         let key = MealNotes.key(day, meal)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                TextField(planned(on: day, meal).isEmpty ? "Anything, or a YouTube link" : "Add a note",
+                TextField(planned(on: day, meal).isEmpty ? "Anything, or a YouTube link" : "Note, like “double it”",
                           text: Binding(
                             get: { notes[key] ?? "" },
                             set: { text in
