@@ -51,6 +51,10 @@ struct TonightView: View {
     @State private var listFrom: Date?
     /// Set while the server can't be reached and the saved list is showing.
     @State private var offlineSince: Date?
+    /// The owner view's warnings (a daily total past 80%), shown on the owner's MacBook only.
+    @State private var usageWarnings: [String] = []
+    /// The server said this device can't see usage (not the owner's main device): stop asking.
+    @State private var usageDenied = false
     @State private var showingWeek = false
     /// Recipe search, pushed inside Tonight (the magnifier, ⌘F, foooood://recipes).
     @State private var showingSearch = false
@@ -434,6 +438,25 @@ struct TonightView: View {
         // stay put while the cards scroll.
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
+                if !usageWarnings.isEmpty {
+                    NavigationLink {
+                        UsageView()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text(usageWarnings.count == 1 ? usageWarnings[0] : "\(usageWarnings[0]) · \(usageWarnings.count - 1) more")
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(2)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .padding(12)
+                        .background(Color.orange.opacity(0.12), in: .rect(cornerRadius: 12))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens Usage")
+                }
                 if let offlineSince {
                     // No connection: say how old the list is, with a way to try again.
                     HStack(spacing: 10) {
@@ -640,6 +663,17 @@ struct TonightView: View {
         if case .loading = phase { true } else { false }
     }
 
+    /// The owner's MacBook: a warning bar when a daily total passes 80% (other devices are refused once, then skipped).
+    private func checkUsage() async {
+        guard HouseholdStore.shared.household?.isAdmin == true, !usageDenied else { return }
+        do {
+            let warnings = try await api.ownerUsage().warnings
+            withAnimation { usageWarnings = warnings }
+        } catch let e as APIError {
+            if case .server = e { usageDenied = true }
+        } catch {}
+    }
+
     /// False when the server couldn't be reached (the last good list stays on screen).
     @discardableResult
     private func load(fresh: Bool = false) async -> Bool {
@@ -690,6 +724,7 @@ struct TonightView: View {
             if channelInfos.isEmpty || fresh, let infos = try? await api.channels() { channelInfos = infos }
             if suggestions.isEmpty || fresh, let found = try? await api.suggestedChannels() { suggestions = found }
             await WidgetBridge.saveTonight(picks.first)
+            await checkUsage()
             return true
         } catch let error where error.isCancellation {
             phase = previous

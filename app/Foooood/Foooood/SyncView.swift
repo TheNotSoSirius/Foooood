@@ -8,6 +8,7 @@
 
 import CoreImage.CIFilterBuiltins
 import SwiftData
+import Charts
 import SwiftUI
 
 struct SyncView: View {
@@ -373,6 +374,11 @@ struct HouseholdView: View {
                         .labelStyle(.iconOnly)
                         .menuIndicator(.hidden)
                     }
+                }
+                NavigationLink {
+                    UsageView()
+                } label: {
+                    Label("Usage", systemImage: "gauge.with.dots.needle.67percent")
                 }
             } header: {
                 Text("Invited Households")
@@ -947,6 +953,218 @@ struct PausedHouseholdView: View {
             .tint(Theme.saffron)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Usage (the owner view, 2026-12-22): only the owner's main device (the MacBook) can open it.
+
+struct UsageView: View {
+    private let api = APIClient()
+    @State private var usage: OwnerUsage?
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            if let usage {
+                todaySection(usage)
+                costSection(usage.claudeCost)
+                channelsSection(usage.channels)
+                Section {
+                    ForEach(usage.households) { h in householdRow(h) }
+                } header: {
+                    Text("Households")
+                } footer: {
+                    Text("Each household's own daily limits; they reset at midnight Pacific.")
+                }
+                historySection(usage.history)
+            } else if let error {
+                Section { Text(error).foregroundStyle(Theme.chili) }
+            } else {
+                Section { ProgressView("Loading usage…") }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Usage")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        do {
+            usage = try await api.ownerUsage()
+            error = nil
+        } catch {
+            if !error.isCancellation { self.error = error.localizedDescription }
+        }
+    }
+
+    private func meterColor(_ share: Double) -> Color {
+        share >= 0.95 ? Theme.chili : share >= 0.8 ? .orange : Theme.herb
+    }
+
+    private func meter(_ label: String, used: Int, limit: Int) -> some View {
+        let share = limit > 0 ? min(1, Double(used) / Double(limit)) : 0
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text("\(used.formatted()) of \(limit.formatted())")
+                    .monospacedDigit()
+                    .foregroundStyle(share >= 0.8 ? meterColor(share) : .secondary)
+            }
+            ProgressView(value: share)
+                .tint(meterColor(share))
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func todaySection(_ u: OwnerUsage) -> some View {
+        Section {
+            ForEach(u.meters) { m in meter(m.label, used: m.used, limit: m.limit) }
+        } header: {
+            Text("Today, Across Everyone")
+        } footer: {
+            Text("Resets at midnight Pacific. Orange past 80%, red past 95%.")
+        }
+    }
+
+    private func costSection(_ c: OwnerUsage.Cost) -> some View {
+        Section {
+            LabeledContent("Today", value: c.todayUsd.formatted(.currency(code: "USD").precision(.fractionLength(2...4))))
+            LabeledContent("This month", value: c.monthUsd.formatted(.currency(code: "USD").precision(.fractionLength(2...4))))
+            ForEach(c.byKind) { k in
+                LabeledContent {
+                    Text(k.usd.formatted(.currency(code: "USD").precision(.fractionLength(2...4)))).monospacedDigit()
+                } label: {
+                    Text("\(Self.kindName(k.kind)) · \(k.calls) call\(k.calls == 1 ? "" : "s")")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Estimated Claude Cost")
+        } footer: {
+            Text(c.note)
+        }
+    }
+
+    static func kindName(_ kind: String) -> String {
+        switch kind {
+        case "recipe": "Recipes"
+        case let k where k.contains("flyer") || k.contains("tile"): "Flyers"
+        case let k where k.contains("receipt"): "Receipts"
+        case let k where k.contains("shelf"): "Shelf life"
+        case let k where k.contains("judge") || k.contains("match") || k.contains("plan"): "Price matching"
+        case let k where k.contains("name"): "Product names"
+        default: kind.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    private func channelsSection(_ ch: OwnerUsage.Channels) -> some View {
+        Section {
+            LabeledContent("Followed (all households)", value: "\(ch.followed)")
+            LabeledContent("Push on", value: "\(ch.pushOn) of \(ch.followed)")
+            LabeledContent("Last new video", value: Self.relative(ch.lastNewVideoAt) ?? "None in 3 days")
+        } header: {
+            Text("Channels")
+        } footer: {
+            Text("With push on, YouTube tells Foooood about new uploads, so channels cost almost no YouTube reads.")
+        }
+    }
+
+    private func householdRow(_ h: OwnerUsage.Household) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(h.name).font(.headline)
+                if h.isAdmin {
+                    Text("You").font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Theme.saffron.opacity(0.16), in: .capsule)
+                        .foregroundStyle(Theme.saffron)
+                }
+                if h.status == "paused" {
+                    Text("Paused").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+                }
+                Spacer()
+                Text(Self.relative(h.lastActive).map { "Active \($0)" } ?? "Never active")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text([h.zip, "\(h.devices) device\(h.devices == 1 ? "" : "s")",
+                  h.channelLimit.map { "\(h.channels) of \($0) channels" } ?? "\(h.channels) channels"]
+                    .compactMap { $0 }.joined(separator: " · "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            let busy = h.usage.filter { $0.used > 0 }
+            if busy.isEmpty {
+                Text("Nothing used today").font(.caption).foregroundStyle(.tertiary)
+            } else {
+                ForEach(busy) { use in
+                    meter(Self.capName(use.kind), used: use.used, limit: use.cap)
+                        .font(.caption)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    static func capName(_ kind: String) -> String {
+        switch kind {
+        case "match": "Price checks"
+        case "shelf": "Shelf life"
+        case "receipt": "Receipt scans"
+        case "search": "Recipe searches"
+        case "channel_search": "Channel searches"
+        case "subscribe": "Subscribe changes"
+        default: kind
+        }
+    }
+
+    private func historySection(_ days: [OwnerUsage.Day]) -> some View {
+        Section {
+            Chart(days) { d in
+                BarMark(x: .value("Day", Self.shortDay(d.day)), y: .value("YouTube reads", d.youtubeUnits))
+                    .foregroundStyle(Theme.saffron)
+            }
+            .chartYAxisLabel("YouTube reads")
+            .frame(height: 140)
+            Chart(days) { d in
+                BarMark(x: .value("Day", Self.shortDay(d.day)), y: .value("Claude calls", d.claudeCalls))
+                    .foregroundStyle(Theme.herb)
+            }
+            .chartYAxisLabel("Claude calls")
+            .frame(height: 140)
+            LabeledContent("Claude cost, 7 days",
+                           value: days.reduce(0) { $0 + $1.claudeUsd }.formatted(.currency(code: "USD").precision(.fractionLength(2...4))))
+        } header: {
+            Text("Last 7 Days")
+        }
+    }
+
+    /// "2026-12-22" → "Tue"
+    static func shortDay(_ day: String) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = TimeZone(identifier: "America/Los_Angeles")
+        guard let date = f.date(from: day) else { return day }
+        return date.formatted(.dateTime.weekday(.abbreviated))
+    }
+
+    /// An ISO time → "5 minutes ago" (nil when missing).
+    static func relative(_ iso: String?) -> String? {
+        guard let iso else { return nil }
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        let sqlite = DateFormatter()
+        sqlite.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        sqlite.timeZone = TimeZone(identifier: "UTC")
+        guard let date = withFraction.date(from: iso) ?? plain.date(from: iso) ?? sqlite.date(from: iso) else { return nil }
+        return date.formatted(.relative(presentation: .named))
     }
 }
 

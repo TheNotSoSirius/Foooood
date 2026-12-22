@@ -7,6 +7,7 @@
 //   GET  /v1/deals?store=patel       → current deals
 // The Claude key stays in the Worker. Never log the request: it carries the key in a header.
 
+import { ClaudeUsage, recordClaude } from "./usage";
 import { ClaudeError, DEFAULT_MODEL } from "./claude";
 import { addQuota, quotaToday } from "./quota";
 import { parseSize, unitPrice } from "./units";
@@ -137,7 +138,7 @@ export async function readFlyerPiece(
 
 /** One forced tool call to Claude; returns the tool input. */
 export async function callTool(
-  cfg: { key: string; model?: string },
+  cfg: { key: string; model?: string; db?: D1Database },
   system: string,
   tool: { name: string },
   content: unknown[]
@@ -162,7 +163,8 @@ export async function callTool(
     } catch {}
     throw new FlyerError(502, new ClaudeError(res.status, `Claude ${res.status}: ${message}`, false).message);
   }
-  const out = (await res.json()) as { content?: { type: string; name?: string; input?: unknown }[] };
+  const out = (await res.json()) as { content?: { type: string; name?: string; input?: unknown }[]; usage?: ClaudeUsage };
+  await recordClaude(cfg.db, tool.name, cfg.model || DEFAULT_MODEL, out.usage);
   const call = out.content?.find((c) => c.type === "tool_use" && c.name === tool.name);
   if (!call?.input || typeof call.input !== "object") throw new FlyerError(502, "Claude returned no answer");
   return call.input as Record<string, unknown>;

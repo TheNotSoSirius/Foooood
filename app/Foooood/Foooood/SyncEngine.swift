@@ -859,3 +859,65 @@ struct HouseholdInfo: Decodable {
     /// The main device's name, for "Only … can add devices".
     var primaryDevice: String? = nil
 }
+
+/// GET /v1/household/usage: the owner view (households, 2026-12-22).
+struct OwnerUsage: Decodable {
+    struct Meter: Decodable, Identifiable {
+        let key: String
+        let label: String
+        let used: Int
+        let limit: Int
+        let share: Double
+        var id: String { key }
+    }
+    struct Cost: Decodable {
+        struct Kind: Decodable, Identifiable {
+            let kind: String
+            let calls: Int
+            let usd: Double
+            var id: String { kind }
+        }
+        let todayUsd: Double
+        let monthUsd: Double
+        let byKind: [Kind]
+        let note: String
+    }
+    struct Channels: Decodable {
+        let followed: Int
+        let pushOn: Int
+        let lastNewVideoAt: String?
+    }
+    struct Household: Decodable, Identifiable {
+        struct Use: Decodable, Identifiable {
+            let kind: String
+            let used: Int
+            let cap: Int
+            var id: String { kind }
+        }
+        let id: String
+        let name: String
+        let zip: String?
+        let status: String
+        let isAdmin: Bool
+        let devices: Int
+        let lastActive: String?
+        let channels: Int
+        let channelLimit: Int?
+        let usage: [Use]
+    }
+    struct Day: Decodable, Identifiable {
+        let day: String
+        let youtubeUnits: Int
+        let claudeCalls: Int
+        let claudeUsd: Double
+        var id: String { day }
+    }
+    let day: String
+    let meters: [Meter]
+    let warnings: [String]
+    let claudeCost: Cost
+    let channels: Channels
+    let households: [Household]
+    let history: [Day]
+}
+

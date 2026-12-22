@@ -222,6 +222,8 @@ struct APIClient: Sendable {
         try await post("v1/household/device-request/status", body)
     }
     func householdInfo() async throws -> HouseholdInfo { try await get("v1/household", []) }
+    /// The owner view (the owner's main device only): today's use, households, last 7 days, Claude cost.
+    func ownerUsage() async throws -> OwnerUsage { try await get("v1/household/usage", []) }
     func householdDeviceCode() async throws -> CodeResponse { try await post("v1/household/device-code", EmptyBody()) }
     func householdInvite() async throws -> CodeResponse { try await post("v1/household/invite", EmptyBody()) }
     func householdApprove(_ body: ApproveBody) async throws { let _: OkResponse = try await post("v1/household/approve", body) }

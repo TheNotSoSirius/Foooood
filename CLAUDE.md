@@ -983,3 +983,11 @@ Claude/API use beyond the owner's).
   HouseholdStore.deviceInviteMessage(code:household:approver:) next to the 6-digit code.
 - 2026-12-22 MERGED WorkingBranch → main as f5ff118 (10 commits: households steps 1–3, main device, invite messages,
   fewer YouTube reads). Push status after first cron: 10 channels confirmed by the hub.
+- 2026-12-22 OWNER VIEW BUILT. GET /v1/household/usage (src/usage.ts; owner household's main device only): meters
+  for today (YouTube units/10,000, searches/100, each Claude cap from wrangler vars), warnings ≥ 80%, estimated
+  Claude cost (migration 0027 claude_usage: tokens per Pacific day/kind/model, recorded by recordClaude() after every
+  Claude answer — extractRecipe and callTool; prices in usage.ts PRICES, haiku $0.10/$0.50 per M), channels followed
+  + push on + last new video, each household (devices, last active, channels/30, today's caps), last 7 days.
+  App: Household › Invited Households › Usage (UsageView, bottom of SyncView.swift, Swift Charts); Tonight shows an
+  orange warning bar on the owner's MacBook when a total passes 80% (checkUsage after each load; other devices are
+  refused once and stop asking).
