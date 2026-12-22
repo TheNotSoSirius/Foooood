@@ -85,8 +85,13 @@ export function matchesQuery(query: string, title: string, description?: string 
     variantsOf(w).some((v) => {
       // Whole words for Latin text; Devanagari has no \b in JS regexes, so substring there.
       if (/[ऀ-ॿ]/.test(v)) return text.includes(v);
-      // Plurals count too: "cucumber" finds "Cucumbers", "tomato" finds "Tomatoes".
-      return new RegExp(`(^|[^a-z])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)?([^a-z]|$)`).test(text);
+      // Plurals count too: "cucumber" finds "Cucumbers", "tomato" finds "Tomatoes", "strawberry" finds
+      // "Strawberries" (y → ies, 2026-12-22: strawberries had no price on the list), "leaf" finds "Leaves".
+      const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const forms = [`${esc(v)}(s|es)?`];
+      if (/[^aeiou]y$/.test(v)) forms.push(`${esc(v.slice(0, -1))}ies`);
+      if (/f$/.test(v)) forms.push(`${esc(v.slice(0, -1))}ves`);
+      return new RegExp(`(^|[^a-z])(${forms.join("|")})([^a-z]|$)`).test(text);
     })
   );
 }

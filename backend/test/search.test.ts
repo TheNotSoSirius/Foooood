@@ -20,6 +20,8 @@ ok(!matchesQuery("dum aloo", "Aloo Paratha Recipe"), "no match: only one word");
 ok(!matchesQuery("dum aloo", "Aloo Gobi", "More videos:\nDum Aloo: https://youtu.be/x"), "no match: only in a link line");
 ok(!matchesQuery("dum aloo", "Damaged pan fixes with aloo"), "no match: 'dum' inside another word");
 ok(matchesQuery("paneer recipe", "Kadhai Paneer"), "'recipe' ignored");
+ok(matchesQuery("strawberry", "Strawberries 1 lb") && matchesQuery("blueberry", "Organic Blueberries, Pint"), "match: y → ies plurals");
+ok(matchesQuery("curry leaf", "Fresh Curry Leaves") && !matchesQuery("berry", "Berryessa Farms Honey") , "match: f → ves; still whole words");
 
 // ---- D1 stand-in
 const raw = new Database(":memory:");

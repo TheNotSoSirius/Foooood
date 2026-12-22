@@ -913,3 +913,4 @@ Claude/API use beyond the owner's).
   unsubscribe work; your channels keep their flags. App: ChannelSidebar search field; typing filters your channels
   and suggestions locally (Autocomplete.matches), Return/“Search YouTube for …” calls find; "From YouTube" results
   with Subscribe / Subscribed. onSubscribe is now (id, name).
+- 2026-12-22: matchesQuery plurals: y→ies (strawberry/Strawberries) and f→ves (leaf/Leaves); list items like strawberry had no store matches before (search.test).
