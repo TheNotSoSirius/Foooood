@@ -549,6 +549,14 @@ enum DeviceKey {
                        kSecAttrAccount as String: "key"] as CFDictionary)
     }
 
+    /// A new key for joining. The Keychain keeps the old one when the app is deleted, and the server still knows
+    /// it as a member, so a reinstalled app would be refused ("already in a household"); a device that isn't in a
+    /// household always joins with a fresh key.
+    static func fresh() -> String {
+        delete()
+        return loadOrCreate()
+    }
+
     /// The key to send with requests: only once this device is in a household (a device still waiting for
     /// approval has a key the server doesn't know yet).
     static var forRequests: String? {
@@ -658,7 +666,7 @@ final class HouseholdStore {
         if SyncKey.load() == nil { _ = SyncEngine.shared.startNew() }
         let response = try await api.householdJoin(HouseholdJoinBody(
             code: code, householdName: name, address: address, deviceName: deviceName,
-            deviceKey: DeviceKey.loadOrCreate(), syncSpace: syncSpace))
+            deviceKey: DeviceKey.fresh(), syncSpace: syncSpace))
         // A new household picks its channels, top channel and preferences next (the welcome steps).
         onboarding = true
         UserDefaults.standard.set(true, forKey: Self.onboardingKey)
@@ -675,7 +683,7 @@ final class HouseholdStore {
         joinKey = key
         let publicKey = key.publicKey.rawRepresentation.base64EncodedString()
         let response = try await api.householdDeviceRequest(DeviceRequestBody(
-            code: code, deviceName: deviceName, deviceKey: DeviceKey.loadOrCreate(), publicKey: publicKey))
+            code: code, deviceName: deviceName, deviceKey: DeviceKey.fresh(), publicKey: publicKey))
         return (response.requestId, Self.checkNumber(publicKey))
     }
 
