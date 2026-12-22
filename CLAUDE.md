@@ -914,3 +914,10 @@ Claude/API use beyond the owner's).
   and suggestions locally (Autocomplete.matches), Return/“Search YouTube for …” calls find; "From YouTube" results
   with Subscribe / Subscribed. onSubscribe is now (id, name).
 - 2026-12-22: matchesQuery plurals: y→ies (strawberry/Strawberries) and f→ves (leaf/Leaves); list items like strawberry had no store matches before (search.test).
+- 2026-12-22 Phase 5 milestones (drafted for the owner, still not started): H1 households + Sign in with Apple +
+  device sessions (address → US Census geocoder → ZIP + rounded location; address fingerprint unique; full address
+  only on devices, E2E); H2 join a household (6-digit invite approved on a member's device; sync key handed over
+  E2E; owner's current sync space becomes his household); H3 per-household channels/favorites/Top 10 (today
+  channels are global: approved=1); H4 stores near each home + per-household price sources (Kroger API, receipts,
+  typed prices; owner's collector/extension stay his own); H5 per-household caps + rate limits; H6 app screens
+  (onboarding, Household settings: members, devices, invite, leave, delete); H7 TestFlight beta.
