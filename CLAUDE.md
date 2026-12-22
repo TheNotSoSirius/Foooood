@@ -900,3 +900,8 @@ Design notes (from the draft):
 Open questions for the owner: invite-only vs open sign-up; price sources for other areas; cost (who pays for
 Claude/API use beyond the owner's).
 
+- TABLED 2026-12-22: Phase 5 (households & sharing) and App Store publishing. Notes when revived: TestFlight
+  first (after the paid program is approved); App Store needs privacy policy + nutrition label, age rating,
+  encryption declaration, account deletion (Phase 5), demo account, no owner-only setup. Real blockers: price
+  sources must be official/licensed for a public app (not the Instacart/Chrome reads), YouTube API terms +
+  search quota extension, recipe steps shortened + credited. Owner to get a legal check before launch.
