@@ -41,8 +41,7 @@ struct ShoppingListView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Masthead(leading: Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
-                         trailing: inCart.isEmpty ? "\(toBuy.count) to buy" : "\(toBuy.count) to buy · \(inCart.count) in cart")
+                Masthead(leading: "\(toBuy.count) to buy", trailing: inCart.isEmpty ? nil : "\(inCart.count) in cart")
                     .mastheadRow()
 
                 Section {
@@ -153,6 +152,9 @@ struct ShoppingListView: View {
                 #if os(macOS)
                 ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                 #endif
+                // Today's date, left of the buttons (as on Tonight; it used to head the list).
+                ToolbarItem(placement: .trailingActions) { TodayLabel() }
+                    .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .trailingActions) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)

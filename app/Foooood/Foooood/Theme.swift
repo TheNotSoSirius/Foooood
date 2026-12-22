@@ -264,6 +264,27 @@ extension ToolbarItemPlacement {
     }
 }
 
+/// Today's date in the top bar, left of a screen's buttons (Tonight, Kitchen): "Tue, Dec 22" on the Mac,
+/// "Dec 22" on iPhone, whose bar is narrow. `highlight` (a new Top 10 on Tonight) shows it in saffron.
+struct TodayLabel: View {
+    var highlight = false
+
+    var body: some View {
+        #if os(macOS)
+        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        #else
+        let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        #endif
+        Text(Date.now.formatted(style))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(highlight ? Theme.saffron : .secondary)
+            .lineLimit(1)
+            .fixedSize()
+            .help(highlight ? "A new Top 10 tonight" : "Today")
+            .accessibilityLabel(Date.now.formatted(date: .complete, time: .omitted))
+    }
+}
+
 /// The app's logo and name, top left on every main screen.
 struct BrandMark: View {
     var compact = false

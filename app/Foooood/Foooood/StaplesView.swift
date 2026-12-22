@@ -65,6 +65,8 @@ final class StapleStore {
 }
 
 struct StaplesView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query private var inventory: [InventoryItem]
     @Query(filter: #Predicate<ShoppingItem> { !$0.bought }) private var listItems: [ShoppingItem]
@@ -182,6 +184,14 @@ struct StaplesView: View {
             .themedList()
             .brandTitle("Staples", compact: true)
             .kitchenSwitcher()
+            .toolbar { if sectionActive {
+                #if os(macOS)
+                ToolbarSpacer(.flexible)
+                #endif
+                // Today's date, left of the buttons (as on Tonight; it used to head the list).
+                ToolbarItem(placement: .trailingActions) { TodayLabel() }
+                    .sharedBackgroundVisibility(.hidden)
+            } }
         }
     }
 

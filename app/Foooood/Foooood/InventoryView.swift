@@ -92,6 +92,9 @@ struct InventoryView: View {
                 #if os(macOS)
                 ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                 #endif
+                // Today's date, left of the buttons (as on Tonight; it used to head the list).
+                ToolbarItem(placement: .trailingActions) { TodayLabel() }
+                    .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .trailingActions) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Clear All", systemImage: "trash", role: .destructive) { confirmClear = true }
