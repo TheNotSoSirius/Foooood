@@ -39,6 +39,7 @@ globalThis.fetch = (async (_i: any, init?: any) => {
     milk: { key: "milk", days: 99, storage: "fridge", tip: null, section: "dairy" }, // already known: only the section is taken
     rice: { key: "rice", days: 9999, storage: "pantry", tip: null }, // out of range → ignored
     "toor dal": { key: "toor dal", days: 365, storage: "basement", tip: null }, // bad storage → ignored
+    egg: { key: "eggs", days: 28, storage: "fridge", tip: null, section: "dairy" }, // answered with the listed name
   };
   const items = prompt.split("\n").map((l: string) => answers[l.split(" (")[0]]).filter(Boolean);
   return new Response(JSON.stringify({ content: [{ type: "tool_use", name: body.tool_choice.name, input: { items } }] }), { status: 200 });
@@ -69,6 +70,13 @@ const main = async () => {
   ok(calls === 3 && r.body.items[0].section === "dairy", "section kept: no new call");
   r = await post({ items: [{ key: "toor dal" }, { key: "avocado" }] });
   ok(calls === 3 && r.body.capped && r.body.items.length === 1, "daily cap reached → known items only, capped flag");
+  // Claude answers "eggs" for the key "egg": still matched, so eggs get a section (and aren't asked again).
+  raw.exec("DELETE FROM quota_log"); // the daily cap test above used it up
+  const before = calls;
+  let e = await post({ items: [{ key: "egg", name: "eggs" }] });
+  ok(e.status === 200 && e.body.items[0]?.key === "egg" && e.body.items[0]?.section === "dairy", `eggs matched though Claude wrote "eggs" (${JSON.stringify(e.body)})`);
+  e = await post({ items: [{ key: "egg", name: "eggs" }] });
+  ok(calls === before + 1 && e.body.items[0]?.section === "dairy", "eggs kept: not asked again");
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);
 };

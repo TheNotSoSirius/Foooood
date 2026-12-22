@@ -58,6 +58,17 @@ reminder: avocado 4, cilantro 7, spinach 5, ripe bananas 4, paneer 7, milk 7, yo
 onions 30, potatoes 30, ginger 21, rice 365, dried lentils 365, spices 365, frozen peas 180.
 For packaged shelf-stable foods use their typical unopened life. Always answer by calling save_shelf_life.`;
 
+/** "eggs" → "egg", "tomatoes" → "tomato", "berries" → "berry" (the same rule as the app's ShoppingKey). */
+const singular = (k: string) =>
+  k.replace(/ies$/, "y").replace(/oes$/, "o").replace(/([^s])s$/, "$1");
+
+/** The key Claude meant: exactly one we asked about, or the same word in singular/plural. */
+export function answerKey(k: string | null, asked: string[]): string | null {
+  if (!k) return null;
+  if (asked.includes(k)) return k;
+  return asked.find((a) => singular(a) === singular(k)) ?? null;
+}
+
 export async function shelfLife(
   db: D1Database,
   body: { items?: unknown },
@@ -97,11 +108,13 @@ export async function shelfLife(
         const now = new Date().toISOString();
         const stmts: D1PreparedStatement[] = [];
         for (const raw of Array.isArray(input.items) ? (input.items as Record<string, unknown>[]) : []) {
-          const k = cleanKey(raw?.key);
+          // Claude sometimes answers with the name as listed ("eggs") instead of the key sent ("egg"): match those too,
+          // or the item never gets a section and the list keeps showing it under "Sorting…" (2026-12-22).
+          const k = answerKey(cleanKey(raw?.key), missing);
           const days = typeof raw?.days === "number" ? Math.round(raw.days) : NaN;
           const storage = (STORAGE as readonly string[]).includes(raw?.storage as string) ? (raw.storage as ShelfLife["storage"]) : null;
           const section = (SECTIONS as readonly string[]).includes(raw?.section as string) ? (raw.section as ShelfLife["section"]) : null;
-          if (!k || !wanted.has(k) || !missing.includes(k)) continue;
+          if (!k || !wanted.has(k)) continue;
           const old = known.get(k);
           if (old) {
             // Already known: only fill in the section; the shelf life stays as decided.
