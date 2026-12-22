@@ -11,6 +11,7 @@
 // Shopping tab: GET /v1/catalog (one row per item: every store's best price + all products behind it);
 //   products are named by Claude once (items.ts, cron + GET /admin/catalog/name)
 // Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
+// Households (Phase 5, see src/household.ts): /v1/household/*, X-Foooood-Device header, per-household caps
 // Sync: POST /v1/sync/push, GET /v1/sync/pull?since=N (Bearer token; device-encrypted records, newest change wins)
 // Update Prices: POST+GET /v1/price-refresh (app), GET /admin/browser/next + POST /admin/browser/result (our Chrome
 //   extension on the owner's Mac reads Jewel/Walmart fruits & vegetables in his browser, only when he taps the button)
@@ -22,6 +23,13 @@ import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
 import { findChannels, subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
+import { scopeOf } from "./scope";
+import { pushMaintenance, receivePush, verifyPush } from "./push";
+import {
+  adminInvite, approveDevice, capKindOf, deleteHousehold, denyDevice, deviceCode, DeviceAuth, deviceOf, deviceRequest,
+  deviceRequestStatus, householdInfo, HouseholdError, inviteHousehold, joinHousehold, leaveHousehold, needsDevice,
+  pauseInvited, removeDevice, removeInvited, useHouseholdCap,
+} from "./household";
 import { purge } from "./purge";
 import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
 import { parsePrefs } from "./prefs";
@@ -49,6 +57,14 @@ export interface Env {
   SHELF_DAILY_CAP?: string;
   RECEIPT_DAILY_CAP?: string;
   CATALOG_DAILY_CAP?: string;
+  /** "1" once the owner's devices have joined: then every /v1 call (but sync and household) needs a device. */
+  REQUIRE_DEVICE?: string;
+  /** Key for the address fingerprint (falls back to ADMIN_TOKEN). */
+  ADDRESS_SECRET?: string;
+  /** Signs YouTube's push notifications (push.ts). Unset: push stays off and the free feed does it all. */
+  PUSH_SECRET?: string;
+  /** This Worker's address, for the hub's callback (default: the workers.dev address). */
+  PUBLIC_URL?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -58,6 +74,8 @@ const claudeConfig = (env: Env): ClaudeConfig => ({
 });
 
 export const EXTRACT_CRON = "*/30 * * * *";
+/** Push renewals + backup feed reads, on its own run (Cloudflare counts outbound calls per run). */
+export const PUSH_CRON = "15,45 * * * *";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data, null, 2), {
@@ -126,6 +144,9 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
       };
       return json({ summary, quota_today: await quotaToday(env.DB), results });
     }
+    case "/admin/households/invite":
+      // Bootstrap: {"admin": true} gives the invite that creates the owner's household.
+      return json(await adminInvite(env.DB, body));
     case "/admin/purge":
       return json(await purge(env.DB, env.YOUTUBE_API_KEY));
     case "/admin/extract":
@@ -177,6 +198,74 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
+
+    // YouTube's hub: subscription checks (GET) and new-upload notifications (POST).
+    if (url.pathname === "/push/youtube") {
+      if (request.method === "GET") return verifyPush(env, url);
+      if (request.method === "POST") {
+        const r = await receivePush(env, request);
+        if (r.ignored && r.ignored !== "not followed") console.log("push", JSON.stringify(r));
+        return new Response(null, { status: 204 });
+      }
+      return json({ error: "method_not_allowed" }, 405);
+    }
+
+    // Households (Phase 5): who's calling, and their household's daily caps.
+    let device: DeviceAuth | null = null;
+    const joining = ["/v1/household/join", "/v1/household/device-request", "/v1/household/device-request/status"].includes(url.pathname);
+    if (!url.pathname.startsWith("/v1/sync/") && !joining) {
+      try {
+        device = await deviceOf(env.DB, request);
+        if (!device && env.REQUIRE_DEVICE === "1" && needsDevice(url.pathname)) {
+          throw new HouseholdError(401, "Join a household to use Foooood. Ask the person who invited you for a code.", "device_required");
+        }
+        const capKind = device ? capKindOf(request.method, url.pathname) : null;
+        if (device && capKind) await useHouseholdCap(env.DB, device.household_id, capKind);
+      } catch (e) {
+        if (e instanceof HouseholdError) return json({ error: e.code, message: e.message }, e.status);
+        throw e;
+      }
+    }
+    if (url.pathname.startsWith("/v1/household")) {
+      try {
+        if (request.method === "GET" && url.pathname === "/v1/household") return json(await householdInfo(env.DB, device));
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+        const body = await readJson<Record<string, unknown>>(request).catch(() => {
+          throw new HouseholdError(400, "body must be JSON");
+        });
+        switch (url.pathname) {
+          case "/v1/household/join":
+            return json(await joinHousehold(env.DB, body, env.ADDRESS_SECRET || env.ADMIN_TOKEN));
+          case "/v1/household/invite":
+            return json(await inviteHousehold(env.DB, device));
+          case "/v1/household/device-code":
+            return json(await deviceCode(env.DB, device));
+          case "/v1/household/device-request":
+            return json(await deviceRequest(env.DB, body));
+          case "/v1/household/device-request/status":
+            return json(await deviceRequestStatus(env.DB, body));
+          case "/v1/household/approve":
+            return json(await approveDevice(env.DB, device, body));
+          case "/v1/household/deny":
+            return json(await denyDevice(env.DB, device, body));
+          case "/v1/household/devices/remove":
+            return json(await removeDevice(env.DB, device, body));
+          case "/v1/household/leave":
+            return json(await leaveHousehold(env.DB, device));
+          case "/v1/household/delete":
+            return json(await deleteHousehold(env.DB, device));
+          case "/v1/household/invited/pause":
+            return json(await pauseInvited(env.DB, device, body));
+          case "/v1/household/invited/remove":
+            return json(await removeInvited(env.DB, device, body));
+          default:
+            return json({ error: "not_found" }, 404);
+        }
+      } catch (e) {
+        if (e instanceof HouseholdError) return json({ error: e.code, message: e.message }, e.status);
+        throw e;
+      }
+    }
     // Device sync (encrypted on the device; the bearer token picks the owner's space).
     if (url.pathname === "/v1/sync/push" || url.pathname === "/v1/sync/pull") {
       try {
@@ -222,9 +311,13 @@ export default {
         const body = await readJson<Record<string, unknown>>(request).catch(() => {
           throw new SuggestError(400, "body must be JSON");
         });
-        return json(url.pathname === "/v1/channels/subscribe" ? await subscribe(env.DB, body) : await unsubscribe(env.DB, body));
+        const scope = await scopeOf(env.DB, device);
+        return json(url.pathname === "/v1/channels/subscribe" ? await subscribe(env.DB, body, scope) : await unsubscribe(env.DB, body, scope));
       } catch (e) {
-        if (e instanceof SuggestError) return json({ error: e.status === 404 ? "not_found" : "bad_request", message: e.message }, e.status);
+        if (e instanceof SuggestError) {
+          const code = e.status === 404 ? "not_found" : e.status === 409 ? "limit" : "bad_request";
+          return json({ error: code, message: e.message }, e.status);
+        }
         throw e;
       }
     }
@@ -279,7 +372,8 @@ export default {
               parsePrefs(url.searchParams),
               url.searchParams.get("more"),
               url.searchParams.get("fresh"),
-              url.searchParams.get("picks")
+              url.searchParams.get("picks"),
+              await scopeOf(env.DB, device)
             )
           );
         case "/v1/search":
@@ -293,7 +387,8 @@ export default {
               url.searchParams.get("favorites"),
               url.searchParams.get("top"),
               claudeConfig(env),
-              parsePrefs(url.searchParams)
+              parsePrefs(url.searchParams),
+              await scopeOf(env.DB, device)
             )
           );
       }
@@ -334,21 +429,30 @@ export default {
         // The channel list's search bar: "@handle" lookup or a YouTube channel search (cached a day, 20/day).
         if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
         try {
-          return json(await findChannels(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("q")));
+          return json(await findChannels(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("q"), (await scopeOf(env.DB, device)).household));
         } catch (e) {
           if (e instanceof SuggestError) return json({ error: e.status === 429 ? "limit" : "bad_request", message: e.message }, e.status);
           throw e;
         }
       case "/v1/channels/suggested":
         if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
-        return json(await suggestedChannels(env.DB, env.YOUTUBE_API_KEY));
+        return json(await suggestedChannels(env.DB, env.YOUTUBE_API_KEY, (await scopeOf(env.DB, device)).household));
       case "/v1/channels": {
         // Public channel facts only (from YouTube), for review and for the app's Sources screen.
-        const rows = await env.DB.prepare(
-          `SELECT seed_name, id, name, handle, subscriber_count, language,
-                  match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads, logo_url, suggested
-             FROM channels ORDER BY seed_name`
-        ).all();
+        // H3: in a household, only its own list (approved = on its list), so nobody sees what others follow.
+        const household = (await scopeOf(env.DB, device)).household;
+        const rows = household
+          ? await env.DB.prepare(
+              `SELECT c.seed_name, c.id, c.name, c.handle, c.subscriber_count, c.language, c.match_method,
+                      1 AS approved, c.enabled, c.uploads_playlist_id IS NOT NULL AS has_uploads, c.logo_url, c.suggested
+                 FROM household_channels h JOIN channels c ON c.id = h.channel_id
+                WHERE h.household_id = ?1 ORDER BY c.seed_name, c.name`
+            ).bind(household).all()
+          : await env.DB.prepare(
+              `SELECT seed_name, id, name, handle, subscriber_count, language,
+                      match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads, logo_url, suggested
+                 FROM channels ORDER BY seed_name`
+            ).all();
         return json({ channels: rows.results });
       }
       case "/v1/suggestions":
@@ -361,7 +465,9 @@ export default {
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     // "*/30 * * * *": read the recipe backlog. Daily "0 11 * * *": 30-day purge + channel refresh.
-    if (controller.cron === EXTRACT_CRON) {
+    if (controller.cron === PUSH_CRON) {
+      ctx.waitUntil(pushMaintenance(env).then((r) => console.log("push maintenance", JSON.stringify(r))));
+    } else if (controller.cron === EXTRACT_CRON) {
       // Read the recipe backlog; and for the Shopping tab, name new products ("Fresh Yellow Onions, 3 lb Bag" →
       // "yellow onion"), a few hundred per run. One promise, so the run lasts until both are done.
       ctx.waitUntil(

@@ -11,6 +11,7 @@
 // channels if any qualify.
 // Videos picked on previous days (sent by the app) are skipped for a week.
 
+import { channelIn } from "./scope";
 import { loadRecipes, ApiRecipe } from "./recipes";
 import { isDisliked, likesRegion, NO_PREFS, Prefs } from "./prefs";
 import { DAY, HOUR, isoAgo, isVegRow, PLAYABLE_SQL, toApi, VideoRow } from "./videos";
@@ -57,7 +58,7 @@ export interface Pick {
 
 export async function topPicks(
   db: D1Database,
-  opts: { top: string | null; favorites: string[]; avoid: string[]; now?: number; prefs?: Prefs; more?: number; count?: number }
+  opts: { top: string | null; favorites: string[]; avoid: string[]; now?: number; prefs?: Prefs; more?: number; count?: number; household?: string | null }
 ): Promise<Pick[]> {
   const now = opts.now ?? Date.now();
   const PICKS = Math.max(1, Math.min(MAX_PICKS, Math.floor(opts.count ?? DEFAULT_PICKS) || DEFAULT_PICKS));
@@ -68,9 +69,9 @@ export async function topPicks(
     await db
       .prepare(
         `SELECT v.*, c.name AS channel_name FROM videos v JOIN channels c ON c.id = v.channel_id
-          WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.published_at > ?2`
+          WHERE ${channelIn("c", 3)} AND ${PLAYABLE_SQL} AND v.published_at > ?2`
       )
-      .bind(nowIso, isoAgo(WINDOW_DAYS * DAY))
+      .bind(nowIso, isoAgo(WINDOW_DAYS * DAY), opts.household ?? null)
       .all<VideoRow & { channel_name: string }>()
   ).results;
   const paces = new Map<string, number[]>();
@@ -92,10 +93,10 @@ export async function topPicks(
       .prepare(
         `SELECT v.*, 1 AS approved_channel, c.logo_url AS channel_logo, r.title AS r_title, r.course, r.total_minutes, r.watch_only, r.region
            FROM videos v JOIN channels c ON c.id = v.channel_id JOIN recipes r ON r.video_id = v.id
-          WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.extraction_status = 'done'
+          WHERE ${channelIn("c", 3)} AND ${PLAYABLE_SQL} AND v.extraction_status = 'done'
             AND v.published_at > ?2`
       )
-      .bind(nowIso, isoAgo(WINDOW_DAYS * DAY))
+      .bind(nowIso, isoAgo(WINDOW_DAYS * DAY), opts.household ?? null)
       .all<PoolRow>()
   ).results.filter(isVegRow);
 

@@ -914,3 +914,70 @@ Claude/API use beyond the owner's).
   and suggestions locally (Autocomplete.matches), Return/“Search YouTube for …” calls find; "From YouTube" results
   with Subscribe / Subscribed. onSubscribe is now (id, name).
 - 2026-12-22: matchesQuery plurals: y→ies (strawberry/Strawberries) and f→ves (leaf/Leaves); list items like strawberry had no store matches before (search.test).
+- 2026-12-22 Phase 5 milestones (drafted for the owner, still not started): H1 households + Sign in with Apple +
+  device sessions (address → US Census geocoder → ZIP + rounded location; address fingerprint unique; full address
+  only on devices, E2E); H2 join a household (6-digit invite approved on a member's device; sync key handed over
+  E2E; owner's current sync space becomes his household); H3 per-household channels/favorites/Top 10 (today
+  channels are global: approved=1); H4 stores near each home + per-household price sources (Kroger API, receipts,
+  typed prices; owner's collector/extension stay his own); H5 per-household caps + rate limits; H6 app screens
+  (onboarding, Household settings: members, devices, invite, leave, delete); H7 TestFlight beta.
+- 2026-12-22 owner decisions for Phase 5: invite-only (owner approves each new household); prices for other areas
+  later (H4 deferred); fixed daily caps per household (owner pays). Proposed: no Sign in with Apple for the beta
+  (needs the paid program; invites + per-device keys instead), added before any App Store release.
+- 2026-12-22 Phase 5 step 1 BUILT (households, invite-only). Backend: migration 0023 (households, devices, invites,
+  household_quota), src/household.ts, test/household.test.ts. Device key header X-Foooood-Device (64 hex, server
+  keeps SHA-256); index.ts reads it on every /v1 call except sync + joining; REQUIRE_DEVICE="1" (env var, off by
+  default) refuses /v1 calls without a member device; HOUSEHOLD_CAPS per household per Pacific day (match 60, shelf
+  40, receipt 10, search 40, channel_search 10, subscribe 20). Address → US Census geocoder (matched address,
+  ZIP, coords rounded 2 dp); HMAC(ADDRESS_SECRET||ADMIN_TOKEN, matched) unique per home; full address not stored.
+  Bootstrap: POST /admin/households/invite {"admin":true}. Device add: 6-digit code (10 min) → new device posts
+  X25519 public key → member approves, sealing the sync key (HKDF "foooood-household-v1"/"sync-key", AES-GCM) →
+  new device opens it once; both screens show a 4-digit check number from SHA-256(public key).
+  App: DeviceKey + HouseholdStore (bottom of SyncEngine.swift), HouseholdView/JoinHouseholdSections (bottom of
+  SyncView.swift), Preferences › Household; APIClient adds the header only once this device is a member.
+  Not yet: per-household channels/Top 10 (H3), automatic onboarding screen when REQUIRE_DEVICE is on.
+- 2026-12-22 Phase 5 step 2 BUILT (H3: channels per household). Migration 0024: household_channels (household_id,
+  channel_id), households.last_refresh_at; the owner's household got a copy of the approved channels. src/scope.ts:
+  scopeOf(device) → the device's household; no device → the owner's household, or the old global list (approved)
+  before any household exists. channels.approved now = "some household follows it" (what's fetched + read once,
+  shared). Tonight, Top picks, search's "channel" group, /v1/channels (household: only its list), suggestions,
+  find (subscribed flag) and Subscribe/Unsubscribe use the household list. Invited households start EMPTY (owner's
+  choice B), any known channel can be added, any can be removed; limits: 30 per invited household (owner none),
+  300 different channels across everyone, full Refresh every 5 min for invited households (refresh_skipped:true),
+  daily subscribe cap raised 20 → 40. Deleting a household releases its channels (still fetched if shared).
+  App: top channel is now a synced setting (topChannelID/topChannelName; "" = none). Existing devices migrate to Your
+  Food Lab (topChannel.v1 flag); new installs: no top channel and no starting favorites. Preferences › Top Channel
+  picker; sidebar context menu Make/Stop Being Top Channel and Unsubscribe (any channel when in a household); the
+  Your Food Lab chip shows the top channel's name. No-meat rule applies to every household (unchanged, global).
+- 2026-12-22 (owner): Refresh has NO limit for any household (the 5-minute limit was removed; households.last_refresh_at
+  unused). Channels are re-read after 30 minutes on a plain load (UPLOADS_REUSE_MINUTES = 30, was 1 hour), and the
+  app reloads Tonight every 30 minutes while open (was hourly). Quota math: ~1 unit per followed channel per 30 min
+  while someone has the app open; watch it if the number of different channels grows past ~150.
+- 2026-12-22 (owner): ALL_CHANNELS_LIMIT 300 → 150 (150 × 48 re-reads ≈ 7,200 units/day). Safety net in Tonight:
+  once the day's YouTube units reach UNITS_GUARD (8,500), Refresh stops re-reading and channels are reused for 3 hours
+  (response saving_quota:true) until midnight Pacific.
+- 2026-12-22 FEWER YOUTUBE READS (owner approved). New uploads: (1) push from YouTube's hub (src/push.ts;
+  GET/POST /push/youtube, signed with Worker secret PUSH_SECRET via X-Hub-Signature sha1; leases ~5-10 days, renewed
+  48 h before they end; unfollowed channels get an unsubscribe), (2) each channel's FREE public feed
+  (src/ytfeed.ts, 15 newest + view counts), read by Tonight (30 min, or 3 h when push is on; Refresh any time; at most
+  30 channels per request, oldest first) and by the new cron "15,45 * * * *" (PUSH_CRON: push renewals + up to 30
+  backup feed reads). The paid uploads list (src/uploads.ts) only for a channel's first read or when its feed fails
+  (never past UNITS_GUARD 8,500). Video details only for new videos or copies expiring within 3 days (ensureVideos
+  newOnly); views of the newest 15 come from the feed. Migration 0025 (channels.push_requested_at, push_expires_at).
+  ALL_CHANNELS_LIMIT 150 → 500. Without PUSH_SECRET push stays off and the feed does it all (still ~free).
+- 2026-12-22 Households step 3 BUILT (app only): welcome screen. ContentView shows WelcomeFlow (bottom of SyncView.swift)
+  instead of the app when HouseholdStore.needsWelcome (no household, a new household still onboarding
+  ["household.onboarding", set by join()], or paused). Steps: Welcome (I Have an Invite Code / Add to My Household,
+  reusing JoinHouseholdSections(startMode:showsPicker:)) → WelcomeChannels (min 3, owner's choice) → WelcomeTopChannel
+  → WelcomePreferences (cook time, Never Show Me) → finishWelcome(). "Add to My Household" skips the steps (household
+  settings arrive by sync). APIClient.notice: error "device_unknown" → HouseholdStore.forget() (back to welcome),
+  "household_paused" → PausedHouseholdView. Tonight with no channels: "Pick Some Channels" → channel sheet.
+  Invite text: HouseholdStore.inviteMessage(code:), install link from AppConfig.installURL (nil until TestFlight).
+- 2026-12-22 (owner) MAIN DEVICE rule. Migration 0026: devices.is_primary (each household's first device; existing
+  households: oldest active device = the owner's MacBook for the owner household). Only the main device makes device
+  codes, approves/denies requests and removes devices; only the owner household's main device (the MacBook) invites,
+  pauses and removes households (and sees the invited list). If the main device leaves, the oldest other device takes
+  over. Device codes now last 24 h (they're sent by message). /v1/household returns can_add_devices,
+  can_invite_households, primary_device, devices[].is_primary. App: Household screen shows "Main" on that device,
+  hides add/remove/approve elsewhere ("Only <Mac> can add or remove devices"), and a Send button with
+  HouseholdStore.deviceInviteMessage(code:household:approver:) next to the 6-digit code.

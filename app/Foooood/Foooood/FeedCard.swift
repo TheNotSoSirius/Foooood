@@ -19,6 +19,11 @@ enum TonightFilter: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    /// The chip's words: the top channel's own name for its chip.
+    var title: String {
+        self == .foodLab ? (FavoritesStore.shared.topName ?? "Top Channel") : rawValue
+    }
+
     var systemImage: String? {
         switch self {
         case .top3: "sparkles"
@@ -238,7 +243,7 @@ struct FilterChips: View {
                             if let symbol = filter.systemImage {
                                 Image(systemName: symbol).imageScale(.small)
                             }
-                            Text(filter.rawValue)
+                            Text(filter.title)
                         }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(selected ? Color.white : Color.primary)
@@ -538,7 +543,14 @@ struct ChannelSidebar: View {
             Button(isFavorite ? "Remove from Favorites" : "Add to Favorites", systemImage: isFavorite ? "star.slash" : "star") {
                 withAnimation { favorites.toggle(entry.id) }
             }
-            if entry.fromSuggestions {
+            if entry.isTop {
+                Button("Stop Being Top Channel", systemImage: "crown") { withAnimation { favorites.setTop(nil, name: nil) } }
+            } else {
+                Button("Make Top Channel", systemImage: "crown") { withAnimation { favorites.setTop(entry.id, name: entry.name) } }
+            }
+            // In a household any of your channels can go; before households, only ones added from the suggestions.
+            if entry.fromSuggestions || HouseholdStore.shared.household != nil {
+                Divider()
                 Button("Unsubscribe", systemImage: "minus.circle", role: .destructive) { onUnsubscribe(entry) }
             }
         }
@@ -556,7 +568,7 @@ struct ChannelSidebar: View {
                     .font(.body.weight(selected ? .semibold : .regular))
                     .foregroundStyle(count == 0 && id != nil ? .secondary : .primary)
                     .lineLimit(1)
-                if id == FavoritesStore.topChannelID {
+                if let id, id == FavoritesStore.topChannelID {
                     Image(systemName: "crown.fill")
                         .font(.caption2)
                         .foregroundStyle(Theme.saffron)

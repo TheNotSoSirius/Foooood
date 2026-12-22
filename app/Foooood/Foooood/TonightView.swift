@@ -45,7 +45,7 @@ struct TonightView: View {
     /// Big vegetarian-friendly channels to subscribe to, and the ones being added right now.
     @State private var suggestions: [SuggestedChannel] = []
     @State private var subscribing: Set<String> = []
-    /// When the list last came from the server; after an hour it's fetched again (the server then reads YouTube).
+    /// When the list last came from the server; after 30 minutes it's fetched again (the server then reads YouTube).
     @State private var loadedAt: Date?
     /// When the list on screen came from the server (now, or the saved copy's time when opened offline).
     @State private var listFrom: Date?
@@ -134,6 +134,9 @@ struct TonightView: View {
                                 ToolbarItem(placement: .confirmationAction) { Button("Done") { showingChannelsSheet = false } }
                             }
                     }
+                    #if os(macOS)
+                    .frame(minWidth: 380, minHeight: 520)
+                    #endif
                     .presentationDetents([.medium, .large])
                 }
                 .sheet(item: $addingToList) { video in
@@ -165,9 +168,9 @@ struct TonightView: View {
         }
         // The other device's Top 10 history or cooked dishes arrived: if that changes what to avoid, ask again,
         // so both devices show the same Top 10.
-        // Every hour while the app is open (also after waking from sleep): checked every 5 minutes.
+        // Every 30 minutes while the app is open (also after waking from sleep): checked every 5 minutes.
         .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in
-            guard case .loaded = phase, !refreshing, let loadedAt, Date.now.timeIntervalSince(loadedAt) >= 3600 else { return }
+            guard case .loaded = phase, !refreshing, let loadedAt, Date.now.timeIntervalSince(loadedAt) >= 1800 else { return }
             Task { await load() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .fooooodSettingsSynced)) { _ in
@@ -177,7 +180,9 @@ struct TonightView: View {
     }
 
     /// Favorites + preferences: when this changes, Tonight reloads.
-    private var reloadKey: String { favorites.sortedIDs.joined(separator: ",") + "|" + prefs.signature }
+    private var reloadKey: String {
+        favorites.sortedIDs.joined(separator: ",") + "|" + (FavoritesStore.topChannelID ?? "") + "|" + prefs.signature
+    }
     @State private var loadedKey: String?
     @State private var loadedAvoid: [String] = []
     /// Earlier days' picks (from both devices) and anything cooked in the last two weeks stay out of the Top 10.
@@ -200,11 +205,23 @@ struct TonightView: View {
                     .buttonStyle(.borderedProminent)
             }
         case .loaded(let videos) where videos.isEmpty && picks.isEmpty:
-            ContentUnavailableView(
-                "No New Videos",
-                systemImage: "fork.knife",
-                description: Text("Your channels haven't posted a recipe video in the last 60 days.")
-            )
+            if channelInfos.isEmpty {
+                ContentUnavailableView {
+                    Label("Pick Some Channels", systemImage: "play.rectangle.on.rectangle")
+                } description: {
+                    Text("Tonight's dinner ideas come from the YouTube cooking channels you follow. Pick a few to get started.")
+                } actions: {
+                    Button("Pick Channels") { showingChannelsSheet = true }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.saffron)
+                }
+            } else {
+                ContentUnavailableView(
+                    "No New Videos",
+                    systemImage: "fork.knife",
+                    description: Text("Your channels haven't posted a recipe video in the last 60 days.")
+                )
+            }
         case .loaded(let videos):
             feed(videos)
         }
@@ -303,7 +320,8 @@ struct TonightView: View {
             await load()
             withAnimation { refreshNote = "Subscribed to \(name). Recipes appear as they're read." }
         } catch {
-            withAnimation { refreshNote = "Couldn't subscribe to \(name). Try again." }
+            let reason = (error as? APIError).flatMap(\.errorDescription)
+            withAnimation { refreshNote = reason ?? "Couldn't subscribe to \(name). Try again." }
         }
         try? await Task.sleep(for: .seconds(4))
         withAnimation { refreshNote = nil }
@@ -377,7 +395,7 @@ struct TonightView: View {
                     ContentUnavailableView {
                         Label("No Dinners Here", systemImage: "fork.knife")
                     } description: {
-                        Text("Nothing in tonight's videos fits \(filter.rawValue).")
+                        Text("Nothing in tonight's videos fits \(filter.title).")
                     } actions: {
                         Button("Show All Dinners") { withAnimation { filter = .all } }
                     }

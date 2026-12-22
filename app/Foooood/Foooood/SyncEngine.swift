@@ -18,6 +18,9 @@ import Foundation
 import Observation
 import Security
 import SwiftData
+#if os(iOS)
+import UIKit
+#endif
 
 extension Notification.Name {
     /// Settings changed by a sync: favorites and preferences reload.
@@ -207,7 +210,7 @@ final class SyncEngine {
     }
 
     /// Settings that follow the owner between devices (not per-device things like which list view is open).
-    static let settingKeys = ["favoriteChannelIDs", "prefs.maxMinutes", "prefs.dislikes", "prefs.regions", "pantryKeys",
+    static let settingKeys = ["favoriteChannelIDs", "topChannelID", "topChannelName", "prefs.maxMinutes", "prefs.dislikes", "prefs.regions", "pantryKeys",
                               "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory", "staples", "tossedClearedAt"]
 
     private static let encoder: JSONEncoder = {
@@ -511,4 +514,348 @@ struct SyncState: Codable {
     static func reset() {
         try? FileManager.default.removeItem(at: url)
     }
+}
+
+// MARK: - Households (Phase 5, step 1, 2026-12-22)
+
+/// This device's own key for the server (X-Foooood-Device): 32 random bytes as hex, in the Keychain on this device.
+/// The server keeps only its SHA-256. Separate from the sync key, which the whole household shares.
+enum DeviceKey {
+    private static let service = "foooood-device"
+
+    static func load() -> String? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecAttrAccount as String: "key", kSecReturnData as String: true]
+        var out: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// The key, made on first use.
+    static func loadOrCreate() -> String {
+        if let key = load() { return key }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let key = bytes.map { String(format: "%02x", $0) }.joined()
+        let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                   kSecAttrAccount as String: "key", kSecValueData as String: Data(key.utf8),
+                                   kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        SecItemAdd(item as CFDictionary, nil)
+        return key
+    }
+
+    static func delete() {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                       kSecAttrAccount as String: "key"] as CFDictionary)
+    }
+
+    /// The key to send with requests: only once this device is in a household (a device still waiting for
+    /// approval has a key the server doesn't know yet).
+    static var forRequests: String? {
+        UserDefaults.standard.data(forKey: "household") != nil ? load() : nil
+    }
+}
+
+/// The household this device belongs to, and everything to join, add devices, invite and leave.
+@MainActor
+@Observable
+final class HouseholdStore {
+    static let shared = HouseholdStore()
+
+    struct Household: Codable, Equatable {
+        let id: String
+        let name: String
+        let zip: String?
+        let isAdmin: Bool
+    }
+
+    private static let defaultsKey = "household"
+    private(set) var household: Household? = {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return nil }
+        return try? JSONDecoder().decode(Household.self, from: data)
+    }()
+    var isMember: Bool { household != nil }
+
+    /// A new household is still going through the welcome steps (channels, top channel, preferences).
+    private static let onboardingKey = "household.onboarding"
+    private(set) var onboarding: Bool = UserDefaults.standard.bool(forKey: "household.onboarding")
+    /// The server said this household is paused (by the person who invited it).
+    var paused = false
+    /// The welcome screen shows instead of the app: not in a household, still setting up, or paused.
+    var needsWelcome: Bool { household == nil || onboarding || paused }
+
+    func finishWelcome() {
+        onboarding = false
+        UserDefaults.standard.set(false, forKey: Self.onboardingKey)
+    }
+
+    /// The text sent with a device code, to someone joining this household on their own device.
+    static func deviceInviteMessage(code: String, household: String, approver: String) -> String {
+        let install = AppConfig.installURL.map { "1. Install Foooood: \($0.absoluteString)" }
+            ?? "1. Install Foooood (I'll send you the link)."
+        let spaced = code.count == 6 ? "\(code.prefix(3)) \(code.suffix(3))" : code
+        return """
+        Add your device to our household “\(household)” on Foooood. You'll share our shopping list, what's at home, saved recipes and dinner ideas.
+
+        \(install)
+        2. Open it and tap Add to My Household.
+        3. Enter this code: \(spaced)
+
+        Then tell me the 4-digit number your screen shows, so I can approve it on my \(approver). The code works once and expires in 24 hours.
+        """
+    }
+
+    /// The text sent with a household invite code: the person creates their own household (owner, 2026-12-22).
+    /// `from` is the inviting household's current name.
+    static func inviteMessage(code: String, from: String?) -> String {
+        let install = AppConfig.installURL.map { "1. Install Foooood: \($0.absoluteString)" }
+            ?? "1. Install Foooood (I'll send you the link)."
+        let who = from.map { "\($0) invited you to Foooood!" } ?? "You're invited to Foooood!"
+        return """
+        \(who) It picks vegetarian dinner ideas from YouTube cooking channels, with the recipe and what you already have at home. This code creates a new household for your home, with its own channels and lists.
+
+        \(install)
+        2. Open it and tap I Have an Invite Code.
+        3. Enter this code: \(code)
+        4. Give your household a name and enter your home address.
+
+        The code works once and expires in 7 days.
+        """
+    }
+
+    /// A new device's pending request: its one-time key pair waits here for the approval (memory only).
+    @ObservationIgnored private var joinKey: Curve25519.KeyAgreement.PrivateKey?
+    @ObservationIgnored private let api = APIClient()
+
+    private func save(_ h: Household?) {
+        household = h
+        if let h, let data = try? JSONEncoder().encode(h) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.defaultsKey)
+        }
+    }
+
+    /// The server's name for this household's sync space: SHA-256 of the sync token.
+    private var syncSpace: String? {
+        guard let text = SyncKey.load(), let keys = SyncKeys(text) else { return nil }
+        return SyncKeys.hash(Data(keys.token.utf8))
+    }
+
+    static var defaultDeviceName: String {
+        #if os(macOS)
+        Host.current().localizedName ?? "Mac"
+        #else
+        UIDevice.current.model
+        #endif
+    }
+
+    // MARK: Joining as a new household (an invite from the owner)
+
+    /// Returns the address as the Census Bureau matched it. This device's lists stay; if sync is off, it starts
+    /// with a new sync key for the household.
+    func join(code: String, name: String, address: String, deviceName: String) async throws -> String {
+        if SyncKey.load() == nil { _ = SyncEngine.shared.startNew() }
+        let response = try await api.householdJoin(HouseholdJoinBody(
+            code: code, householdName: name, address: address, deviceName: deviceName,
+            deviceKey: DeviceKey.loadOrCreate(), syncSpace: syncSpace))
+        // A new household picks its channels, top channel and preferences next (the welcome steps).
+        onboarding = true
+        UserDefaults.standard.set(true, forKey: Self.onboardingKey)
+        save(Household(id: response.household.id, name: response.household.name, zip: response.household.zip,
+                       isAdmin: response.household.isAdmin))
+        return response.matchedAddress
+    }
+
+    // MARK: Adding this device to a household (a 6-digit code from a member's device)
+
+    /// Sends the request; returns its id and the 4-digit number both screens show.
+    func requestToJoin(code: String, deviceName: String) async throws -> (id: String, check: String) {
+        let key = Curve25519.KeyAgreement.PrivateKey()
+        joinKey = key
+        let publicKey = key.publicKey.rawRepresentation.base64EncodedString()
+        let response = try await api.householdDeviceRequest(DeviceRequestBody(
+            code: code, deviceName: deviceName, deviceKey: DeviceKey.loadOrCreate(), publicKey: publicKey))
+        return (response.requestId, Self.checkNumber(publicKey))
+    }
+
+    /// Asks whether the request was approved. Approved: opens the sealed sync key, joins sync, becomes a member.
+    /// Returns the status ("pending", "approved", "denied", "expired").
+    func checkRequest(_ id: String) async throws -> String {
+        let status = try await api.householdRequestStatus(RequestStatusBody(requestId: id, deviceKey: DeviceKey.loadOrCreate()))
+        guard status.status == "approved" else { return status.status }
+        guard let joinKey, let sealed = status.sealedKey, let ephemeral = status.ephemeralKey,
+              let h = status.household else { throw HouseholdIssue.handoff }
+        let syncKey = try Self.open(sealed: sealed, ephemeral: ephemeral, with: joinKey)
+        guard SyncEngine.shared.join(syncKey) else { throw HouseholdIssue.handoff }
+        self.joinKey = nil
+        save(Household(id: h.id, name: h.name, zip: h.zip, isAdmin: h.isAdmin))
+        return "approved"
+    }
+
+    // MARK: A member's side
+
+    func info() async throws -> HouseholdInfo {
+        let info = try await api.householdInfo()
+        // Keep the name / admin flag current; a removed device hears it here.
+        let h = info.household
+        save(Household(id: h.id, name: h.name, zip: h.zip, isAdmin: h.isAdmin))
+        return info
+    }
+
+    func newDeviceCode() async throws -> CodeResponse { try await api.householdDeviceCode() }
+    func newHouseholdInvite() async throws -> CodeResponse { try await api.householdInvite() }
+
+    /// Approve a waiting device: seal the household's sync key for its public key, so only it can open it.
+    func approve(_ request: HouseholdInfo.Pending) async throws {
+        if SyncKey.load() == nil { _ = SyncEngine.shared.startNew() }
+        guard let syncKey = SyncKey.load(), let peerData = Data(base64Encoded: request.publicKey),
+              let peer = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: peerData) else { throw HouseholdIssue.handoff }
+        let ephemeral = Curve25519.KeyAgreement.PrivateKey()
+        let box = try AES.GCM.seal(Data(syncKey.utf8), using: try Self.boxKey(ephemeral, peer))
+        guard let sealed = box.combined?.base64EncodedString() else { throw HouseholdIssue.handoff }
+        try await api.householdApprove(ApproveBody(requestId: request.id, sealedKey: sealed,
+                                                   ephemeralKey: ephemeral.publicKey.rawRepresentation.base64EncodedString()))
+    }
+
+    func deny(_ request: HouseholdInfo.Pending) async throws { try await api.householdPost("v1/household/deny", ["request_id": request.id]) }
+    func remove(deviceID: String) async throws { try await api.householdPost("v1/household/devices/remove", ["device_id": deviceID]) }
+    func pause(householdID: String, paused: Bool) async throws {
+        try await api.householdPost("v1/household/invited/pause", PauseBody(householdId: householdID, paused: paused))
+    }
+    func removeInvited(householdID: String) async throws {
+        try await api.householdPost("v1/household/invited/remove", ["household_id": householdID])
+    }
+
+    /// This device leaves (its lists stay on it; sync stops). The last device leaving deletes the household.
+    func leave() async throws {
+        try await api.householdPost("v1/household/leave", [String: String]())
+        forget()
+    }
+
+    /// Deletes the household, its devices and its synced data on the server, for everyone in it.
+    func deleteHousehold() async throws {
+        try await api.householdPost("v1/household/delete", [String: String]())
+        forget()
+    }
+
+    /// The server says this device isn't in a household any more (removed, or the household was deleted).
+    func forget() {
+        finishWelcome()
+        paused = false
+        save(nil)
+        DeviceKey.delete()
+        SyncEngine.shared.turnOff()
+    }
+
+    // MARK: The sealed hand-over (X25519 → HKDF → AES-GCM)
+
+    private static func boxKey(_ mine: Curve25519.KeyAgreement.PrivateKey, _ theirs: Curve25519.KeyAgreement.PublicKey) throws -> SymmetricKey {
+        let secret = try mine.sharedSecretFromKeyAgreement(with: theirs)
+        return secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("foooood-household-v1".utf8),
+                                              sharedInfo: Data("sync-key".utf8), outputByteCount: 32)
+    }
+
+    private static func open(sealed: String, ephemeral: String, with key: Curve25519.KeyAgreement.PrivateKey) throws -> String {
+        guard let boxData = Data(base64Encoded: sealed), let ephData = Data(base64Encoded: ephemeral),
+              let peer = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: ephData) else { throw HouseholdIssue.handoff }
+        let box = try AES.GCM.SealedBox(combined: boxData)
+        let data = try AES.GCM.open(box, using: try boxKey(key, peer))
+        guard let text = String(data: data, encoding: .utf8) else { throw HouseholdIssue.handoff }
+        return text
+    }
+
+    /// The 4-digit number both screens show for a request: from the new device's public key, so a swapped key
+    /// (someone in the middle) shows a different number.
+    nonisolated static func checkNumber(_ publicKeyBase64: String) -> String {
+        let digest = SHA256.hash(data: Data(base64Encoded: publicKeyBase64) ?? Data())
+        let n = digest.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+        return String(format: "%04d", n % 10_000)
+    }
+}
+
+enum HouseholdIssue: LocalizedError {
+    case handoff
+    var errorDescription: String? { "The household's key couldn't be passed to this device. Ask for a new code and try again." }
+}
+
+// MARK: Household API shapes
+
+struct HouseholdJoinBody: Encodable {
+    let code: String
+    let householdName: String
+    let address: String
+    let deviceName: String
+    let deviceKey: String
+    let syncSpace: String?
+}
+
+struct HouseholdSummary: Decodable, Equatable {
+    let id: String
+    let name: String
+    let zip: String?
+    let isAdmin: Bool
+}
+
+struct HouseholdJoinResponse: Decodable {
+    let household: HouseholdSummary
+    let deviceId: String
+    let matchedAddress: String
+}
+
+struct DeviceRequestBody: Encodable {
+    let code: String
+    let deviceName: String
+    let deviceKey: String
+    let publicKey: String
+}
+
+struct DeviceRequestResponse: Decodable { let requestId: String }
+struct RequestStatusBody: Encodable { let requestId: String; let deviceKey: String }
+
+struct RequestStatusResponse: Decodable {
+    let status: String
+    let sealedKey: String?
+    let ephemeralKey: String?
+    let household: HouseholdSummary?
+}
+
+struct ApproveBody: Encodable { let requestId: String; let sealedKey: String; let ephemeralKey: String }
+struct PauseBody: Encodable { let householdId: String; let paused: Bool }
+struct CodeResponse: Decodable { let code: String; let expiresAt: String }
+
+struct HouseholdInfo: Decodable {
+    struct Device: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let createdAt: String
+        let lastSeenAt: String?
+        let thisDevice: Bool
+        /// The household's main device (its first): adds and removes devices.
+        var isPrimary: Bool? = nil
+    }
+    struct Pending: Decodable, Identifiable {
+        let id: String
+        let deviceName: String
+        let publicKey: String
+        let createdAt: String
+        var checkNumber: String { HouseholdStore.checkNumber(publicKey) }
+    }
+    struct Invited: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let zip: String?
+        let status: String
+        let createdAt: String
+        let devices: Int
+    }
+    let household: HouseholdSummary
+    let devices: [Device]
+    let pending: [Pending]
+    let invited: [Invited]
+    /// What this device may do: the main device adds devices; the owner's main device also invites households.
+    var canAddDevices: Bool? = nil
+    var canInviteHouseholds: Bool? = nil
+    /// The main device's name, for "Only … can add devices".
+    var primaryDevice: String? = nil
 }
