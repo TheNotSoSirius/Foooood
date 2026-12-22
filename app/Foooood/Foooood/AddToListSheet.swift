@@ -73,10 +73,11 @@ struct AddToListSheet: View {
                     Button(picked.isEmpty ? "Add" : "Add \(picked.count)") { add() }
                         .disabled(picked.isEmpty)
                 }
-                ToolbarItem(placement: .automatic) {
-                    Button(picked.count == ingredients.count ? "Select None" : "Select All") {
-                        picked = picked.count == ingredients.count ? [] : Set(ingredients.indices)
-                    }
+                ToolbarItemGroup(placement: .automatic) {
+                    Button("Select All") { picked = Set(ingredients.indices) }
+                        .disabled(picked.count == ingredients.count)
+                    Button("Deselect All") { picked = [] }
+                        .disabled(picked.isEmpty)
                 }
             }
         }
