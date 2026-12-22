@@ -6,6 +6,7 @@
 //  Picks shown on earlier days are sent as `avoid` so they aren't repeated for a week (PickHistory).
 //
 
+import Combine
 import SwiftData
 import SwiftUI
 
