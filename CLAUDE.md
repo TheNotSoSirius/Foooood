@@ -991,3 +991,6 @@ Claude/API use beyond the owner's).
   App: Household › Invited Households › Usage (UsageView, bottom of SyncView.swift, Swift Charts); Tonight shows an
   orange warning bar on the owner's MacBook when a total passes 80% (checkUsage after each load; other devices are
   refused once and stop asking).
+- 2026-12-22 Reinstall fix: DeviceKey.fresh() — joining (create household or add this device) always uses a new device
+  key, since the Keychain keeps the old key after the app is deleted and the server would refuse it as already a
+  member. The old device entry stays listed until the main device removes it.
