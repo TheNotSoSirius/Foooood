@@ -188,6 +188,13 @@ struct ItemPricesView: View {
 
     var body: some View {
         List {
+            #if os(macOS)
+            // The Mac has no title bar text (the logo sits there), so the item's name heads the page.
+            Text(name.capitalized(with: .current))
+                .dishTitle(.title2)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            #endif
             if let matches, matches.matches.isEmpty, matches.maybe.isEmpty {
                 ContentUnavailableView {
                     Label("No prices yet", systemImage: "tag")
@@ -197,6 +204,12 @@ struct ItemPricesView: View {
             }
             ForEach(byStore, id: \.store) { group in
                 Section {
+                    // The store's badge as the section's first row, not a section header: as a header the first
+                    // one sat oddly under the window's toolbar on the Mac, with a gap below it (2026-12-22).
+                    StoreBadge(storeId: group.items.first?.storeId ?? "", name: group.store, prominent: true)
+                        .padding(.top, 6)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                     ForEach(group.items) { match in
                         MatchRow(match: match)
                             .swipeActions(edge: .trailing) {
@@ -211,8 +224,6 @@ struct ItemPricesView: View {
                                 }
                             }
                     }
-                } header: {
-                    StoreBadge(storeId: group.items.first?.storeId ?? "", name: group.store, prominent: true)
                 }
             }
             if let maybe = matches?.maybe, !maybe.isEmpty {
