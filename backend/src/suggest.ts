@@ -7,10 +7,10 @@
 // Lookups are by @handle only (1 unit each, never a 100-unit search); subscriber and view counts refresh weekly.
 
 import seed from "../seed/suggested.json";
-import { channelLogo } from "./feed";
-import { addQuota } from "./quota";
+import { channelLogo, SEARCH_SOFT_LIMIT } from "./feed";
+import { addQuota, quotaToday } from "./quota";
 import { DAY } from "./videos";
-import { channelByHandle, channelsByIds, YtChannel } from "./youtube";
+import { channelByHandle, channelsByIds, searchChannelIds, YtChannel } from "./youtube";
 
 interface SeedSuggestion {
   name: string;
@@ -187,4 +187,113 @@ export async function unsubscribe(db: D1Database, body: Record<string, unknown>)
     .run();
   if (!r.meta.changes) throw new SuggestError(404, "only channels added from the suggestions can be removed here");
   return { ok: true, id };
+}
+
+// ---------------------------------------------------------------- channel search (the channel list's search bar)
+//   GET /v1/channels/find?q=…   "@handle" → that channel (1 unit); a name → YouTube channel search (1 of the 100
+//   daily searches, kept for a day, at most CHANNEL_SEARCHES_PER_DAY a day so recipe Search keeps the rest).
+// Channels found are stored as suggestions (suggested = 1, not approved) so Subscribe works for them; ones the
+// owner already has keep their flags and only get fresher numbers and picture.
+
+export const CHANNEL_SEARCHES_PER_DAY = 20;
+const CHANNEL_SEARCH_HOURS = 24;
+
+export interface FoundChannel extends Omit<Suggestion, "region"> {
+  subscribed: boolean;
+}
+
+async function storeFound(db: D1Database, channels: YtChannel[]): Promise<void> {
+  if (!channels.length) return;
+  const now = new Date().toISOString();
+  await db.batch(
+    channels.map((ch) =>
+      db
+        .prepare(
+          `INSERT INTO channels
+             (id, name, handle, uploads_playlist_id, language, subscriber_count, view_count, logo_url, logo_checked_at,
+              seed_name, match_method, approved, enabled, suggested, expires_at, last_fetched_at)
+           VALUES (?1, ?2, ?3, ?4, 'en', ?5, ?6, ?7, ?8, NULL, 'search', 0, 0, 1, datetime('now', '+30 days'), ?8)
+           ON CONFLICT(id) DO UPDATE SET
+             subscriber_count = excluded.subscriber_count, view_count = excluded.view_count,
+             logo_url = COALESCE(excluded.logo_url, channels.logo_url), logo_checked_at = excluded.logo_checked_at,
+             uploads_playlist_id = COALESCE(channels.uploads_playlist_id, excluded.uploads_playlist_id)`
+        )
+        .bind(
+          ch.id,
+          ch.snippet.title,
+          ch.snippet.customUrl ?? null,
+          ch.contentDetails?.relatedPlaylists?.uploads ?? null,
+          ch.statistics?.hiddenSubscriberCount ? null : num(ch.statistics?.subscriberCount),
+          num(ch.statistics?.viewCount),
+          channelLogo(ch.snippet.thumbnails),
+          now
+        )
+    )
+  );
+}
+
+async function loadFound(db: D1Database, ids: string[]): Promise<FoundChannel[]> {
+  if (!ids.length) return [];
+  const rows = (
+    await db
+      .prepare(
+        `SELECT id, name, handle, subscriber_count, view_count, logo_url, (approved = 1 AND enabled = 1) AS subscribed
+           FROM channels WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(",")})`
+      )
+      .bind(...ids)
+      .all<Omit<FoundChannel, "subscribed"> & { subscribed: number }>()
+  ).results;
+  const byId = new Map(rows.map((r) => [r.id, { ...r, subscribed: Boolean(r.subscribed) }]));
+  return ids.map((id) => byId.get(id)).filter((c): c is FoundChannel => Boolean(c));
+}
+
+export async function findChannels(
+  db: D1Database,
+  key: string,
+  rawQuery: string | null
+): Promise<{ query: string; source: "handle" | "search" | "cache"; channels: FoundChannel[]; searches_left: number }> {
+  const query = (rawQuery ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
+  if (query.length < 2) throw new SuggestError(400, "type at least 2 letters");
+  const used = (await quotaToday(db)).channel_search;
+  const left = Math.max(0, CHANNEL_SEARCHES_PER_DAY - used);
+
+  // "@handle": one exact lookup (1 unit), no search needed.
+  if (/^@[\w.\-]{2,60}$/.test(query)) {
+    await addQuota(db, "units");
+    const ch = await channelByHandle(query, key).catch(() => null);
+    if (ch) await storeFound(db, [ch]);
+    return { query, source: "handle", channels: ch ? await loadFound(db, [ch.id]) : [], searches_left: left };
+  }
+
+  const q = query.toLowerCase();
+  const cached = await db
+    .prepare("SELECT ids_json FROM channel_searches WHERE q = ?1 AND expires_at > datetime('now')")
+    .bind(q)
+    .first<{ ids_json: string }>();
+  if (cached) return { query, source: "cache", channels: await loadFound(db, JSON.parse(cached.ids_json)), searches_left: left };
+
+  if (left <= 0) throw new SuggestError(429, `${CHANNEL_SEARCHES_PER_DAY} channel searches a day — try again tomorrow, or type the channel's @handle`);
+  const quota = await quotaToday(db);
+  if (quota.search >= SEARCH_SOFT_LIMIT) throw new SuggestError(429, "YouTube searches are used up for today — try the channel's @handle");
+
+  await addQuota(db, "search");
+  await addQuota(db, "channel_search");
+  const ids = await searchChannelIds(query, key, 10);
+  let channels: YtChannel[] = [];
+  if (ids.length) {
+    const r = await channelsByIds(ids, key);
+    await addQuota(db, "units", r.calls);
+    const order = new Map(ids.map((id, i) => [id, i]));
+    channels = r.channels.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99));
+    await storeFound(db, channels);
+  }
+  const found = channels.map((c) => c.id);
+  await db
+    .prepare(
+      `INSERT INTO channel_searches (q, ids_json, expires_at) VALUES (?1, ?2, datetime('now', '+${CHANNEL_SEARCH_HOURS} hours'))
+       ON CONFLICT(q) DO UPDATE SET ids_json = excluded.ids_json, expires_at = excluded.expires_at`
+    )
+    .bind(q, JSON.stringify(found))
+    .run();
+  return { query, source: "search", channels: await loadFound(db, found), searches_left: left - 1 };
 }

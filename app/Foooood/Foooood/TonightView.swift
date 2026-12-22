@@ -122,8 +122,10 @@ struct TonightView: View {
                     NavigationStack {
                         ChannelSidebar(entries: channelEntries, selection: $channelFilter,
                                        suggestions: suggestions, subscribing: subscribing,
-                                       onSubscribe: { s in Task { await subscribe(s) } },
-                                       onUnsubscribe: { e in Task { await unsubscribe(e) } }) { showingChannelsSheet = false }
+                                       onSubscribe: { id, name in Task { await subscribe(id: id, name: name) } },
+                                       onUnsubscribe: { e in Task { await unsubscribe(e) } },
+                                       find: { try await api.findChannels($0) },
+                                       subscribedIDs: Set(channelInfos.map(\.id))) { showingChannelsSheet = false }
                             .navigationTitle("Channels")
                             #if os(iOS)
                             .navigationBarTitleDisplayMode(.inline)
@@ -257,8 +259,10 @@ struct TonightView: View {
             if showChannels {
                 ChannelSidebar(entries: channelEntries, selection: $channelFilter,
                                suggestions: suggestions, subscribing: subscribing,
-                               onSubscribe: { s in Task { await subscribe(s) } },
-                               onUnsubscribe: { e in Task { await unsubscribe(e) } })
+                               onSubscribe: { id, name in Task { await subscribe(id: id, name: name) } },
+                               onUnsubscribe: { e in Task { await unsubscribe(e) } },
+                               find: { try await api.findChannels($0) },
+                               subscribedIDs: Set(channelInfos.map(\.id)))
                     .frame(width: 270)
                     .safeAreaPadding(.bottom, 80) // clear of the floating tab bar
                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -288,17 +292,18 @@ struct TonightView: View {
     }
 
     /// Subscribe: the server approves the channel, then Tonight reloads and reads its uploads right away.
-    private func subscribe(_ s: SuggestedChannel) async {
-        subscribing.insert(s.id)
-        defer { subscribing.remove(s.id) }
+    /// Subscribe to a suggested channel or one found with the search bar.
+    private func subscribe(id: String, name: String) async {
+        subscribing.insert(id)
+        defer { subscribing.remove(id) }
         do {
-            try await api.subscribe(channelID: s.id)
-            withAnimation { suggestions.removeAll { $0.id == s.id } }
+            try await api.subscribe(channelID: id)
+            withAnimation { suggestions.removeAll { $0.id == id } }
             if let infos = try? await api.channels() { channelInfos = infos }
             await load()
-            withAnimation { refreshNote = "Subscribed to \(s.name). Recipes appear as they're read." }
+            withAnimation { refreshNote = "Subscribed to \(name). Recipes appear as they're read." }
         } catch {
-            withAnimation { refreshNote = "Couldn't subscribe to \(s.name). Try again." }
+            withAnimation { refreshNote = "Couldn't subscribe to \(name). Try again." }
         }
         try? await Task.sleep(for: .seconds(4))
         withAnimation { refreshNote = nil }

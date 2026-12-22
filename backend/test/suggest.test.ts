@@ -12,7 +12,7 @@ const ok = (cond: unknown, msg: string) => {
 };
 
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql"]) raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql"]) raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
 const stmt = (sql: string, params: unknown[] = []): any => ({
   bind: (...p: unknown[]) => stmt(sql, p),
@@ -35,6 +35,7 @@ const rajshri = handleIds.get(seedSuggestions[0].handles[0].toLowerCase())!;
 raw.prepare("INSERT INTO channels (id, name, approved, enabled, uploads_playlist_id) VALUES (?, 'Rajshri Food', 1, 1, 'UUx')").run(rajshri);
 
 const calls: string[] = [];
+const NEW_CHANNEL = "UC9999999999999999999999"; // found only by searching
 const ytChannel = (cid: string, n: number) => ({
   id: cid,
   snippet: { title: `Channel ${n}`, customUrl: `@ch${n}`, thumbnails: { medium: { url: `https://yt3.ggpht.com/${cid}` } } },
@@ -54,6 +55,10 @@ globalThis.fetch = (async (input: string) => {
     const ids = u.searchParams.get("id")!.split(",");
     calls.push(`ids:${ids.length}`);
     return new Response(JSON.stringify({ items: ids.map((c) => ytChannel(c, Number(c.slice(2)))) }));
+  }
+  if (path === "search" && u.searchParams.get("type") === "channel") {
+    calls.push(`search:${u.searchParams.get("q")}`);
+    return new Response(JSON.stringify({ items: [rajshri, NEW_CHANNEL, id(2)].map((c) => ({ id: { channelId: c } })) }));
   }
   calls.push(`other:${path}`);
   return new Response("{}", { status: 404 });
@@ -113,6 +118,38 @@ const main = async () => {
   ok(r.body.channels.some((c: any) => c.id === pick), "…and it's a suggestion again");
   r = await call("/v1/channels");
   ok(r.body.channels.some((c: any) => c.id === pick && c.suggested === 1), "/v1/channels marks suggested ones");
+
+  // ---- channel search bar
+  r = await call("/v1/channels/find?q=a");
+  ok(r.status === 400, "one letter: refused");
+  calls.length = 0;
+  const handle = seedSuggestions[1].handles[seedSuggestions[1].handles.length - 1];
+  r = await call(`/v1/channels/find?q=${encodeURIComponent(handle)}`);
+  ok(r.status === 200 && r.body.source === "handle" && r.body.channels.length === 1 && !calls.some((c) => c.startsWith("search:")),
+     `@handle: exact lookup, no search (${JSON.stringify(r.body).slice(0, 120)})`);
+  r = await call("/v1/channels/find?q=Veg%20Cooking");
+  const found = r.body.channels as any[];
+  ok(r.body.source === "search" && found.length === 3 && found[0].id === rajshri && found[1].id === NEW_CHANNEL,
+     `name: YouTube channel search, best first (${found.map((c) => c.id)})`);
+  ok(found[0].subscribed === true && found[1].subscribed === false && found[1].logo_url && found[1].subscriber_count > 0,
+     "results say which are yours, with picture and size");
+  ok((raw.prepare("SELECT approved FROM channels WHERE id = ?").get(rajshri) as any).approved === 1, "searching doesn't touch your channels");
+  const searches = calls.filter((c) => c.startsWith("search:")).length;
+  r = await call("/v1/channels/find?q=veg%20cooking");
+  ok(r.body.source === "cache" && calls.filter((c) => c.startsWith("search:")).length === searches, "same search again: kept for a day, no new search");
+  r = await call("/v1/channels/suggested");
+  ok(!r.body.channels.some((c: any) => c.id === NEW_CHANNEL), "found channels don't fill the Suggested list");
+  r = await call("/v1/channels/subscribe", { id: NEW_CHANNEL });
+  ok(r.status === 200 && (raw.prepare("SELECT approved FROM channels WHERE id = ?").get(NEW_CHANNEL) as any).approved === 1,
+     "subscribe to a channel found by search");
+  r = await call("/v1/channels/unsubscribe", { id: NEW_CHANNEL });
+  ok(r.status === 200, "…and unsubscribe");
+  raw.prepare("INSERT INTO quota_log (day, kind, count) VALUES (?, 'channel_search', 20) ON CONFLICT(day, kind) DO UPDATE SET count = 20")
+    .run(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date()));
+  r = await call("/v1/channels/find?q=paneer%20channels");
+  ok(r.status === 429 && /@handle/.test(r.body.message), `21st channel search today refused, @handle suggested (${r.body.message})`);
+  r = await call(`/v1/channels/find?q=${encodeURIComponent(handle)}`);
+  ok(r.status === 200, "@handle lookups still work after the cap");
 
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);

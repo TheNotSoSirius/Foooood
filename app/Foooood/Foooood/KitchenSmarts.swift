@@ -384,6 +384,12 @@ enum Autocomplete {
         return best.values.sorted { $0.score > $1.score }.prefix(limit).map(\.display)
     }
 
+    /// Does this name match what was typed (same rules as the suggestions: start, any word, contains, a typo)?
+    static func matches(_ text: String, _ name: String) -> Bool {
+        let typed = clean(text)
+        return !typed.isEmpty && matchScore(typed, clean(name)) != nil
+    }
+
     /// 3 = starts with what was typed, 2 = a word starts with it, 1 = contains it, 0.5 = close (a typo or two).
     private static func matchScore(_ typed: String, _ name: String) -> Double? {
         if name.hasPrefix(typed) { return 3 }

@@ -1,5 +1,5 @@
 // Foooood API.
-// Public (read-only): /health, /v1/channels, /v1/channels/suggested (+ POST /v1/channels/subscribe|unsubscribe {id}), /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds>&fresh=1&picks=10 (picks + list; fresh=1 re-reads every channel now), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
+// Public (read-only): /health, /v1/channels, /v1/channels/suggested, /v1/channels/find?q= (+ POST /v1/channels/subscribe|unsubscribe {id}), /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds>&fresh=1&picks=10 (picks + list; fresh=1 re-reads every channel now), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
 // Preferences on Tonight + Search: &max_minutes=45&dislike=mushroom,karela&regions=punjabi (see src/prefs.ts)
 // Public: GET /v1/recipes/<videoId> (reads it with Claude if needed; re-fetches from YouTube if it expired)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
@@ -21,7 +21,7 @@
 import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
-import { subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
+import { findChannels, subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
 import { purge } from "./purge";
 import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
 import { parsePrefs } from "./prefs";
@@ -330,6 +330,15 @@ export default {
           quota_today: await quotaToday(env.DB),
         });
       }
+      case "/v1/channels/find":
+        // The channel list's search bar: "@handle" lookup or a YouTube channel search (cached a day, 20/day).
+        if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
+        try {
+          return json(await findChannels(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("q")));
+        } catch (e) {
+          if (e instanceof SuggestError) return json({ error: e.status === 429 ? "limit" : "bad_request", message: e.message }, e.status);
+          throw e;
+        }
       case "/v1/channels/suggested":
         if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
         return json(await suggestedChannels(env.DB, env.YOUTUBE_API_KEY));

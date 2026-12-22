@@ -281,16 +281,191 @@ struct ChannelSidebar: View {
     var suggestions: [SuggestedChannel] = []
     /// Suggestions being subscribed to right now (button shows a spinner).
     var subscribing: Set<String> = []
-    var onSubscribe: (SuggestedChannel) -> Void = { _ in }
+    /// Subscribe to a channel (its id and name), from the suggestions or from a search.
+    var onSubscribe: (String, String) -> Void = { _, _ in }
     var onUnsubscribe: (ChannelEntry) -> Void = { _ in }
+    /// The search bar's YouTube lookup ("@handle" or a name).
+    var find: ((String) async throws -> FindChannelsResponse)? = nil
+    /// Channels already yours, so search results say Subscribed.
+    var subscribedIDs: Set<String> = []
     /// iPhone sheet: close after picking.
     var onPick: () -> Void = {}
     private var favorites: FavoritesStore { .shared }
 
+    init(entries: [ChannelEntry], selection: Binding<String?>, suggestions: [SuggestedChannel] = [],
+         subscribing: Set<String> = [], onSubscribe: @escaping (String, String) -> Void = { _, _ in },
+         onUnsubscribe: @escaping (ChannelEntry) -> Void = { _ in },
+         find: ((String) async throws -> FindChannelsResponse)? = nil, subscribedIDs: Set<String> = [],
+         onPick: @escaping () -> Void = {}) {
+        self.entries = entries
+        _selection = selection
+        self.suggestions = suggestions
+        self.subscribing = subscribing
+        self.onSubscribe = onSubscribe
+        self.onUnsubscribe = onUnsubscribe
+        self.find = find
+        self.subscribedIDs = subscribedIDs
+        self.onPick = onPick
+    }
+
+    @State private var query = ""
+    @State private var results: [FoundChannel] = []
+    @State private var searchedFor = ""
+    @State private var searching = false
+    @State private var searchNote: String?
+
     private var total: Int { entries.reduce(0) { $0 + $1.count } }
+
+    private var typed: String { query.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         List {
+            if find != nil {
+                Section { searchField }
+            }
+            if !typed.isEmpty {
+                searchSections
+            } else {
+                browseSections
+            }
+        }
+        #if os(macOS)
+        .listStyle(.sidebar)
+        #else
+        .listStyle(.insetGrouped)
+        #endif
+        .scrollContentBackground(.hidden)
+        .onChange(of: typed) { _, new in
+            if new.lowercased() != searchedFor.lowercased() { searchNote = nil }
+        }
+    }
+
+    // MARK: Search
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Find a channel, or @handle", text: $query)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                #endif
+                .onSubmit { Task { await runSearch() } }
+            if !query.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") {
+                    query = ""
+                    results = []
+                    searchedFor = ""
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// While typing: your channels and suggestions that match (autocomplete, no YouTube use), then a YouTube
+    /// search on Return, and its results with Subscribe buttons.
+    @ViewBuilder
+    private var searchSections: some View {
+        let mine = entries.filter { Autocomplete.matches(typed, $0.name) }
+        let suggested = suggestions.filter { Autocomplete.matches(typed, $0.name) }
+        if !mine.isEmpty {
+            Section("Your Channels") {
+                ForEach(mine) { entry in channelRow(entry) }
+            }
+        }
+        if !suggested.isEmpty {
+            Section("Suggested") {
+                ForEach(suggested) { suggestionRow($0) }
+            }
+        }
+        Section {
+            if searching {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(typed.hasPrefix("@") ? "Looking up \(typed)…" : "Searching YouTube…").foregroundStyle(.secondary)
+                }
+            } else if searchedFor.lowercased() != typed.lowercased() {
+                Button {
+                    Task { await runSearch() }
+                } label: {
+                    Label(typed.hasPrefix("@") ? "Look up \(typed) on YouTube" : "Search YouTube for “\(typed)”",
+                          systemImage: "magnifyingglass")
+                }
+                .disabled(typed.count < 2)
+            }
+            if let searchNote {
+                Text(searchNote).font(.footnote).foregroundStyle(.secondary)
+            }
+        } footer: {
+            if !typed.hasPrefix("@") && searchedFor.lowercased() != typed.lowercased() {
+                Text("Return searches YouTube (20 channel searches a day). An @handle looks one channel up and doesn't count.")
+            }
+        }
+        if !results.isEmpty && searchedFor.lowercased() == typed.lowercased() {
+            Section("From YouTube") {
+                ForEach(results) { foundRow($0) }
+            }
+        }
+    }
+
+    private func runSearch() async {
+        let q = typed
+        guard q.count >= 2, let find, !searching else { return }
+        searching = true
+        searchNote = nil
+        defer { searching = false }
+        do {
+            let response = try await find(q)
+            results = response.channels
+            searchedFor = q
+            if response.channels.isEmpty {
+                searchNote = q.hasPrefix("@") ? "No channel has that handle." : "No channels found."
+            } else if response.source == "search" {
+                searchNote = "\(response.searchesLeft) channel searches left today."
+            }
+        } catch {
+            results = []
+            searchNote = error.localizedDescription
+        }
+    }
+
+    /// A channel from the search: picture, name, handle and size, and Subscribe (or Subscribed).
+    private func foundRow(_ c: FoundChannel) -> some View {
+        HStack(spacing: 10) {
+            ChannelAvatar(channel: c.asChannel, fixedSize: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(c.name).lineLimit(1)
+                if !c.statsLine.isEmpty {
+                    Text(c.statsLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if c.subscribed || subscribedIDs.contains(c.id) {
+                Label("Subscribed", systemImage: "checkmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.herb)
+            } else if subscribing.contains(c.id) {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Subscribe") { onSubscribe(c.id, c.name) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.saffron)
+                    .controlSize(.small)
+                    .help("Add \(c.name) to Tonight and fetch its videos")
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Browse
+
+    @ViewBuilder
+    private var browseSections: some View {
             Section {
                 row(id: nil, title: "All Channels", count: total) {
                     Image(systemName: "square.grid.2x2.fill")
@@ -324,13 +499,6 @@ struct ChannelSidebar: View {
                     ForEach(international) { suggestionRow($0) }
                 }
             }
-        }
-        #if os(macOS)
-        .listStyle(.sidebar)
-        #else
-        .listStyle(.insetGrouped)
-        #endif
-        .scrollContentBackground(.hidden)
     }
 
     /// A suggestion: picture, name, size, and Subscribe (a spinner while it's being added).
@@ -350,7 +518,7 @@ struct ChannelSidebar: View {
             if subscribing.contains(s.id) {
                 ProgressView().controlSize(.small)
             } else {
-                Button("Subscribe") { onSubscribe(s) }
+                Button("Subscribe") { onSubscribe(s.id, s.name) }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.saffron)
                     .controlSize(.small)

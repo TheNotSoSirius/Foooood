@@ -121,6 +121,35 @@ struct SuggestedChannel: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// A channel found with the channel list's search bar (GET /v1/channels/find).
+struct FoundChannel: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let handle: String?
+    let subscriberCount: Int?
+    let viewCount: Int?
+    let logoUrl: URL?
+    let subscribed: Bool
+
+    var asChannel: FeedVideo.Channel { FeedVideo.Channel(id: id, title: name, approved: subscribed, logoUrl: logoUrl) }
+
+    /// "@hebbars.kitchen · 12.4M subscribers"
+    var statsLine: String {
+        var parts: [String] = []
+        if let handle { parts.append(handle) }
+        if let subscriberCount { parts.append("\(subscriberCount.formatted(.number.notation(.compactName))) subscribers") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct FindChannelsResponse: Decodable, Sendable {
+    let query: String
+    /// "handle", "search" or "cache".
+    let source: String
+    let channels: [FoundChannel]
+    let searchesLeft: Int
+}
+
 struct SuggestedChannelsResponse: Decodable, Sendable {
     let channels: [SuggestedChannel]
 }

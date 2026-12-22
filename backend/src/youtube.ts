@@ -54,6 +54,16 @@ export async function searchChannelId(query: string, key: string): Promise<strin
   return r.items?.[0]?.id?.channelId ?? null;
 }
 
+/** Channel search (1 of the 100 daily searches): channel ids, best match first. */
+export async function searchChannelIds(query: string, key: string, max = 10): Promise<string[]> {
+  const r = await call<{ items?: { id?: { channelId?: string } }[] }>(
+    "search",
+    { part: "snippet", type: "channel", q: query, maxResults: String(Math.min(25, max)) },
+    key
+  );
+  return (r.items ?? []).map((i) => i.id?.channelId).filter((v): v is string => Boolean(v));
+}
+
 export interface YtVideo {
   id: string;
   snippet: {

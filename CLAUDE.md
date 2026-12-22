@@ -906,3 +906,10 @@ Claude/API use beyond the owner's).
   sources must be official/licensed for a public app (not the Instacart/Chrome reads), YouTube API terms +
   search quota extension, recipe steps shortened + credited. Owner to get a legal check before launch.
 - 2026-12-22: iPhone Kitchen bar fix: List/At Home/Staples switch moved into each frozen header (KitchenPicker, iOS only); bar = logo + name left, buttons right; date in the Kitchen bar is Mac only; Mac keeps the switch in the bar's middle.
+- 2026-12-22: channel search bar in the channel list. GET /v1/channels/find?q= (suggest.ts findChannels): "@handle"
+  → channels.list forHandle (1 unit, no cap); a name → search.list type=channel (1 of the 100/day, quota kind
+  channel_search capped at CHANNEL_SEARCHES_PER_DAY = 20, also respects SEARCH_SOFT_LIMIT), results cached a day in
+  channel_searches (migration 0022). Found channels stored suggested=1/approved=0 (expires 30 days) so subscribe/
+  unsubscribe work; your channels keep their flags. App: ChannelSidebar search field; typing filters your channels
+  and suggestions locally (Autocomplete.matches), Return/“Search YouTube for …” calls find; "From YouTube" results
+  with Subscribe / Subscribed. onSubscribe is now (id, name).

@@ -128,6 +128,11 @@ struct APIClient: Sendable {
         return response.channels
     }
 
+    /// The channel list's search bar: "@handle" looks one channel up; a name searches YouTube (20 a day, kept a day).
+    func findChannels(_ query: String) async throws -> FindChannelsResponse {
+        try await get("v1/channels/find", [URLQueryItem(name: "q", value: query)])
+    }
+
     private struct ChannelBody: Encodable { let id: String }
     private struct OkResponse: Decodable { let ok: Bool }
 
