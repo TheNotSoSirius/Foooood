@@ -3,6 +3,7 @@
 // Never log the request: it carries the API key in a header.
 
 export const DEFAULT_MODEL = "claude-haiku-5-5";
+import { cleanIngredient } from "./ingclean";
 import { ClaudeUsage, recordClaude } from "./usage";
 const API = "https://api.anthropic.com/v1/messages";
 const MAX_DESCRIPTION_CHARS = 6000;
@@ -93,8 +94,8 @@ const TOOL = {
         items: {
           type: "object",
           properties: {
-            name: { type: "string", description: "Normalized English name, singular, lowercase (e.g. 'potato', 'green chili', 'garam masala')." },
-            text: { type: "string", description: "The line as written, translated to English." },
+            name: { type: "string", description: "Normalized English name only, singular, lowercase, no amount and no other-language name (e.g. 'potato', 'green chili', 'urad dal')." },
+            text: { type: "string", description: "The line translated to English, in normal sentence case, without the Hindi/other-script name (e.g. 'Urad dal, 1/2 cup')." },
             quantity: { type: ["number", "null"] },
             unit: { type: ["string", "null"], description: "g, kg, ml, l, tsp, tbsp, cup, piece, pinch, inch, or null." },
             optional: { type: "boolean" },
@@ -205,10 +206,13 @@ export function normalize(x: Partial<Extraction>): Extraction {
       .filter((i) => i && typeof i === "object" && str(i.name))
       .slice(0, 60)
       .map((i) => ({
-        name: str(i.name, 60).toLowerCase(),
-        text: str(i.text, 200) || str(i.name, 60),
-        quantity: typeof i.quantity === "number" && Number.isFinite(i.quantity) ? i.quantity : null,
-        unit: str(i.unit, 20) || null,
+        // Tidied: no other-script name, no shouting capitals, amount filled in from the line (ingclean.ts).
+        ...cleanIngredient({
+          name: str(i.name, 60).toLowerCase(),
+          text: str(i.text, 200) || str(i.name, 60),
+          quantity: typeof i.quantity === "number" && Number.isFinite(i.quantity) ? i.quantity : null,
+          unit: str(i.unit, 20) || null,
+        }),
         optional: i.optional === true,
         category: CATEGORIES.includes(i.category) ? i.category : "other",
       })),

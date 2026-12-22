@@ -999,3 +999,7 @@ Claude/API use beyond the owner's).
   past days dropped). A YouTube link typed/pasted there → api.recipe(videoID:) → planned as a video for that meal
   and the link leaves the box; refused (not a veg recipe / Short) → text stays with a note. Tonight's "Planned for
   Tonight" and Plan For… / the recipe Plan button are dinner. Shop for the Week covers both meals' videos.
+- 2026-12-22 Ingredient lines tidied (src/ingclean.ts cleanIngredient): other-script names and "|" removed, ALL CAPS →
+  sentence case, amount + unit parsed from the line when Claude left them empty (nos. → piece), name cut to the item.
+  Applied to new readings (claude.ts normalize; the tool schema also asks for it) and to stored recipes on the way
+  out (recipes.ts), so old recipes show cleanly without re-reading.
