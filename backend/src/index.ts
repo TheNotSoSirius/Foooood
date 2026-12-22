@@ -1,5 +1,5 @@
 // Foooood API.
-// Public (read-only): /health, /v1/channels, /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds>&fresh=1&picks=10 (picks + list; fresh=1 re-reads every channel now), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
+// Public (read-only): /health, /v1/channels, /v1/channels/suggested (+ POST /v1/channels/subscribe|unsubscribe {id}), /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds>&fresh=1&picks=10 (picks + list; fresh=1 re-reads every channel now), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
 // Preferences on Tonight + Search: &max_minutes=45&dislike=mushroom,karela&regions=punjabi (see src/prefs.ts)
 // Public: GET /v1/recipes/<videoId> (reads it with Claude if needed; re-fetches from YouTube if it expired)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
@@ -21,6 +21,7 @@
 import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
+import { subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
 import { purge } from "./purge";
 import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
 import { parsePrefs } from "./prefs";
@@ -215,6 +216,18 @@ export default {
         throw e;
       }
     }
+    // Suggested channels: the app's Subscribe / Unsubscribe (only channels from seed/suggested.json).
+    if (request.method === "POST" && (url.pathname === "/v1/channels/subscribe" || url.pathname === "/v1/channels/unsubscribe")) {
+      try {
+        const body = await readJson<Record<string, unknown>>(request).catch(() => {
+          throw new SuggestError(400, "body must be JSON");
+        });
+        return json(url.pathname === "/v1/channels/subscribe" ? await subscribe(env.DB, body) : await unsubscribe(env.DB, body));
+      } catch (e) {
+        if (e instanceof SuggestError) return json({ error: e.status === 404 ? "not_found" : "bad_request", message: e.message }, e.status);
+        throw e;
+      }
+    }
     // Update Prices: the app queues a Jewel + Walmart read and watches it finish.
     if (url.pathname === "/v1/price-refresh") {
       try {
@@ -317,11 +330,14 @@ export default {
           quota_today: await quotaToday(env.DB),
         });
       }
+      case "/v1/channels/suggested":
+        if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
+        return json(await suggestedChannels(env.DB, env.YOUTUBE_API_KEY));
       case "/v1/channels": {
         // Public channel facts only (from YouTube), for review and for the app's Sources screen.
         const rows = await env.DB.prepare(
           `SELECT seed_name, id, name, handle, subscriber_count, language,
-                  match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads, logo_url
+                  match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads, logo_url, suggested
              FROM channels ORDER BY seed_name`
         ).all();
         return json({ channels: rows.results });

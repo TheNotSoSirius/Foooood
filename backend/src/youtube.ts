@@ -6,7 +6,7 @@ export interface YtChannel {
   id: string;
   snippet: { title: string; customUrl?: string; thumbnails?: Record<string, { url?: string } | undefined> };
   contentDetails?: { relatedPlaylists?: { uploads?: string } };
-  statistics?: { subscriberCount?: string; hiddenSubscriberCount?: boolean; videoCount?: string };
+  statistics?: { subscriberCount?: string; hiddenSubscriberCount?: boolean; videoCount?: string; viewCount?: string };
 }
 
 export class YouTubeError extends Error {

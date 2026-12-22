@@ -242,6 +242,8 @@ struct ChannelEntry: Identifiable, Hashable {
     let count: Int
     let isTop: Bool
     let isFavorite: Bool
+    /// Added from the suggestions: listed even with no videos yet (recipes still being read), and can be unsubscribed.
+    var fromSuggestions = false
     var id: String { channel.id }
     var name: String { channel.title ?? "YouTube channel" }
 }
@@ -250,6 +252,12 @@ struct ChannelSidebar: View {
     let entries: [ChannelEntry]
     /// The picked channel's id; nil shows every channel.
     @Binding var selection: String?
+    /// Big vegetarian-friendly channels not followed yet, each with a Subscribe button.
+    var suggestions: [SuggestedChannel] = []
+    /// Suggestions being subscribed to right now (button shows a spinner).
+    var subscribing: Set<String> = []
+    var onSubscribe: (SuggestedChannel) -> Void = { _ in }
+    var onUnsubscribe: (ChannelEntry) -> Void = { _ in }
     /// iPhone sheet: close after picking.
     var onPick: () -> Void = {}
     private var favorites: FavoritesStore { .shared }
@@ -279,6 +287,18 @@ struct ChannelSidebar: View {
                     ForEach(others) { entry in channelRow(entry) }
                 }
             }
+            let indian = suggestions.filter { $0.region == "indian" }
+            let international = suggestions.filter { $0.region != "indian" }
+            if !indian.isEmpty {
+                Section("Suggested · Indian") {
+                    ForEach(indian) { suggestionRow($0) }
+                }
+            }
+            if !international.isEmpty {
+                Section("Suggested · International") {
+                    ForEach(international) { suggestionRow($0) }
+                }
+            }
         }
         #if os(macOS)
         .listStyle(.sidebar)
@@ -286,6 +306,34 @@ struct ChannelSidebar: View {
         .listStyle(.insetGrouped)
         #endif
         .scrollContentBackground(.hidden)
+    }
+
+    /// A suggestion: picture, name, size, and Subscribe (a spinner while it's being added).
+    private func suggestionRow(_ s: SuggestedChannel) -> some View {
+        HStack(spacing: 10) {
+            ChannelAvatar(channel: s.asChannel, fixedSize: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(s.name).lineLimit(1)
+                if !s.statsLine.isEmpty {
+                    Text(s.statsLine)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if subscribing.contains(s.id) {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Subscribe") { onSubscribe(s) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.saffron)
+                    .controlSize(.small)
+                    .help("Add \(s.name) to Tonight and fetch its videos")
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
     }
 
     private func channelRow(_ entry: ChannelEntry) -> some View {
@@ -296,6 +344,9 @@ struct ChannelSidebar: View {
             let isFavorite = favorites.contains(entry.id)
             Button(isFavorite ? "Remove from Favorites" : "Add to Favorites", systemImage: isFavorite ? "star.slash" : "star") {
                 withAnimation { favorites.toggle(entry.id) }
+            }
+            if entry.fromSuggestions {
+                Button("Unsubscribe", systemImage: "minus.circle", role: .destructive) { onUnsubscribe(entry) }
             }
         }
     }

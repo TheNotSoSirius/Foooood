@@ -42,7 +42,7 @@ interface ChannelRef {
 const LOGO_RECHECK_DAYS = 7;
 
 /** The channel's picture: the 240px one (sharp at 34pt on 3× screens), https only. */
-const channelLogo = (t: Record<string, { url?: string } | undefined> | undefined): string | null => {
+export const channelLogo = (t: Record<string, { url?: string } | undefined> | undefined): string | null => {
   const url = t?.medium?.url ?? t?.high?.url ?? t?.default?.url;
   return typeof url === "string" && /^https:\/\/[^\s"']{8,600}$/.test(url) ? url : null;
 };

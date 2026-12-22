@@ -839,3 +839,11 @@ listing we already read for its price (matches the product, no extra crawling, n
   plus tonight's counts; Your Food Lab, favorites, then A–Z. Picking one narrows the feed (Top 10 keep pick numbers;
   ChannelFilterBar above the chips clears it). Mac: collapsible 250pt column, toggle at .navigation (⌃⌘S),
   remembered in @AppStorage tonightChannelsShown. iPhone: More › Channels opens it as a sheet.
+- 2026-12-22: suggested channels. seed/suggested.json (23 big veg-friendly channels: 11 Indian, 12 international),
+  migration 0021 (channels.suggested, view_count; channel_suggestions). src/suggest.ts: GET /v1/channels/suggested
+  (looks up seed names by @handle only, ≤30 per request, weekly stats; lists suggested & not approved, biggest
+  first), POST /v1/channels/subscribe|unsubscribe {id} (only suggested=1 rows; subscribe sets approved and
+  uploads_checked_at NULL so the next Tonight load reads its uploads). test/suggest.test.ts.
+  App: sidebar hides channels with 0 videos tonight (except the picked one and ones added from suggestions),
+  "Suggested · Indian/International" sections with Subscribe buttons; Unsubscribe in the context menu of channels
+  added from suggestions.

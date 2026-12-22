@@ -122,6 +122,25 @@ struct APIClient: Sendable {
 
     private struct EmptyBody: Encodable {}
 
+    /// Big vegetarian-friendly channels to add, most subscribers first. Nothing is fetched from them until Subscribe.
+    func suggestedChannels() async throws -> [SuggestedChannel] {
+        let response: SuggestedChannelsResponse = try await get("v1/channels/suggested", [])
+        return response.channels
+    }
+
+    private struct ChannelBody: Encodable { let id: String }
+    private struct OkResponse: Decodable { let ok: Bool }
+
+    /// Subscribe to a suggested channel: Tonight reads its uploads on the next load.
+    func subscribe(channelID: String) async throws {
+        let _: OkResponse = try await post("v1/channels/subscribe", ChannelBody(id: channelID))
+    }
+
+    /// A channel added from the suggestions goes back to being a suggestion.
+    func unsubscribe(channelID: String) async throws {
+        let _: OkResponse = try await post("v1/channels/unsubscribe", ChannelBody(id: channelID))
+    }
+
     /// Shopping tab: every product with a current price at every store, plus running flyer deals.
     func catalog() async throws -> CatalogResponse {
         try await get("v1/catalog", [])

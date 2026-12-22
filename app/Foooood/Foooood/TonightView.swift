@@ -42,6 +42,9 @@ struct TonightView: View {
     @State private var channelFilter: String?
     /// Every approved channel (from /v1/channels), so ones with nothing new tonight are listed too.
     @State private var channelInfos: [ChannelInfo] = []
+    /// Big vegetarian-friendly channels to subscribe to, and the ones being added right now.
+    @State private var suggestions: [SuggestedChannel] = []
+    @State private var subscribing: Set<String> = []
     /// When the list last came from the server; after an hour it's fetched again (the server then reads YouTube).
     @State private var loadedAt: Date?
     @State private var showingWeek = false
@@ -123,7 +126,10 @@ struct TonightView: View {
                 }
                 .sheet(isPresented: $showingChannelsSheet) {
                     NavigationStack {
-                        ChannelSidebar(entries: channelEntries, selection: $channelFilter) { showingChannelsSheet = false }
+                        ChannelSidebar(entries: channelEntries, selection: $channelFilter,
+                                       suggestions: suggestions, subscribing: subscribing,
+                                       onSubscribe: { s in Task { await subscribe(s) } },
+                                       onUnsubscribe: { e in Task { await unsubscribe(e) } }) { showingChannelsSheet = false }
                             .navigationTitle("Channels")
                             #if os(iOS)
                             .navigationBarTitleDisplayMode(.inline)
@@ -255,8 +261,11 @@ struct TonightView: View {
         #if os(macOS)
         HStack(spacing: 0) {
             if showChannels {
-                ChannelSidebar(entries: channelEntries, selection: $channelFilter)
-                    .frame(width: 250)
+                ChannelSidebar(entries: channelEntries, selection: $channelFilter,
+                               suggestions: suggestions, subscribing: subscribing,
+                               onSubscribe: { s in Task { await subscribe(s) } },
+                               onUnsubscribe: { e in Task { await unsubscribe(e) } })
+                    .frame(width: 270)
                     .safeAreaPadding(.bottom, 80) // clear of the floating tab bar
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 Divider()
@@ -266,6 +275,37 @@ struct TonightView: View {
         #else
         feedScroll(videos)
         #endif
+    }
+
+    /// Subscribe: the server approves the channel, then Tonight reloads and reads its uploads right away.
+    private func subscribe(_ s: SuggestedChannel) async {
+        subscribing.insert(s.id)
+        defer { subscribing.remove(s.id) }
+        do {
+            try await api.subscribe(channelID: s.id)
+            withAnimation { suggestions.removeAll { $0.id == s.id } }
+            if let infos = try? await api.channels() { channelInfos = infos }
+            await load()
+            withAnimation { refreshNote = "Subscribed to \(s.name). Recipes appear as they're read." }
+        } catch {
+            withAnimation { refreshNote = "Couldn't subscribe to \(s.name). Try again." }
+        }
+        try? await Task.sleep(for: .seconds(4))
+        withAnimation { refreshNote = nil }
+    }
+
+    private func unsubscribe(_ entry: ChannelEntry) async {
+        do {
+            try await api.unsubscribe(channelID: entry.id)
+            if channelFilter == entry.id { withAnimation { channelFilter = nil } }
+            if let infos = try? await api.channels() { channelInfos = infos }
+            if let found = try? await api.suggestedChannels() { suggestions = found }
+            await load()
+        } catch {
+            withAnimation { refreshNote = "Couldn't unsubscribe. Try again." }
+            try? await Task.sleep(for: .seconds(3))
+            withAnimation { refreshNote = nil }
+        }
     }
 
     /// Every approved channel with tonight's video count: Your Food Lab, then favorites, then the rest (A–Z).
@@ -288,8 +328,12 @@ struct TonightView: View {
                 id: id, title: info?.name ?? seen?.title, approved: true, logoUrl: info?.logoUrl ?? seen?.logoUrl
             )
             return ChannelEntry(channel: channel, count: counts[id] ?? 0,
-                                isTop: id == FavoritesStore.topChannelID, isFavorite: favorites.contains(id))
+                                isTop: id == FavoritesStore.topChannelID, isFavorite: favorites.contains(id),
+                                fromSuggestions: info?.suggested == 1)
         }
+        // Only channels with videos tonight (owner's ask), plus the picked one and ones just subscribed to,
+        // whose recipes are still being read.
+        .filter { $0.count > 0 || $0.id == channelFilter || $0.fromSuggestions }
         return entries.sorted { a, b in
             if a.isTop != b.isTop { return a.isTop }
             if a.isFavorite != b.isFavorite { return a.isFavorite }
@@ -569,6 +613,7 @@ struct TonightView: View {
             loadedAt = .now
             DishIndex.save(picks + response.results)
             if channelInfos.isEmpty || fresh, let infos = try? await api.channels() { channelInfos = infos }
+            if suggestions.isEmpty || fresh, let found = try? await api.suggestedChannels() { suggestions = found }
             await WidgetBridge.saveTonight(picks.first)
             return true
         } catch let error where error.isCancellation {

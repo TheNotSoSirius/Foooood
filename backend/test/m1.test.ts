@@ -16,6 +16,7 @@ function makeD1() {
   db.exec(readFileSync(`${ROOT}/migrations/0001_init.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}/migrations/0002_channels_m1.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}/migrations/0020_channel_logos.sql`, "utf8")); // /v1/channels lists logo_url
+  db.exec(readFileSync(`${ROOT}/migrations/0021_suggested_channels.sql`, "utf8")); // …and suggested
   // D1 binds ?1, ?2… positionally; better-sqlite3 wants them as an object keyed by number.
   const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
   const stmt = (sql: string, params: unknown[] = []) => ({

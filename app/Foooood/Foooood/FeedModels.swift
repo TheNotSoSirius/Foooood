@@ -95,6 +95,34 @@ struct ChannelInfo: Decodable, Identifiable, Hashable, Sendable {
     let enabled: Int
     /// The channel's YouTube picture (since 2026-12-22). A var with a default so older call sites still work.
     var logoUrl: URL? = nil
+    /// 1 when it was added from the suggested channels (so it can be unsubscribed from the app).
+    var suggested: Int? = nil
+}
+
+/// A big vegetarian-friendly channel the owner doesn't follow yet (GET /v1/channels/suggested).
+struct SuggestedChannel: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let handle: String?
+    /// "indian" or "international".
+    let region: String
+    let subscriberCount: Int?
+    let viewCount: Int?
+    let logoUrl: URL?
+
+    var asChannel: FeedVideo.Channel { FeedVideo.Channel(id: id, title: name, approved: false, logoUrl: logoUrl) }
+
+    /// "12.4M subscribers · 3.1B views"
+    var statsLine: String {
+        var parts: [String] = []
+        if let subscriberCount { parts.append("\(subscriberCount.formatted(.number.notation(.compactName))) subscribers") }
+        if let viewCount { parts.append("\(viewCount.formatted(.number.notation(.compactName))) views") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct SuggestedChannelsResponse: Decodable, Sendable {
+    let channels: [SuggestedChannel]
 }
 
 struct ChannelsResponse: Decodable, Sendable {
