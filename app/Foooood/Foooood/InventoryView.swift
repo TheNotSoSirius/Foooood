@@ -15,6 +15,8 @@ struct InventoryView: View {
     @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query(sort: \InventoryItem.boughtAt) private var items: [InventoryItem]
+    /// What's on the shopping list: likely what was just bought, so it's suggested first.
+    @Query(filter: #Predicate<ShoppingItem> { !$0.bought }) private var listItems: [ShoppingItem]
     @State private var newItem = ""
     @State private var editing: InventoryItem?
     @State private var remindersDenied = false
@@ -36,7 +38,9 @@ struct InventoryView: View {
                     .mastheadRow()
 
                 Section {
-                    AddField(prompt: "Add something you bought today", text: $newItem, focus: $addFieldFocused, onSubmit: addTyped)
+                    AddField(prompt: "Add something you bought today", text: $newItem, focus: $addFieldFocused,
+                             suggest: { Autocomplete.groceries($0, boost: listItems.map(\.name), exclude: Set(items.map(\.key))) },
+                             onSubmit: addTyped)
                 } footer: {
                     if remindersDenied {
                         Text("Reminders are off. Turn on notifications for Foooood in Settings to get them.")

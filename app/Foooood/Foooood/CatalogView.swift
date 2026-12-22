@@ -156,6 +156,12 @@ struct CatalogView: View {
                 .brandTitle("Shopping")
                 #if os(iOS)
                 .searchable(text: $query, prompt: "Okra, mango, basmati…")
+                .searchSuggestions {
+                    let typed = query.trimmingCharacters(in: .whitespaces)
+                    if !typed.isEmpty {
+                        ForEach(Autocomplete.catalog(typed), id: \.self) { Text($0).searchCompletion($0) }
+                    }
+                }
                 #endif
                 // Filters live in the top bar as two menus ("Produce ▾", "All stores ▾"), so the page is all cards
                 // (owner's pick, option C, 2026-12-21). Guarded by sectionActive: the Mac keeps hidden tabs alive.
@@ -284,6 +290,7 @@ struct CatalogView: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Okra, mango, basmati…", text: $query).textFieldStyle(.plain)
+                .macSuggestions(query.trimmingCharacters(in: .whitespaces).isEmpty ? [] : Autocomplete.catalog(query))
             if !query.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
@@ -419,7 +426,9 @@ struct CatalogView: View {
     private func load() async {
         if case .loaded = phase {} else { phase = .loading }
         do {
-            phase = .loaded(try await api.catalog())
+            let response = try await api.catalog()
+            phase = .loaded(response)
+            Autocomplete.learnCatalog(response.items.map(\.item)) // item names for autocomplete everywhere
         } catch {
             if !error.isCancellation { phase = .failed(error.localizedDescription) }
         }

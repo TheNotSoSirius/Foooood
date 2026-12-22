@@ -858,3 +858,10 @@ listing we already read for its price (matches the product, no extra crawling, n
   warnings to Application Support/tonight-cache.json after every load; load() shows it at once when nothing is on
   screen, then fetches; if the server can't be reached the saved list stays with an "Offline · showing the list
   from …" bar + Try Again. URLCache.shared enlarged (64 MB memory / 512 MB disk) in FooooodApp.init for thumbnails.
+- 2026-12-22: autocomplete everywhere. Autocomplete (bottom of KitchenSmarts.swift): learned on device in
+  UserDefaults (used names with counts, catalog item names from CatalogView.load, recipe dish + ingredient names
+  via DishIndex.save, last 30 searches) + built-in basics + other names (brinjal→eggplant, bhindi→okra, Hindi
+  names); ranking prefix > word prefix > contains > typo (Damerau distance ≤1/2 on the typed length).
+  UI: AddField(suggest:) on List / At Home (list items boosted) / Staples; Preferences dislikes; iPhone =
+  SuggestionChips under the field (tap adds) and .searchSuggestions on Search (recent searches when empty) and
+  Shopping; Mac = .macSuggestions → textInputSuggestions dropdown.

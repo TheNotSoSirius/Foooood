@@ -127,7 +127,8 @@ struct StaplesView: View {
                     .mastheadRow()
 
                 Section {
-                    AddField(prompt: "Add a staple", text: $newStaple, focus: $addFieldFocused) {
+                    AddField(prompt: "Add a staple", text: $newStaple, focus: $addFieldFocused,
+                             suggest: { Autocomplete.groceries($0, exclude: Set(store.names)) }) {
                         withAnimation { store.add(newStaple) }
                         newStaple = ""
                         addFieldFocused = true

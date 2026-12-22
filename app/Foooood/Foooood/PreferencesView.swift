@@ -45,6 +45,8 @@ struct PreferencesView: View {
                     }
                     .onDelete { prefs.removeDislikes(at: $0) }
 
+                    let typed = newDislike.trimmingCharacters(in: .whitespaces)
+                    let suggestions = addingFocused && !typed.isEmpty ? Autocomplete.ingredients(typed, exclude: Set(prefs.dislikes)) : []
                     HStack {
                         TextField("Add an ingredient, like mushroom", text: $newDislike)
                             .focused($addingFocused)
@@ -53,10 +55,19 @@ struct PreferencesView: View {
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             #endif
+                            .macSuggestions(suggestions)
                             .onSubmit(add)
                         Button("Add", action: add)
                             .disabled(newDislike.trimmingCharacters(in: .whitespaces).count < 2)
                     }
+                    #if os(iOS)
+                    if !suggestions.isEmpty {
+                        SuggestionChips(suggestions: suggestions) { picked in
+                            newDislike = picked
+                            add()
+                        }
+                    }
+                    #endif
                 } header: {
                     Text("Never Show Me")
                 } footer: {
@@ -109,7 +120,11 @@ struct PreferencesView: View {
     }
 
     private func add() {
-        if prefs.addDislike(newDislike) { newDislike = "" }
+        let word = newDislike
+        if prefs.addDislike(word) {
+            Autocomplete.recordUse(word)
+            newDislike = ""
+        }
         addingFocused = true
     }
 }

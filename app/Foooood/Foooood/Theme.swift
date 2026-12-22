@@ -89,23 +89,85 @@ struct AddField: View {
     let prompt: String
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
+    /// Autocomplete for what's typed (Autocomplete.groceries…); nil shows none.
+    var suggest: ((String) -> [String])? = nil
     let onSubmit: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "plus.circle.fill")
-                .font(.title3)
-                .foregroundStyle(Theme.saffron)
-                .accessibilityHidden(true)
-            TextField(prompt, text: $text)
-                .focused(focus)
-                .submitLabel(.done)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-                .onSubmit(onSubmit)
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        let suggestions = focus.wrappedValue && !typed.isEmpty ? (suggest?(typed) ?? []) : []
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.saffron)
+                    .accessibilityHidden(true)
+                TextField(prompt, text: $text)
+                    .focused(focus)
+                    .submitLabel(.done)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .macSuggestions(suggestions)
+                    .onSubmit(submit)
+            }
+            #if os(iOS)
+            if !suggestions.isEmpty {
+                // Tap one to add it straight away.
+                SuggestionChips(suggestions: suggestions) { picked in
+                    text = picked
+                    submit()
+                }
+                .padding(.leading, 32)
+            }
+            #endif
         }
+    }
+
+    private func submit() {
+        if suggest != nil { Autocomplete.recordUse(text) }
+        onSubmit()
+    }
+}
+
+/// Autocomplete on iPhone: suggestions as chips under the field, scrolling sideways.
+struct SuggestionChips: View {
+    let suggestions: [String]
+    let onPick: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(suggestions, id: \.self) { suggestion in
+                    Button { onPick(suggestion) } label: {
+                        Text(suggestion)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Theme.saffron.opacity(0.14), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Adds \(suggestion)")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+}
+
+extension View {
+    /// Autocomplete on the Mac: the system's dropdown under the field (↓ and Return, or Tab, to pick).
+    @ViewBuilder
+    func macSuggestions(_ suggestions: [String]) -> some View {
+        #if os(macOS)
+        textInputSuggestions {
+            ForEach(suggestions, id: \.self) { Text($0).textInputCompletion($0) }
+        }
+        #else
+        self
+        #endif
     }
 }
 

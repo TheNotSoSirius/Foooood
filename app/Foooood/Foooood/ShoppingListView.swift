@@ -45,7 +45,8 @@ struct ShoppingListView: View {
                     .mastheadRow()
 
                 Section {
-                    AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused, onSubmit: addTyped)
+                    AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused,
+                             suggest: { Autocomplete.groceries($0, exclude: Set(toBuy.map(\.key))) }, onSubmit: addTyped)
                     if !toBuy.isEmpty {
                         Button { showPlan = true } label: {
                             Label("Where to Buy", systemImage: "map")

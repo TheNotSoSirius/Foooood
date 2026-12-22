@@ -50,6 +50,19 @@ struct SearchView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { macSearchField }
                 #else
                 .searchable(text: $query, prompt: "Dish or ingredient, like paneer")
+                .searchSuggestions {
+                    // Recent searches when the box is empty; otherwise dishes, ingredients and recent searches.
+                    let typed = query.trimmingCharacters(in: .whitespaces)
+                    let suggestions = typed.isEmpty ? Array(Autocomplete.recentSearches.prefix(6)) : Autocomplete.searches(typed)
+                    ForEach(suggestions, id: \.self) { suggestion in
+                        Button {
+                            query = suggestion
+                            Task { await run() }
+                        } label: {
+                            Label(suggestion, systemImage: typed.isEmpty ? "clock.arrow.circlepath" : "magnifyingglass")
+                        }
+                    }
+                }
                 #endif
                 .navigationDestination(for: KeptLink.self) { link in
                     RecipeView(video: link.video, api: api, refreshIfStale: link.stale)
@@ -66,6 +79,7 @@ struct SearchView: View {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Dish or ingredient, like paneer", text: $query)
                 .textFieldStyle(.plain)
+                .macSuggestions(query.trimmingCharacters(in: .whitespaces).isEmpty ? [] : Autocomplete.searches(query))
                 .onSubmit { Task { await run() } }
             if !query.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
@@ -152,6 +166,7 @@ struct SearchView: View {
     private func run() async {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count >= 2 else { return }
+        Autocomplete.recordSearch(text)
         phase = .loading
         do {
             phase = .loaded(try await api.search(
