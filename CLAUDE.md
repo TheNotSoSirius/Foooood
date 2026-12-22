@@ -890,8 +890,11 @@ Design notes (from the draft):
   no reading other people's stores through one Mac or browser. Per-location sources must be official or
   user-supplied: Kroger public API (Kroger family stores nationwide), flyers where licensed, receipts each
   household scans (already built), and prices members enter. Stores near a home found by ZIP.
-- Shared costs: YouTube search (100/day for the whole app) becomes the bottleneck → cache searches across
-  households, cap per household. Claude reads stay shared (a recipe is read once for everyone).
+- Shared costs: YouTube search (100 search.list calls/day for the whole Google project, not per user) becomes
+  the bottleneck → cache searches across households, cap per household, and before launch apply for more quota
+  (YouTube API Services Audit and Quota Extension Form; free, needs a compliance audit: privacy policy, the 30-day
+  data limit we already keep). Owner asked 2026-12-22 for ~100 searches per household per day: only possible
+  with an approved extension sized to (households × searches). Claude reads stay shared (a recipe is read once).
 - Distribution: TestFlight (needs the paid Apple Developer Program, enrollment pending 2026-12-22), later the
   App Store (privacy policy, account deletion, review).
 Open questions for the owner: invite-only vs open sign-up; price sources for other areas; cost (who pays for
