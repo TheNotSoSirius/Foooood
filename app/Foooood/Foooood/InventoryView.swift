@@ -24,38 +24,46 @@ struct InventoryView: View {
     /// Bumped when the used/tossed log changes, so This Month redraws.
     @State private var logVersion = 0
     @State private var confirmClear = false
+    /// Group by store section, like the List's Shop by Aisle; soonest to go bad first in each.
+    @AppStorage("homeByCategory") private var byCategory = false
     @State private var confirmClearTossed = false
 
     private var sorted: [InventoryItem] { items.sorted { $0.useBy < $1.useBy } }
     private var soon: [InventoryItem] { sorted.filter(\.useSoon) }
     private var later: [InventoryItem] { sorted.filter { !$0.useSoon } }
+    /// Items whose shelf life is known. ContentView asks about the others, and that answer includes their section.
+    private var sortable: [InventoryItem] { items.filter { $0.useWithinDays != nil } }
+    /// Changes when there may be something new to sort.
+    private var categoryTaskID: [String] { byCategory ? items.map { $0.key + ($0.useWithinDays == nil ? "?" : "") }.sorted() : [] }
 
     var body: some View {
         AdaptiveNavigation {
             List {
-                if !soon.isEmpty {
-                    Section {
-                        ForEach(soon) { row($0) }
-                    } header: {
-                        SectionHeading(title: "Use Soon", count: soon.count, color: Theme.chili)
+                if byCategory {
+                    ForEach(StoreSections.shared.grouped(sorted, key: \.key)) { group in
+                        CollapsibleSection(id: "home.\(group.id)", title: group.title, count: group.items.count, symbol: group.symbol) {
+                            ForEach(group.items) { row($0) }
+                        }
                     }
-                }
-                if !later.isEmpty {
-                    Section {
-                        ForEach(later) { row($0) }
-                    } header: {
+                } else {
+                    if !soon.isEmpty {
+                        CollapsibleSection(id: "home.useSoon", title: "Use Soon", count: soon.count, color: Theme.chili) {
+                            ForEach(soon) { row($0) }
+                        }
+                    }
+                    if !later.isEmpty {
                         // "Later" confused the owner (2026-12-22): these are the things that keep a while yet.
-                        SectionHeading(title: soon.isEmpty ? "All Fresh" : "Still Fresh", count: later.count, color: Theme.herb)
+                        CollapsibleSection(id: "home.fresh", title: soon.isEmpty ? "All Fresh" : "Still Fresh", count: later.count, color: Theme.herb) {
+                            ForEach(later) { row($0) }
+                        }
                     }
                 }
                 if month.used + month.tossed > 0 {
-                    Section {
+                    CollapsibleSection(id: "home.thisMonth", title: "This Month") {
                         wasteLine
                         if month.tossed > 0 {
                             Button("Clear Tossed", systemImage: "trash", role: .destructive) { confirmClearTossed = true }
                         }
-                    } header: {
-                        SectionHeading(title: "This Month")
                     } footer: {
                         if !month.tossedNames.isEmpty {
                             Text("Tossed: \(month.tossedNames.prefix(6).formatted(.list(type: .and))).")
@@ -108,6 +116,12 @@ struct InventoryView: View {
                     .sharedBackgroundVisibility(.hidden)
                 #endif
                 ToolbarItem(placement: .trailingActions) {
+                    Button(byCategory ? "Sort by Use-By Date" : "Sort by Category", systemImage: byCategory ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
+                        withAnimation { byCategory.toggle() }
+                    }
+                    .help("Group what's at home by category, or by what to use first")
+                }
+                ToolbarItem(placement: .trailingActions) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Clear All", systemImage: "trash", role: .destructive) { confirmClear = true }
                             .disabled(items.isEmpty)
@@ -135,6 +149,11 @@ struct InventoryView: View {
                 #if os(macOS)
                 .frame(minWidth: 380, minHeight: 320)
                 #endif
+            }
+            .task(id: categoryTaskID) {
+                guard byCategory else { return }
+                StoreSections.shared.guess(items.filter { $0.useWithinDays == nil }.map { MatchRequestItem(key: $0.key, name: $0.name) })
+                await StoreSections.shared.load(sortable.map { MatchRequestItem(key: $0.key, name: $0.name) })
             }
             .task(id: items.count) { remindersDenied = await UseByReminders.isDenied() }
         }

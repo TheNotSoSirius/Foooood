@@ -1014,3 +1014,11 @@ Claude/API use beyond the owner's).
   isNonVegProduct() (adds ham, prosciutto, chorizo… for products only: "ham" is Hinglish "we" in video titles)
   filters collector + extension products; item naming examples for dairy/bakery. App: Shopping tab sections
   Dairy & Eggs, Bakery. NOT yet verified against the live sites: first dry run / Update Prices will tell.
+- 2026-12-22 (owner): Kitchen sections. At Home and Staples got the List's category grouping (toolbar button "Sort by
+  Category"; @AppStorage homeByCategory / staplesByCategory, off by default like listByAisle). StoreSections.shared
+  (KitchenSmarts.swift) = the known item → store section map as shared state + grouped() + load() (asks /v1/shelf-life in
+  batches of 60); all three screens use it. At Home leaves items without a shelf life to ContentView.fillShelfLife
+  (one Claude call, not two). Every section in List / At Home / Staples is a CollapsibleSection (Theme.swift): tap the
+  heading; closed ones are kept per device in @AppStorage "collapsedSections" (not synced). App only, no deploy.
+  Merged with the by-name guess (StoreSection.guess): StoreSections keeps guesses apart from the server's answers, so
+  they're never saved, all three screens use them, and the server is asked again after an hour.
