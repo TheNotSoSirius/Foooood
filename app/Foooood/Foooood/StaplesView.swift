@@ -153,6 +153,9 @@ struct StaplesView: View {
             .themedList()
             // Frozen top: the counts, the add field and Add Missing stay put while the list scrolls.
             .frozenTop {
+                #if os(iOS)
+                KitchenPicker()
+                #endif
                     Masthead(leading: "Kitchen staples",
                              trailing: missing.isEmpty ? "\(store.names.count) · all stocked" : "\(store.names.count) · \(missing.count) out")
                     AddField(prompt: "Add a staple", text: $newStaple, focus: $addFieldFocused,
@@ -183,15 +186,17 @@ struct StaplesView: View {
                         .sensoryFeedback(.success, trigger: addedCount) { _, new in new != nil }
                     }
             }
-            .brandTitle("Staples", compact: true)
+            .brandTitle("Staples")
             .kitchenSwitcher()
             .toolbar { if sectionActive {
                 #if os(macOS)
                 ToolbarSpacer(.flexible)
                 #endif
-                // Today's date, left of the buttons (as on Tonight; it used to head the list).
+                #if os(macOS)
+                // Today's date, left of the buttons (as on Tonight). Mac only: the iPhone bar has no room.
                 ToolbarItem(placement: .trailingActions) { TodayLabel() }
                     .sharedBackgroundVisibility(.hidden)
+                #endif
             } }
         }
     }

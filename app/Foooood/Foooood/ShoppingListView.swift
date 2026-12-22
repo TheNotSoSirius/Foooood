@@ -41,13 +41,6 @@ struct ShoppingListView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                if items.isEmpty {
-                    Text("Add something above, or open a recipe and tap Add to List.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
 
                 if !toBuy.isEmpty && byAisle {
                     // Shopping now: the list in the order you walk the store.
@@ -106,6 +99,9 @@ struct ShoppingListView: View {
             .themedList()
             // Frozen top: the counts, the add field and Where to Buy stay put while the list scrolls.
             .frozenTop {
+                #if os(iOS)
+                KitchenPicker()
+                #endif
                     Masthead(leading: "\(toBuy.count) to buy", trailing: inCart.isEmpty ? nil : "\(inCart.count) in cart")
                     AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused,
                              suggest: { Autocomplete.groceries($0, exclude: Set(toBuy.map(\.key))) }, onSubmit: addTyped)
@@ -121,7 +117,7 @@ struct ShoppingListView: View {
                         .fontWeight(.semibold)
                     }
             }
-            .brandTitle("Shopping List", compact: true)
+            .brandTitle("Shopping List")
             .kitchenSwitcher()
             .navigationDestination(for: String.self) { key in
                 ItemPricesView(
@@ -154,9 +150,11 @@ struct ShoppingListView: View {
                 #if os(macOS)
                 ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                 #endif
-                // Today's date, left of the buttons (as on Tonight; it used to head the list).
+                #if os(macOS)
+                // Today's date, left of the buttons (as on Tonight). Mac only: the iPhone bar has no room.
                 ToolbarItem(placement: .trailingActions) { TodayLabel() }
                     .sharedBackgroundVisibility(.hidden)
+                #endif
                 ToolbarItem(placement: .trailingActions) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)

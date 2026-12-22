@@ -905,3 +905,4 @@ Claude/API use beyond the owner's).
   encryption declaration, account deletion (Phase 5), demo account, no owner-only setup. Real blockers: price
   sources must be official/licensed for a public app (not the Instacart/Chrome reads), YouTube API terms +
   search quota extension, recipe steps shortened + credited. Owner to get a legal check before launch.
+- 2026-12-22: iPhone Kitchen bar fix: List/At Home/Staples switch moved into each frozen header (KitchenPicker, iOS only); bar = logo + name left, buttons right; date in the Kitchen bar is Mac only; Mac keeps the switch in the bar's middle.
