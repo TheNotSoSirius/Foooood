@@ -132,7 +132,7 @@ struct AddField: View {
 }
 
 /// The top of a screen that stays put while the rest scrolls (owner's ask, 2026-12-22): the masthead, the add field
-/// and the main button, on the page color with a hairline under it. Used with .safeAreaInset(edge: .top).
+/// and the main button, on the page color with a hairline under it. Use .frozenTop { … }.
 struct FrozenHeader<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -148,6 +148,15 @@ struct FrozenHeader<Content: View>: View {
 }
 
 extension View {
+    /// A FrozenHeader above this screen's list. A plain stack, not .safeAreaInset: on the Mac a List under an
+    /// inset showed a blank gap the header's height on first load (2026-12-22).
+    func frozenTop<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
+        VStack(spacing: 0) {
+            FrozenHeader { header() }
+            self
+        }
+    }
+
     /// The add field as a card, for a FrozenHeader (it was a List row before).
     func addFieldCard() -> some View {
         padding(.horizontal, 14)

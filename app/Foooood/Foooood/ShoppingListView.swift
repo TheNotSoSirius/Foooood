@@ -42,7 +42,11 @@ struct ShoppingListView: View {
         AdaptiveNavigation {
             List {
                 if items.isEmpty {
-                    Section {} footer: { Text("Add something above, or open a recipe and tap Add to List.") }
+                    Text("Add something above, or open a recipe and tap Add to List.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
 
                 if !toBuy.isEmpty && byAisle {
@@ -101,8 +105,7 @@ struct ShoppingListView: View {
             }
             .themedList()
             // Frozen top: the counts, the add field and Where to Buy stay put while the list scrolls.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                FrozenHeader {
+            .frozenTop {
                     Masthead(leading: "\(toBuy.count) to buy", trailing: inCart.isEmpty ? nil : "\(inCart.count) in cart")
                     AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused,
                              suggest: { Autocomplete.groceries($0, exclude: Set(toBuy.map(\.key))) }, onSubmit: addTyped)
@@ -117,7 +120,6 @@ struct ShoppingListView: View {
                         .controlSize(.large)
                         .fontWeight(.semibold)
                     }
-                }
             }
             .brandTitle("Shopping List", compact: true)
             .kitchenSwitcher()

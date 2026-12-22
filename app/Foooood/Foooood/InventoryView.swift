@@ -33,14 +33,6 @@ struct InventoryView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Section {} footer: {
-                    if remindersDenied {
-                        Text("Reminders are off. Turn on notifications for Foooood in Settings to get them.")
-                    } else if !items.isEmpty {
-                        Text("Reminders at 9 am the day before and the morning of each use-by day.")
-                    }
-                }
-
                 if !soon.isEmpty {
                     Section {
                         ForEach(soon) { row($0) }
@@ -84,15 +76,22 @@ struct InventoryView: View {
             }
             .themedList()
             // Frozen top: the counts and the add field stay put while the list scrolls.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                FrozenHeader {
+            .frozenTop {
                     Masthead(leading: "The pantry",
                              trailing: soon.isEmpty ? "\(items.count) at home" : "\(items.count) at home · \(soon.count) use soon")
                     AddField(prompt: "Add something you bought today", text: $newItem, focus: $addFieldFocused,
                              suggest: { Autocomplete.groceries($0, boost: listItems.map(\.name), exclude: Set(items.map(\.key))) },
                              onSubmit: addTyped)
                         .addFieldCard()
-                }
+                    Group {
+                        if remindersDenied {
+                            Text("Reminders are off. Turn on notifications for Foooood in Settings to get them.")
+                        } else if !items.isEmpty {
+                            Text("Reminders at 9 am the day before and the morning of each use-by day.")
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             .brandTitle("At Home", compact: true)
             .kitchenSwitcher()

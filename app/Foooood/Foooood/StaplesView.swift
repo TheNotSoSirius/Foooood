@@ -122,14 +122,6 @@ struct StaplesView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Section {} footer: {
-                    if let addedCount {
-                        Text("Added \(addedCount) to your shopping list.")
-                    } else {
-                        Text("Things you always keep in the kitchen. Tap \(Image(systemName: "cart.badge.plus")) to put one on the list, \(Image(systemName: "house")) when you've bought it.")
-                    }
-                }
-
                 Section {
                     ForEach(store.names, id: \.self) { row($0) }
                         .onMove { store.move(from: $0, to: $1) }
@@ -160,8 +152,7 @@ struct StaplesView: View {
             }
             .themedList()
             // Frozen top: the counts, the add field and Add Missing stay put while the list scrolls.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                FrozenHeader {
+            .frozenTop {
                     Masthead(leading: "Kitchen staples",
                              trailing: missing.isEmpty ? "\(store.names.count) · all stocked" : "\(store.names.count) · \(missing.count) out")
                     AddField(prompt: "Add a staple", text: $newStaple, focus: $addFieldFocused,
@@ -171,6 +162,15 @@ struct StaplesView: View {
                         addFieldFocused = true
                     }
                     .addFieldCard()
+                    Group {
+                        if let addedCount {
+                            Text("Added \(addedCount) to your shopping list.")
+                        } else {
+                            Text("Things you always keep in the kitchen. Tap \(Image(systemName: "cart.badge.plus")) to put one on the list, \(Image(systemName: "house")) when you've bought it.")
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     if !missing.isEmpty {
                         Button(action: addMissing) {
                             Label("Add Missing to List (\(missing.count))", systemImage: "cart.badge.plus")
@@ -182,7 +182,6 @@ struct StaplesView: View {
                         .fontWeight(.semibold)
                         .sensoryFeedback(.success, trigger: addedCount) { _, new in new != nil }
                     }
-                }
             }
             .brandTitle("Staples", compact: true)
             .kitchenSwitcher()
