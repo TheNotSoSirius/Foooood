@@ -869,3 +869,4 @@ listing we already read for its price (matches the product, no extra crawling, n
   (.addFieldCard()) and main button on Kitchen List (Where to Buy), At Home, Staples (Add Missing); Tonight's
   Channels button + chips + offline/channel bars sit in a safeAreaInset above the cards. Shopping already pins its
   section headers; Search's field is already fixed; the recipe screen scrolls whole (its top is the photo).
+- 2026-12-22: Update Prices — a wrong-store stop (error LIKE '%is set to store %') no longer counts toward the 2 tries a day (COUNTS_AS_TRY in browser.ts; browser.test).

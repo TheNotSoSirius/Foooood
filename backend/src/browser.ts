@@ -1,7 +1,7 @@
 // "Update Prices" (2026-12-20): fruits & vegetables prices from Jewel-Osco and Walmart, read in the owner's own
 // browser on his always-on Mac by our Chrome extension (extension/), only when he taps the button in the app.
 //   POST /v1/price-refresh           ← app: queue a refresh for jewel + walmart; a store already updated today is
-//                                      skipped ("done_today"); failed tries are limited to REFRESHES_PER_DAY per store
+//                                      skipped ("done_today"); failed tries are limited to REFRESHES_PER_DAY per store (wrong-store stops don't count)
 //   GET  /v1/price-refresh           → app: each store's latest refresh (status, when, how many prices)
 //   GET  /admin/browser/next         → extension: claim the oldest queued refresh, or { job: null }
 //   POST /admin/browser/result       ← extension: one store's prices, or why it stopped (blocked / error)
@@ -14,6 +14,9 @@ import { parseSize, Size, unitPrice } from "./units";
 export const BROWSER_STORES = ["jewel", "walmart"] as const;
 export type BrowserStore = (typeof BROWSER_STORES)[number];
 export const REFRESHES_PER_DAY = 2;
+// A stop because the browser is set to another store ("Walmart is set to store 5402, not Bloomingdale (1553)")
+// doesn't use up a try: it reads one page and stops, and the owner fixes the store and taps again (2026-12-22).
+const COUNTS_AS_TRY = "status != 'expired' AND NOT (status = 'error' AND COALESCE(error, '') LIKE '%is set to store %')";
 const MAX_ITEMS = 1500;
 const QUEUED_EXPIRES_MIN = 30; // Mac asleep or Chrome closed: the request lapses instead of firing hours later
 const RUNNING_TIMEOUT_MIN = 20;
@@ -78,7 +81,7 @@ export async function requestRefresh(db: D1Database, body: { stores?: unknown },
     }
     const n =
       (await db
-        .prepare("SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND status != 'expired'")
+        .prepare(`SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND ${COUNTS_AS_TRY}`)
         .bind(store, dayStart)
         .first<{ n: number }>())?.n ?? 0;
     if (n >= REFRESHES_PER_DAY) {
@@ -110,7 +113,7 @@ export async function refreshStatus(db: D1Database, now = new Date(), expire = t
       .first<{ finished_at: string; accepted: number }>();
     const used =
       (await db
-        .prepare("SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND status != 'expired'")
+        .prepare(`SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND ${COUNTS_AS_TRY}`)
         .bind(store, dayStart)
         .first<{ n: number }>())?.n ?? 0;
     stores.push({

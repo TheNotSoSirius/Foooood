@@ -107,6 +107,17 @@ const main = async () => {
   r = await call("POST", "/v1/price-refresh", null, { stores: [job2.store_id] });
   ok(r.body.refreshes[0].status === "limit", "third try today refused");
 
+  // a wrong-store stop doesn't use up a try: fix the store in the browser and tap again
+  raw.exec("DELETE FROM price_refreshes");
+  for (let i = 0; i < 3; i++) {
+    r = await call("POST", "/v1/price-refresh", null, { stores: ["walmart"] });
+    ok(r.body.refreshes[0].status === "queued", `wrong store ${i + 1}: still allowed`);
+    const jw = (await call("GET", "/admin/browser/next", "tok")).body.job;
+    await call("POST", "/admin/browser/result", "tok", { id: jw.id, status: "error", error: "Walmart is set to store 5402, not Bloomingdale (1553)" });
+  }
+  const st2 = Object.fromEntries((await call("GET", "/v1/price-refresh")).body.stores.map((s: any) => [s.store_id, s]));
+  ok(st2.walmart.left_today === 2, `wrong-store stops leave both tries (${st2.walmart.left_today})`);
+
   // nobody picks up: queued request lapses after 30 min and doesn't count
   raw.exec("DELETE FROM price_refreshes");
   const t = new Date("2026-12-21T15:00:00Z");
