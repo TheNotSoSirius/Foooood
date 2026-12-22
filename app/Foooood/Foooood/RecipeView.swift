@@ -330,7 +330,9 @@ struct RecipeView: View {
     private func ingredientsSection(_ recipe: Recipe) -> some View {
         let stock = KitchenStock(inventory)
         return Section {
-            ForEach(Array(scaledIngredients(recipe).enumerated()), id: \.offset) { index, ingredient in
+            // Ids unique across the whole List ("ingredient-3", "step-3"): plain offsets repeat in every section,
+            // and on the Mac a servings change then mixed rows between sections (steps showing among ingredients).
+            ForEach(Array(scaledIngredients(recipe).enumerated()).map { ("ingredient-\($0.offset)", $0.offset, $0.element) }, id: \.0) { _, index, ingredient in
                 let checked = checkedIngredients.contains(index)
                 Button {
                     if checked { checkedIngredients.remove(index) } else { checkedIngredients.insert(index) }
@@ -389,7 +391,7 @@ struct RecipeView: View {
 
     private func stepsSection(_ recipe: Recipe) -> some View {
         Section {
-            ForEach(Array(recipe.steps.enumerated()), id: \.offset) { index, step in
+            ForEach(Array(recipe.steps.enumerated()).map { ("step-\($0.offset)", $0.offset, $0.element) }, id: \.0) { _, index, step in
                 HStack(alignment: .top, spacing: 12) {
                     Text("\(index + 1)")
                         .font(.system(.title, design: .serif).weight(.bold).monospacedDigit())
