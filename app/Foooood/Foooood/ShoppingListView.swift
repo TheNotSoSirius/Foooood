@@ -150,18 +150,18 @@ struct ShoppingListView: View {
                 #endif
             }
             .toolbar { if sectionActive {
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .trailingActions) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)
                         .help("The cheapest stores for everything on your list")
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .trailingActions) {
                     Button(byAisle ? "Plain List" : "Shop by Aisle", systemImage: byAisle ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
                         withAnimation { byAisle.toggle() }
                     }
                     .help("Group the list by the store's sections while you shop")
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .trailingActions) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Scan Receipt", systemImage: "receipt") { showingReceipt = true }
                         Button("Spending", systemImage: "chart.bar") { showingSpending = true }

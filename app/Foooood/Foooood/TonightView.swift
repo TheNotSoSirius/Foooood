@@ -64,12 +64,12 @@ struct TonightView: View {
             content
                 .brandTitle("Tonight")
                 .toolbar { if sectionActive {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .trailingActions) {
                         // Opens recipe Search here in Tonight (YouTube search, with your saved recipes until you type).
                         Button("Search", systemImage: "magnifyingglass") { showingSearch = true }
                             .help("Search YouTube for a recipe")
                     }
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .trailingActions) {
                         // Reads every channel from YouTube again now.
                         Button {
                             Task { await refresh() }
@@ -84,11 +84,11 @@ struct TonightView: View {
                         .help("Check your channels on YouTube for new videos")
                         .accessibilityLabel(refreshing ? "Refreshing" : "Refresh")
                     }
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .trailingActions) {
                         Button("This Week", systemImage: "calendar") { showingWeek = true }
                             .help("Your dinner plan for the next 7 days")
                     }
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .trailingActions) {
                         Menu("More", systemImage: "ellipsis.circle") {
                             Button("Favorites", systemImage: "star") { showingFavorites = true }
                             Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }

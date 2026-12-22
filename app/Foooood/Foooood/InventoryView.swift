@@ -89,7 +89,7 @@ struct InventoryView: View {
             .brandTitle("At Home", compact: true)
             .kitchenSwitcher()
             .toolbar { if sectionActive {
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .trailingActions) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Clear All", systemImage: "trash", role: .destructive) { confirmClear = true }
                             .disabled(items.isEmpty)

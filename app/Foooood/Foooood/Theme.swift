@@ -252,6 +252,18 @@ extension View {
     }
 }
 
+extension ToolbarItemPlacement {
+    /// A screen's buttons, on the right of the bar. On the Mac `.primaryAction` sits at the leading edge, right
+    /// beside the logo and name, so there it's `.automatic` (the trailing side); on iPhone it's `.primaryAction`.
+    static var trailingActions: ToolbarItemPlacement {
+        #if os(macOS)
+        .automatic
+        #else
+        .primaryAction
+        #endif
+    }
+}
+
 /// The app's logo and name, top left on every main screen.
 struct BrandMark: View {
     var compact = false

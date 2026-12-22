@@ -161,11 +161,11 @@ struct CatalogView: View {
                 // (owner's pick, option C, 2026-12-21). Guarded by sectionActive: the Mac keeps hidden tabs alive.
                 .toolbar { if sectionActive {
                     #if os(macOS)
-                    ToolbarItem(placement: .primaryAction) { typeMenu }
-                    ToolbarItem(placement: .primaryAction) { storeMenu }
-                    ToolbarItem(placement: .primaryAction) { macSearchField }
-                    ToolbarItem(placement: .primaryAction) { sortMenu }
-                    ToolbarItem(placement: .primaryAction) { UpdatePricesButton() }
+                    ToolbarItem(placement: .trailingActions) { typeMenu }
+                    ToolbarItem(placement: .trailingActions) { storeMenu }
+                    ToolbarItem(placement: .trailingActions) { macSearchField }
+                    ToolbarItem(placement: .trailingActions) { sortMenu }
+                    ToolbarItem(placement: .trailingActions) { UpdatePricesButton() }
                     #else
                     // Top left is the app's logo and name now, so the two menus sit on the right.
                     ToolbarItem(placement: .topBarTrailing) { typeMenu }

@@ -94,20 +94,20 @@ struct RecipeView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar { if sectionActive {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .trailingActions) {
                 Button(isSaved ? "Saved" : "Save", systemImage: isSaved ? "bookmark.fill" : "bookmark") {
                     toggleSaved()
                 }
                 .sensoryFeedback(.success, trigger: isSaved) { _, new in new }
                 .accessibilityHint(isSaved ? "Removes it from Saved" : "Keeps it in Saved")
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .trailingActions) {
                 PlanMenu(video: video)
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .trailingActions) {
                 Button("Watch on YouTube", systemImage: "play.rectangle") { openURL(video.url) }
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .trailingActions) {
                 ShareLink(item: video.url) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }

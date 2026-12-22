@@ -92,7 +92,7 @@ struct SpendingView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .trailingActions) {
                 Button("Scan Receipt", systemImage: "receipt") { showingReceipt = true }
             }
         }
