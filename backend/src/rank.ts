@@ -1,4 +1,4 @@
-// M4: Tonight's Top 3. Picks dinners (main dishes) from verified recipes and explains each pick.
+// M4: Tonight's Top picks (3 by default, the app asks for 10). Picks dinners (main dishes) from verified recipes and explains each pick.
 //
 // Score (higher is better), all from data we already have:
 //   performance  views per hour vs the channel's own usual pace (log scale), so a small channel's hit counts
@@ -16,7 +16,8 @@ import { isDisliked, likesRegion, NO_PREFS, Prefs } from "./prefs";
 import { DAY, HOUR, isoAgo, isVegRow, PLAYABLE_SQL, toApi, VideoRow } from "./videos";
 
 const WINDOW_DAYS = 60;
-const PICKS = 3;
+const DEFAULT_PICKS = 3;
+export const MAX_PICKS = 10;
 const MAX_MORE = 12;
 
 interface PoolRow extends VideoRow {
@@ -56,9 +57,10 @@ export interface Pick {
 
 export async function topPicks(
   db: D1Database,
-  opts: { top: string | null; favorites: string[]; avoid: string[]; now?: number; prefs?: Prefs; more?: number }
+  opts: { top: string | null; favorites: string[]; avoid: string[]; now?: number; prefs?: Prefs; more?: number; count?: number }
 ): Promise<Pick[]> {
   const now = opts.now ?? Date.now();
+  const PICKS = Math.max(1, Math.min(MAX_PICKS, Math.floor(opts.count ?? DEFAULT_PICKS) || DEFAULT_PICKS));
   const nowIso = new Date(now).toISOString();
 
   // Every playable video from approved channels in the window: used for each channel's usual pace.
@@ -125,7 +127,7 @@ export async function topPicks(
     })
     .filter((x): x is { v: PoolRow; score: number; perf: number; days: number } => x !== null);
 
-  // Skip earlier days' picks, unless that would leave fewer than three.
+  // Skip earlier days' picks, unless that would leave too few to fill the Top picks.
   const fresh = scored.filter((x) => !avoid.has(x.v.id));
   const candidates = fresh.length >= PICKS ? fresh : scored;
 
@@ -235,5 +237,5 @@ function reasonFor(
 /** ?avoid=id,id… : video IDs the app showed as picks on earlier days. */
 export function parseAvoid(raw: string | null): string[] {
   if (!raw) return [];
-  return [...new Set(raw.split(",").map((s) => s.trim()).filter((s) => /^[\w-]{3,32}$/.test(s)))].slice(0, 60);
+  return [...new Set(raw.split(",").map((s) => s.trim()).filter((s) => /^[\w-]{3,32}$/.test(s)))].slice(0, 120);
 }

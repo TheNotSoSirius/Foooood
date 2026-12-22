@@ -28,7 +28,7 @@ struct PreferencesView: View {
                         }
                     }
                 } footer: {
-                    Text("Longer dishes won't be chosen for Tonight's Top 3. They still appear in the list.")
+                    Text("Longer dishes won't be chosen for Tonight's Top 10. They still appear in the list.")
                 }
 
                 Section {
@@ -60,7 +60,7 @@ struct PreferencesView: View {
                 } header: {
                     Text("Never Show Me")
                 } footer: {
-                    Text("Recipes using these are hidden everywhere: Tonight, Top 3 and Search. Other names count too, so karela also hides bitter gourd, and onion hides pyaz.")
+                    Text("Recipes using these are hidden everywhere: Tonight, Top 10 and Search. Other names count too, so karela also hides bitter gourd, and onion hides pyaz.")
                 }
 
                 Section {
@@ -73,7 +73,7 @@ struct PreferencesView: View {
                 } header: {
                     Text("Regions I Like")
                 } footer: {
-                    Text("Dishes in these styles get a boost in Tonight's Top 3.")
+                    Text("Dishes in these styles get a boost in Tonight's Top 10.")
                 }
 
                 Section {

@@ -821,3 +821,6 @@ listing we already read for its price (matches the product, no extra crawling, n
   ones inside the 60-day window (playlistItems videoPublishedAt). /v1/tonight limit up to 150 (TONIGHT_MAX_LIMIT);
   app asks limit: 150. ensureVideos returns its YouTube call count; Tonight gives Claude only what's left of a
   45-call outbound budget (Cloudflare's 50/request), the 30-min cron reads the rest (150/day cap → backlog ~3 days).
+- 2026-12-21 (later): Top 10 instead of Top 3. /v1/tonight?picks=N (default 3, MAX_PICKS 10; rank.ts opts.count);
+  app sends picks: 10. pick_group value stays "top3" on the wire. Avoid list cap 60 → 120 (a week of 10/day).
+  Chip "Top 10", heading "Tonight's Top 10", badges Pick 1…10; user-facing "Top 3" text renamed everywhere.

@@ -160,7 +160,7 @@ struct RecipeView: View {
     private var cookedNote: String? {
         guard let record = kept, let last = record.lastCooked else { return nil }
         let times = record.cookedDates.count
-        return "Cooked \(times == 1 ? "once" : "\(times) times"), last \(last.formatted(.relative(presentation: .named))). It'll stay out of Tonight's Top 3 for two weeks."
+        return "Cooked \(times == 1 ? "once" : "\(times) times"), last \(last.formatted(.relative(presentation: .named))). It'll stay out of Tonight's Top 10 for two weeks."
     }
 
     /// Always within reach: add the ingredients to the list, or mark it cooked (keeps it out of the Top 3 for two weeks).

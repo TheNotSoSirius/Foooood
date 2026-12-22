@@ -10,7 +10,7 @@ import SwiftUI
 /// What Tonight's chips can show.
 enum TonightFilter: String, CaseIterable, Identifiable {
     case all = "All"
-    case top3 = "Top 3"
+    case top3 = "Top 10"
     case foodLab = "Your Food Lab"
     case favorites = "Favorites"
     case quick = "Under 30 min"
@@ -42,7 +42,7 @@ struct FeedItem: Identifiable {
     var id: String { video.id }
 }
 
-/// A run of cards under one heading ("Tonight's Top 3", "From Your Favorites"…). No heading when a chip is picked.
+/// A run of cards under one heading ("Tonight's Top 10", "From Your Favorites"…). No heading when a chip is picked.
 struct FeedGroup: Identifiable {
     var title: String?
     var color: Color = Theme.saffron

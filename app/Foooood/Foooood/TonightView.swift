@@ -2,7 +2,7 @@
 //  TonightView.swift
 //  Foooood
 //
-//  Tonight's Top 3 dinner picks, then recent recipes from the approved channels (favorites first).
+//  Tonight's Top 10 dinner picks, then recent recipes from the approved channels (favorites first).
 //  Picks shown on earlier days are sent as `avoid` so they aren't repeated for a week (PickHistory).
 //
 
@@ -21,7 +21,7 @@ struct TonightView: View {
     @State private var phase: LoadPhase<[FeedVideo]>
     @State private var showingFavorites = false
     @State private var warnings: [String] = []
-    /// Tonight's Top 3 (server-ranked; not repeated in the list).
+    /// Tonight's Top 10 (server-ranked; not repeated in the list).
     @State private var picks: [FeedVideo] = []
     private let history = PickHistory()
     @Query private var inventory: [InventoryItem]
@@ -29,7 +29,7 @@ struct TonightView: View {
     @State private var filter: TonightFilter = .all
     /// The dish whose ingredients are being added to the shopping list (from a card's menu).
     @State private var addingToList: FeedVideo?
-    /// The Top 3 last time Tonight loaded; a different Top 3 shows "New Tonight" in the masthead.
+    /// The Top 10 last time Tonight loaded; a different Top 10 shows "New Tonight" in the masthead.
     @AppStorage("lastSeenTop3") private var lastSeenTop3 = ""
     @State private var isNewTop3 = false
     /// Refresh: true while the channels are being checked, then a short note on what changed.
@@ -125,8 +125,8 @@ struct TonightView: View {
             if case .loaded = phase, !changedSinceLoad { return }
             await load()
         }
-        // The other device's Top 3 history or cooked dishes arrived: if that changes what to avoid, ask again,
-        // so both devices show the same Top 3.
+        // The other device's Top 10 history or cooked dishes arrived: if that changes what to avoid, ask again,
+        // so both devices show the same Top 10.
         // Every hour while the app is open (also after waking from sleep): checked every 5 minutes.
         .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in
             guard case .loaded = phase, !refreshing, let loadedAt, Date.now.timeIntervalSince(loadedAt) >= 3600 else { return }
@@ -142,7 +142,7 @@ struct TonightView: View {
     private var reloadKey: String { favorites.sortedIDs.joined(separator: ",") + "|" + prefs.signature }
     @State private var loadedKey: String?
     @State private var loadedAvoid: [String] = []
-    /// Earlier days' picks (from both devices) and anything cooked in the last two weeks stay out of the Top 3.
+    /// Earlier days' picks (from both devices) and anything cooked in the last two weeks stay out of the Top 10.
     private var currentAvoid: [String] { Array(Set(history.avoidList() + context.recentlyCookedIDs())).sorted() }
     private var changedSinceLoad: Bool { loadedKey != nil && loadedKey != reloadKey }
 
@@ -174,7 +174,7 @@ struct TonightView: View {
 
     private var stock: KitchenStock { KitchenStock(inventory) }
 
-    /// Unique by id, keeping the first (the Top 3 come first).
+    /// Unique by id, keeping the first (the Top 10 come first).
     private func unique(_ videos: [FeedVideo]) -> [FeedVideo] {
         var seen = Set<String>()
         return videos.filter { seen.insert($0.id).inserted }
@@ -279,7 +279,7 @@ struct TonightView: View {
         .sensoryFeedback(.success, trigger: isNewTop3) { _, new in new }
     }
 
-    /// The cards to show for a chip, in Tonight's order: Planned, Top 3, Use It Up, Your Food Lab and
+    /// The cards to show for a chip, in Tonight's order: Planned, Top 10, Use It Up, Your Food Lab and
     /// the other favorites, then the rest of your channels. Your Food Lab always leads among favorites.
     private func groups(_ videos: [FeedVideo], filter: TonightFilter) -> [FeedGroup] {
         let isTop = { (v: FeedVideo) in v.channel.id == FavoritesStore.topChannelID }
@@ -302,14 +302,14 @@ struct TonightView: View {
 
         switch filter {
         case .all:
-            // Each dish once: the first group it belongs to keeps it (the Top 3 always keep theirs).
+            // Each dish once: the first group it belongs to keeps it (the Top 10 always keep theirs).
             var seen = Set<String>()
             func keep(_ items: [FeedItem]) -> [FeedItem] { items.filter { seen.insert($0.id).inserted } }
             let planned = plannedTonight.map { FeedItem(video: $0, badge: "Planned") }
             seen.formUnion(top3.map(\.id))
             let groups = [
                 FeedGroup(title: "Planned for Tonight", items: planned),
-                FeedGroup(title: "Tonight's Top 3", items: top3Items),
+                FeedGroup(title: "Tonight's Top 10", items: top3Items),
                 FeedGroup(title: "Use It Up", color: Theme.chili, items: keep(useItUp)),
                 FeedGroup(title: "From Your Favorites", items: keep(plain(favoriteVideos))),
                 FeedGroup(title: favoriteVideos.isEmpty && top3.isEmpty ? "Your Channels" : "More From Your Channels",
@@ -438,7 +438,7 @@ struct TonightView: View {
         let key = reloadKey
         if case .loaded = previous {} else { phase = .loading }
         do {
-            // Earlier days' picks and anything cooked in the last two weeks stay out of the Top 3.
+            // Earlier days' picks and anything cooked in the last two weeks stay out of the Top 10.
             let avoid = currentAvoid
             loadedAvoid = avoid
             let response = try await api.tonight(
@@ -448,11 +448,12 @@ struct TonightView: View {
                 avoid: avoid,
                 preferences: prefs.queryItems,
                 morePicks: 9,
-                fresh: fresh
+                fresh: fresh,
+                picks: 10
             )
             warnings = response.warnings
             picks = response.picks ?? []
-            // Only the Top 3 count as "shown" (the extra favorites' cards may never be swiped to).
+            // Only the Top 10 count as "shown" (the extra favorites' cards may never be swiped to).
             history.record(picks.filter { $0.pickGroup != "favorite" }.map(\.id))
             let top3Signature = picks.filter { $0.pickGroup != "favorite" }.map(\.id).joined(separator: ",")
             if !top3Signature.isEmpty, top3Signature != lastSeenTop3 {
