@@ -341,8 +341,8 @@ struct HouseholdView: View {
                         Text("Send this to them. In Foooood they tap I Have an Invite Code. Works once, for 7 days.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        ShareLink(item: HouseholdStore.inviteMessage(code: householdInvite.code),
-                                  subject: Text("Join my household on Foooood")) {
+                        ShareLink(item: HouseholdStore.inviteMessage(code: householdInvite.code, from: store.household?.name),
+                                  subject: Text("Create your household on Foooood")) {
                             Label("Send", systemImage: "square.and.arrow.up")
                         }
                     }
@@ -438,14 +438,14 @@ struct JoinHouseholdSections: View {
     private var joinPicker: some View {
         Section {
             Picker("Join", selection: $mode) {
-                Text("Join With an Invite").tag(0)
+                Text("Create a Household").tag(0)
                 Text("Add This Device").tag(1)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
         } footer: {
             Text(mode == 0
-                 ? "Starting a household for your home, with the invite code you were sent."
+                 ? "Creates a new household for your home, with the invite code you were sent."
                  : "Your household already uses Foooood: on one of its devices, open Household › Add a Device for a 6-digit code.")
         }
     }
@@ -469,7 +469,7 @@ struct JoinHouseholdSections: View {
                 Button {
                     Task { await joinWithInvite() }
                 } label: {
-                    if busy { ProgressView() } else { Text("Join") }
+                    if busy { ProgressView() } else { Text("Create Household") }
                 }
                 .disabled(busy || code.count < 8 || name.trimmingCharacters(in: .whitespaces).isEmpty || address.count < 8)
             } footer: {
@@ -640,7 +640,7 @@ struct WelcomeFlow: View {
                 JoinHouseholdSections(startMode: mode, showsPicker: false)
             }
             .formStyle(.grouped)
-            .navigationTitle(mode == 0 ? "Join With an Invite" : "Add This Device")
+            .navigationTitle(mode == 0 ? "Create Your Household" : "Add This Device")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Back") { step = .start }

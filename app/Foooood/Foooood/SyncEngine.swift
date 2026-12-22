@@ -605,16 +605,19 @@ final class HouseholdStore {
         """
     }
 
-    /// The text sent with a household invite code.
-    static func inviteMessage(code: String) -> String {
+    /// The text sent with a household invite code: the person creates their own household (owner, 2026-12-22).
+    /// `from` is the inviting household's current name.
+    static func inviteMessage(code: String, from: String?) -> String {
         let install = AppConfig.installURL.map { "1. Install Foooood: \($0.absoluteString)" }
             ?? "1. Install Foooood (I'll send you the link)."
+        let who = from.map { "\($0) invited you to Foooood!" } ?? "You're invited to Foooood!"
         return """
-        Join my household on Foooood! It picks vegetarian dinner ideas from YouTube cooking channels, with the recipe and what you already have at home.
+        \(who) It picks vegetarian dinner ideas from YouTube cooking channels, with the recipe and what you already have at home. This code creates a new household for your home, with its own channels and lists.
 
         \(install)
         2. Open it and tap I Have an Invite Code.
         3. Enter this code: \(code)
+        4. Give your household a name and enter your home address.
 
         The code works once and expires in 7 days.
         """
