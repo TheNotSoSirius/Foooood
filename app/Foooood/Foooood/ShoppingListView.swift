@@ -150,6 +150,9 @@ struct ShoppingListView: View {
                 #endif
             }
             .toolbar { if sectionActive {
+                #if os(macOS)
+                ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
+                #endif
                 ToolbarItem(placement: .trailingActions) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)

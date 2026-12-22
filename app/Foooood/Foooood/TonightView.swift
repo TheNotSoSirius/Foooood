@@ -64,6 +64,9 @@ struct TonightView: View {
             content
                 .brandTitle("Tonight")
                 .toolbar { if sectionActive {
+                    #if os(macOS)
+                    ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
+                    #endif
                     ToolbarItem(placement: .trailingActions) {
                         // Opens recipe Search here in Tonight (YouTube search, with your saved recipes until you type).
                         Button("Search", systemImage: "magnifyingglass") { showingSearch = true }

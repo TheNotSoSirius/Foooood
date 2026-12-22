@@ -161,6 +161,7 @@ struct CatalogView: View {
                 // (owner's pick, option C, 2026-12-21). Guarded by sectionActive: the Mac keeps hidden tabs alive.
                 .toolbar { if sectionActive {
                     #if os(macOS)
+                    ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                     ToolbarItem(placement: .trailingActions) { typeMenu }
                     ToolbarItem(placement: .trailingActions) { storeMenu }
                     ToolbarItem(placement: .trailingActions) { macSearchField }

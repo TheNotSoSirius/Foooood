@@ -89,6 +89,9 @@ struct InventoryView: View {
             .brandTitle("At Home", compact: true)
             .kitchenSwitcher()
             .toolbar { if sectionActive {
+                #if os(macOS)
+                ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
+                #endif
                 ToolbarItem(placement: .trailingActions) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Clear All", systemImage: "trash", role: .destructive) { confirmClear = true }
