@@ -188,13 +188,6 @@ struct ItemPricesView: View {
 
     var body: some View {
         List {
-            #if os(macOS)
-            // The Mac has no title bar text (the logo sits there), so the item's name heads the page.
-            Text(name.capitalized(with: .current))
-                .dishTitle(.title2)
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            #endif
             if let matches, matches.matches.isEmpty, matches.maybe.isEmpty {
                 ContentUnavailableView {
                     Label("No prices yet", systemImage: "tag")
@@ -258,6 +251,13 @@ struct ItemPricesView: View {
             }
         }
         .themedList()
+        #if os(macOS)
+        // The Mac has no title text in its bar (the logo sits there): the item's name stays put above the prices.
+        .frozenTop {
+            Text(name.capitalized(with: .current))
+                .dishTitle(.title2)
+        }
+        #endif
         .sectionTitle(name.capitalized(with: .current))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
