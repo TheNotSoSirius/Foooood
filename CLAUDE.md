@@ -803,3 +803,11 @@ listing we already read for its price (matches the product, no extra crawling, n
   catalog() to every group/kind (old saved names merge at once), to Claude's answers before saving (validated with
   ITEM_RE BEFORE canonicalizing), and to fallbackItem. nameItems' prompt lists up to 400 groups already in use so
   Claude reuses them.
+- 2026-12-21 Tonight redesigned as a YouTube-style feed (owner picked option B): TonightView = ScrollView with
+  Masthead, FilterChips (All · Top 3 · Your Food Lab · Favorites · Under 30 min · Use It Up · Have It) and
+  LazyVGrid of FeedCards (1 per row on iPhone, adaptive min 280 on Mac). FeedCard.swift: 16:9 thumbnail + duration,
+  corner badge (Pick N / Planned / Use it up), ChannelAvatar (initials; Food Lab saffron), serif title, meta line
+  with Have N/M. Order in All: Planned → Top 3 → Use It Up → favorites (Food Lab first) → other channels, each dish
+  once. Cook From What I Have toolbar button replaced by the Have It chip. Swipe-to-favorite gone (not a List);
+  card context menu = favorite toggle, Plan/Remove for Tonight, Add Ingredients to List. PickCarousel/PickCard/
+  PickRow removed (VideoRow still used by Search/Saved).
