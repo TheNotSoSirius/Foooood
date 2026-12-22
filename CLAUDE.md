@@ -847,3 +847,6 @@ listing we already read for its price (matches the product, no extra crawling, n
   App: sidebar hides channels with 0 videos tonight (except the picked one and ones added from suggestions),
   "Suggested · Indian/International" sections with Subscribe buttons; Unsubscribe in the context menu of channels
   added from suggestions.
+- 2026-12-22: rule — on the Mac every screen's toolbar buttons sit at the right edge: each toolbar with
+  .trailingActions items starts with `#if os(macOS) ToolbarSpacer(.flexible) #endif` (Tonight, Shopping, Kitchen
+  list/At Home/Staples, Recipe, Spending). Sheets use confirmation/cancellation placements. Add it to new screens.

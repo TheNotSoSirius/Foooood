@@ -94,6 +94,9 @@ struct RecipeView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar { if sectionActive {
+            #if os(macOS)
+            ToolbarSpacer(.flexible) // the buttons sit at the right edge, away from the back button and logo
+            #endif
             ToolbarItem(placement: .trailingActions) {
                 Button(isSaved ? "Saved" : "Save", systemImage: isSaved ? "bookmark.fill" : "bookmark") {
                     toggleSaved()
