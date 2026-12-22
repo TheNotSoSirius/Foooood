@@ -981,3 +981,5 @@ Claude/API use beyond the owner's).
   can_invite_households, primary_device, devices[].is_primary. App: Household screen shows "Main" on that device,
   hides add/remove/approve elsewhere ("Only <Mac> can add or remove devices"), and a Send button with
   HouseholdStore.deviceInviteMessage(code:household:approver:) next to the 6-digit code.
+- 2026-12-22 MERGED WorkingBranch → main as f5ff118 (10 commits: households steps 1–3, main device, invite messages,
+  fewer YouTube reads). Push status after first cron: 10 channels confirmed by the hub.
