@@ -53,7 +53,7 @@ struct SavedShelf: View {
             } description: {
                 Text(list == .saved
                      ? "Search for a dish above, or tap the bookmark on any recipe to keep it here."
-                     : "Tap “I Cooked This” on a recipe. Cooked dishes stay out of Tonight's Top 3 for two weeks.")
+                     : "Tap “I Cooked This” on a recipe. Cooked dishes stay out of Tonight's Top 10 for two weeks.")
             }
         } else {
             List {

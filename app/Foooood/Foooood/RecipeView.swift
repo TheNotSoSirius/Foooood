@@ -94,20 +94,23 @@ struct RecipeView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar { if sectionActive {
-            ToolbarItem(placement: .primaryAction) {
+            #if os(macOS)
+            ToolbarSpacer(.flexible) // the buttons sit at the right edge, away from the back button and logo
+            #endif
+            ToolbarItem(placement: .trailingActions) {
                 Button(isSaved ? "Saved" : "Save", systemImage: isSaved ? "bookmark.fill" : "bookmark") {
                     toggleSaved()
                 }
                 .sensoryFeedback(.success, trigger: isSaved) { _, new in new }
                 .accessibilityHint(isSaved ? "Removes it from Saved" : "Keeps it in Saved")
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .trailingActions) {
                 PlanMenu(video: video)
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .trailingActions) {
                 Button("Watch on YouTube", systemImage: "play.rectangle") { openURL(video.url) }
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .trailingActions) {
                 ShareLink(item: video.url) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -160,7 +163,7 @@ struct RecipeView: View {
     private var cookedNote: String? {
         guard let record = kept, let last = record.lastCooked else { return nil }
         let times = record.cookedDates.count
-        return "Cooked \(times == 1 ? "once" : "\(times) times"), last \(last.formatted(.relative(presentation: .named))). It'll stay out of Tonight's Top 3 for two weeks."
+        return "Cooked \(times == 1 ? "once" : "\(times) times"), last \(last.formatted(.relative(presentation: .named))). It'll stay out of Tonight's Top 10 for two weeks."
     }
 
     /// Always within reach: add the ingredients to the list, or mark it cooked (keeps it out of the Top 3 for two weeks).
@@ -327,7 +330,9 @@ struct RecipeView: View {
     private func ingredientsSection(_ recipe: Recipe) -> some View {
         let stock = KitchenStock(inventory)
         return Section {
-            ForEach(Array(scaledIngredients(recipe).enumerated()), id: \.offset) { index, ingredient in
+            // Ids unique across the whole List ("ingredient-3", "step-3"): plain offsets repeat in every section,
+            // and on the Mac a servings change then mixed rows between sections (steps showing among ingredients).
+            ForEach(Array(scaledIngredients(recipe).enumerated()).map { ("ingredient-\($0.offset)", $0.offset, $0.element) }, id: \.0) { _, index, ingredient in
                 let checked = checkedIngredients.contains(index)
                 Button {
                     if checked { checkedIngredients.remove(index) } else { checkedIngredients.insert(index) }
@@ -386,7 +391,7 @@ struct RecipeView: View {
 
     private func stepsSection(_ recipe: Recipe) -> some View {
         Section {
-            ForEach(Array(recipe.steps.enumerated()), id: \.offset) { index, step in
+            ForEach(Array(recipe.steps.enumerated()).map { ("step-\($0.offset)", $0.offset, $0.element) }, id: \.0) { _, index, step in
                 HStack(alignment: .top, spacing: 12) {
                     Text("\(index + 1)")
                         .font(.system(.title, design: .serif).weight(.bold).monospacedDigit())

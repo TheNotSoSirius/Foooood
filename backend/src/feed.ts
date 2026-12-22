@@ -1,16 +1,19 @@
 // M2: the two live ways into Foooood. Both read YouTube on demand and cache for at most 30 days.
-//   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 6 hours)
+//   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 1 hour; Refresh reads them now)
 //   Search:  one search.list call per new query (100/day bucket), reused for 24 hours
 
-import { playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
+import { channelsByIds, playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
 import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, HOUR, isoAgo, isoIn, isVegRow, loadVideos, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 import { matchesQuery } from "./match";
-import { Candidate, ClaudeConfig, withRecipes } from "./recipes";
+import { Candidate, ClaudeConfig, EXTRACT_PER_REQUEST, withRecipes } from "./recipes";
 import { parseAvoid, topPicks } from "./rank";
 import { isDisliked, NO_PREFS, Prefs } from "./prefs";
 
-const UPLOADS_PER_CHANNEL = 10;
+const UPLOADS_PER_CHANNEL = 50;      // YouTube's most per call, same 1 unit as 10
+const TONIGHT_MAX_LIMIT = 150;       // the app asks for up to 150 videos in the list
+const OUTBOUND_BUDGET = 45;          // Cloudflare allows 50 outbound calls per request; YouTube calls come first
+const UPLOADS_REUSE_HOURS = 1;       // a channel's uploads are read again after an hour, or on every Refresh
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
 const SEARCH_CACHE_HOURS = 24;
 export const SEARCH_SOFT_LIMIT = 90; // of YouTube's 100 search.list calls per day; keeps a margin
@@ -21,9 +24,9 @@ export class FeedError extends Error {
   }
 }
 
-const clampLimit = (raw: string | null, dflt: number) => {
+const clampLimit = (raw: string | null, dflt: number, max = 50) => {
   const n = Number(raw ?? dflt);
-  return Number.isFinite(n) ? Math.min(50, Math.max(1, Math.floor(n))) : dflt;
+  return Number.isFinite(n) ? Math.min(max, Math.max(1, Math.floor(n))) : dflt;
 };
 
 // ---------------------------------------------------------------- Tonight
@@ -33,6 +36,38 @@ interface ChannelRef {
   name: string;
   uploads_playlist_id: string;
   stale: number;
+  logo_stale: number;
+}
+
+const LOGO_RECHECK_DAYS = 7;
+
+/** The channel's picture: the 240px one (sharp at 34pt on 3× screens), https only. */
+export const channelLogo = (t: Record<string, { url?: string } | undefined> | undefined): string | null => {
+  const url = t?.medium?.url ?? t?.high?.url ?? t?.default?.url;
+  return typeof url === "string" && /^https:\/\/[^\s"']{8,600}$/.test(url) ? url : null;
+};
+
+/** Reads the pictures of channels not checked this week (1 unit per 50). Returns the YouTube calls made. */
+async function refreshChannelLogos(db: D1Database, key: string, ids: string[], warnings: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  try {
+    const { channels, calls } = await channelsByIds(ids, key);
+    await addQuota(db, "units", calls);
+    const logos = new Map(channels.map((c) => [c.id, channelLogo(c.snippet?.thumbnails)]));
+    const now = new Date().toISOString();
+    // Every asked-for channel is marked checked, found or not, so a missing one isn't asked about every hour.
+    await db.batch(
+      ids.map((id) =>
+        db
+          .prepare("UPDATE channels SET logo_url = COALESCE(?2, logo_url), logo_checked_at = ?3 WHERE id = ?1")
+          .bind(id, logos.get(id) ?? null, now)
+      )
+    );
+    return calls;
+  } catch (e) {
+    warnings.push(`Channel pictures: ${(e as Error).message}`);
+    return 1;
+  }
 }
 
 /** Parse ?favorites=UC…,UC… (the app keeps the list; the server only uses it for ordering). */
@@ -51,29 +86,40 @@ export async function tonight(
   claude: ClaudeConfig = { key: "" },
   avoidRaw: string | null = null,
   prefs: Prefs = NO_PREFS,
-  moreRaw: string | null = null
+  moreRaw: string | null = null,
+  freshRaw: string | null = null,
+  picksRaw: string | null = null
 ) {
-  const limit = clampLimit(limitRaw, 20);
+  const limit = clampLimit(limitRaw, 20, TONIGHT_MAX_LIMIT);
+  let youtubeCalls = 0;
+  // The app's Refresh asks for fresh=1: every channel is read from YouTube again now (1 unit each).
+  const fresh = freshRaw === "1" ? 1 : 0;
   const favorites = parseFavorites(favoritesRaw);
   const top = parseFavorites(topChannelRaw)[0] ?? null;
   const channels = (
     await db
       .prepare(
         `SELECT id, name, uploads_playlist_id,
-                (uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', '-6 hours')) AS stale
+                (logo_checked_at IS NULL OR logo_checked_at < datetime('now', '-${LOGO_RECHECK_DAYS} days')) AS logo_stale,
+                (?2 = 1 OR uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', ?1)) AS stale
            FROM channels
           WHERE approved = 1 AND enabled = 1 AND uploads_playlist_id IS NOT NULL`
       )
+      .bind(`-${UPLOADS_REUSE_HOURS} hours`, fresh)
       .all<ChannelRef>()
   ).results;
 
   const warnings: string[] = [];
+  // Channel pictures for the app, re-read weekly (one call for up to 50 channels).
+  youtubeCalls += await refreshChannelLogos(db, key, channels.filter((c) => c.logo_stale).map((c) => c.id), warnings);
   const stale = channels.filter((c) => c.stale);
   if (stale.length) {
     const settled = await Promise.allSettled(
-      stale.map((c) => playlistVideoIds(c.uploads_playlist_id, key, UPLOADS_PER_CHANNEL))
+      // Only uploads inside Tonight's 60-day window: older ones would never be shown.
+      stale.map((c) => playlistVideoIds(c.uploads_playlist_id, key, UPLOADS_PER_CHANNEL, isoAgo(TONIGHT_WINDOW_DAYS * DAY)))
     );
     await addQuota(db, "units", stale.length);
+    youtubeCalls += stale.length;
     const ids: string[] = [];
     const checked: string[] = [];
     settled.forEach((r, i) => {
@@ -85,7 +131,7 @@ export async function tonight(
       }
     });
     try {
-      await ensureVideos(db, key, ids);
+      youtubeCalls += await ensureVideos(db, key, ids);
       if (checked.length) {
         await db.batch(
           checked.map((id) =>
@@ -105,7 +151,7 @@ export async function tonight(
   const favFirst = "(v.channel_id = ?4) DESC, " + (favorites.length ? `(v.channel_id IN (${favMarks})) DESC, ` : "");
   const rows = await db
     .prepare(
-      `SELECT v.*, 1 AS approved_channel
+      `SELECT v.*, 1 AS approved_channel, c.logo_url AS channel_logo
          FROM videos v JOIN channels c ON c.id = v.channel_id
         WHERE c.approved = 1 AND c.enabled = 1 AND ${PLAYABLE_SQL} AND v.published_at > ?2
         ORDER BY ${favFirst}v.published_at DESC
@@ -114,12 +160,16 @@ export async function tonight(
     .bind(new Date().toISOString(), isoAgo(TONIGHT_WINDOW_DAYS * DAY), limit * 3, top, ...favorites)
     .all<VideoRow>();
   const candidates: Candidate[] = rows.results.filter(isVegRow).map((row) => ({ row }));
-  const { results: listed, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit);
+  // Claude reads what's left of the outbound budget now; the cron reads the rest within the hour.
+  const maxReads = Math.max(0, Math.min(EXTRACT_PER_REQUEST, OUTBOUND_BUDGET - youtubeCalls));
+  const { results: listed, claude: claudeOutcome } = await withRecipes(db, claude, candidates, limit, maxReads);
 
   // M4: Tonight's Top 3, chosen from all verified recipes; they aren't repeated in the list below.
   // ?more=N adds up to N more top dinners from the favorite channels after the Top 3 (the app's swipeable cards).
   const more = Number(moreRaw ?? 0) || 0;
-  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw), prefs, more })).map((p) => p.video);
+  // ?picks=N: how many Top picks (default 3, at most 10; the app asks for 10).
+  const count = Number(picksRaw ?? 0) || undefined;
+  const picks = (await topPicks(db, { top, favorites, avoid: parseAvoid(avoidRaw), prefs, more, count })).map((p) => p.video);
   const pickIds = new Set(picks.map((p) => p.id));
   const results = listed.filter((v) => !pickIds.has(v.id) && !isDisliked(v, prefs.dislikes));
 

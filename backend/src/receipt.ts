@@ -13,7 +13,7 @@ const MAX_IMAGES = 6;
 const MAX_IMAGE_CHARS = 2_000_000; // base64 per image (~1.5 MB)
 const MEDIA = ["image/jpeg", "image/png", "image/webp"];
 const DEFAULT_RECEIPT_CAP = 10; // Claude calls per day
-const STORES = ["aldi", "patel", "jewel", "walmart", "costco", "other"] as const;
+const STORES = ["aldi", "patel", "jewel", "walmart", "costco", "woodmans", "other"] as const;
 
 export interface ReceiptItem {
   name: string;
@@ -30,7 +30,7 @@ const TOOL = {
   input_schema: {
     type: "object",
     properties: {
-      store: { type: "string", enum: [...STORES], description: "aldi, patel (Patel Brothers), jewel (Jewel-Osco), walmart, costco, or other." },
+      store: { type: "string", enum: [...STORES], description: "aldi, patel (Patel Brothers), jewel (Jewel-Osco), walmart, costco, woodmans (Woodman's Markets / Woodman's Food Market), or other." },
       store_name: { type: "string", description: "The store's name as printed." },
       date: { type: ["string", "null"], description: "Purchase date as YYYY-MM-DD, or null if not printed." },
       total: { type: ["number", "null"], description: "The receipt total paid, or null." },

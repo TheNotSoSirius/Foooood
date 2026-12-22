@@ -3,6 +3,7 @@
 // later "Items" responses. The adapter searches the way a person does (type in the search box, press Enter, scroll
 // twice) and reads every product object (__typename "ItemsItem") in the page's own GraphQL responses.
 // The local store comes from the saved profile (picked during capture).
+// Woodman's (shopwoodmans.com) is the same Instacart storefront: instacartAdapter() serves both.
 
 import type { Page, Response } from "playwright";
 import type { AdapterContext, ResultItem, StoreAdapter } from "../types";
@@ -20,6 +21,7 @@ interface AldiItem {
   productCanonicalUrl?: { canonicalUrl?: string | null } | null;
   availability?: { available?: boolean | null } | null;
   price?: { viewSection?: { priceValueString?: string | null; priceString?: string | null; fullPriceString?: string | null } | null } | null;
+  viewSection?: { itemImage?: { url?: string | null } | null } | null;
 }
 
 const money = (s: string | null | undefined): number | null => {
@@ -77,6 +79,7 @@ export function toResult(it: AldiItem, term: string): ResultItem | null {
     regular_price: full !== null && full > price ? full : null,
     in_stock: typeof it.availability?.available === "boolean" ? it.availability.available : null,
     url: it.productCanonicalUrl?.canonicalUrl ?? null,
+    image_url: /^https:\/\//.test(it.viewSection?.itemImage?.url ?? "") ? it.viewSection!.itemImage!.url! : null,
   };
 }
 
@@ -102,15 +105,21 @@ export function nameMatches(name: string, term: string): boolean {
  * "shop" ids (e.g. Delivery vs Pickup, which are priced differently). store_ref is "<location>" or
  * "<location>:<shopId>" (e.g. "20764:360185"). Returns an error message, or null when it's fine / nothing to compare.
  */
-export function wrongStore(locations: Set<string>, expected: string | null, shops: Set<string> = new Set()): string | null {
+export function wrongStore(
+  locations: Set<string>,
+  expected: string | null,
+  shops: Set<string> = new Set(),
+  label = "Aldi",
+  storeId = "aldi"
+): string | null {
   if (!expected) return null;
   const [loc, shop] = expected.split(":");
-  const fix = "Run `npm run capture -- aldi`, pick your store and Pickup again, search once, then close the window.";
+  const fix = `Run \`npm run capture -- ${storeId}\`, pick your store and In-Store again, search once, then close the window.`;
   if (locations.size && !locations.has(loc)) {
-    return `priced at Aldi location ${[...locations].join(", ")}, but your store is ${loc}. ${fix}`;
+    return `priced at ${label} location ${[...locations].join(", ")}, but your store is ${loc}. ${fix}`;
   }
   if (shop && shops.size && !shops.has(shop)) {
-    return `priced under Aldi shop ${[...shops].join(", ")}, but yours is ${shop} (Pickup vs Delivery prices differ). ${fix}`;
+    return `priced under ${label} shop ${[...shops].join(", ")}, but yours is ${shop} (In-Store, Pickup and Delivery prices differ). ${fix}`;
   }
   return null;
 }
@@ -142,6 +151,40 @@ export function resultsFor(bodies: unknown[], term: string): ResultItem[] {
   return out;
 }
 
+/** A store section read in full ("Fresh Vegetables"): its page slug and the term its prices are filed under. */
+export interface Section {
+  slug: string;
+  term: string;
+}
+
+/** Every product in a section's responses, de-duplicated, filed under the section's term. */
+export function sectionResults(bodies: unknown[], term: string): ResultItem[] {
+  const seen = new Set<string>();
+  const out: ResultItem[] = [];
+  for (const body of bodies) {
+    for (const it of parseItemsResponse(body)) {
+      const r = toResult(it, term);
+      if (!r || seen.has(r.store_product_id)) continue;
+      seen.add(r.store_product_id);
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+/** How many products the section says it has: the item ids in its "CollectionProducts" response. */
+export function sectionSize(bodies: unknown[], location: string | null): number | null {
+  let best: number | null = null;
+  for (const b of bodies) {
+    const s = JSON.stringify(b);
+    if (!s.includes('"collectionProducts"')) continue;
+    const re = location ? new RegExp(`"items_${location}-\\d+"`, "g") : /"items_\d+-\d+"/g;
+    const n = new Set(s.match(re) ?? []).size;
+    if (n && (best === null || n > best)) best = n;
+  }
+  return best;
+}
+
 // ---------------------------------------------------------------- browser part
 
 const isGraphql = (res: Response) => res.url().includes("/graphql");
@@ -151,7 +194,7 @@ async function searchOnce(page: Page, ctx: AdapterContext, term: string, shops: 
   const pending: Promise<void>[] = [];
   const onResponse = (res: Response) => {
     if (!isGraphql(res) || res.status() !== 200) return;
-    if (/operationName=(SearchResultsPlacements|Items)/.test(res.url())) {
+    if (/operationName=(SearchResultsPlacements|Items|CollectionProducts)/.test(res.url())) {
       const shop = shopIdOf(res.url());
       if (shop) shops.add(shop);
     }
@@ -183,11 +226,93 @@ async function searchOnce(page: Page, ctx: AdapterContext, term: string, shops: 
   return bodies;
 }
 
-export const aldiAdapter: StoreAdapter = {
-  id: "aldi",
-  async collect(ctx) {
+const MAX_SCROLLS = 90; // ~8 products load per scroll; Woodman's 500+ vegetables need ~65
+
+/**
+ * Read a whole section (every fruit, every vegetable): open its page and scroll down, at a person's pace, until
+ * three scrolls in a row bring nothing new. Products are read from the page's own responses, like a search.
+ */
+async function readSection(page: Page, ctx: AdapterContext, url: string, shops: Set<string>): Promise<unknown[]> {
+  const bodies: unknown[] = [];
+  const pending: Promise<void>[] = [];
+  let seen = 0;
+  const onResponse = (res: Response) => {
+    if (!isGraphql(res) || res.status() !== 200) return;
+    if (!/operationName=(Items|CollectionProducts)/.test(res.url())) return;
+    const shop = shopIdOf(res.url());
+    if (shop) shops.add(shop);
+    pending.push(res.json().then((b) => void bodies.push(b), () => {}));
+  };
+  page.on("response", onResponse);
+  try {
+    await ctx.pause();
+    const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+    await ctx.checkBlocked(res?.status());
+    await page.waitForResponse((r) => isGraphql(r) && /operationName=(Items|CollectionProducts)/.test(r.url()), { timeout: 20000 }).catch(() => null);
+    let idle = 0;
+    const name = url.split("/").pop();
+    for (let i = 0; i < MAX_SCROLLS && idle < 3; i++) {
+      await ctx.pause();
+      // Wait for the next batch of products, not for the page to go quiet: these storefronts keep polling in the
+      // background, so "network idle" never comes and every scroll would sit out the full timeout.
+      const batch = page.waitForResponse((r) => isGraphql(r) && /operationName=Items/.test(r.url()), { timeout: 6000 }).catch(() => null);
+      await page.mouse.wheel(0, 2400);
+      await batch;
+      await Promise.allSettled(pending);
+      const now = bodies.reduce<number>((n, b) => n + parseItemsResponse(b).length, 0);
+      idle = now > seen ? 0 : idle + 1;
+      seen = now;
+      if (i % 10 === 9) {
+        ctx.log(`${name}: scrolled ${i + 1}×, ${now} product(s) so far`);
+        await ctx.checkBlocked();
+      }
+    }
+    await ctx.checkBlocked();
+  } finally {
+    page.off("response", onResponse);
+  }
+  await Promise.allSettled(pending);
+  return bodies;
+}
+
+/**
+ * Read each section in full (e.g. Fresh Fruit, Fresh Vegetables, Herbs) on an Instacart-run storefront. Returns the
+ * prices, and an error note when a section loaded far fewer products than it lists (the rest are still kept).
+ */
+export async function collectSections(
+  ctx: AdapterContext,
+  base: string,
+  sections: Section[],
+  label: string,
+  storeId: string
+): Promise<{ items: ResultItem[]; error?: string }> {
+  const items: ResultItem[] = [];
+  const shops = new Set<string>();
+  const short: string[] = [];
+  for (const section of sections) {
+    const bodies = await readSection(ctx.page, ctx, `${base}/collections/${section.slug}`, shops);
+    const locations = new Set<string>();
+    for (const b of bodies) for (const it of parseItemsResponse(b)) {
+      const loc = locationOf(it.id);
+      if (loc) locations.add(loc);
+    }
+    const problem = wrongStore(locations, ctx.store.store_ref, shops, label, storeId);
+    if (problem) throw new Error(problem);
+    const found = sectionResults(bodies, section.term);
+    const listed = sectionSize(bodies, ctx.store.store_ref?.split(":")[0] ?? null);
+    ctx.log(`${section.term}: ${found.length} product(s)${listed ? ` of ${listed} listed` : ""}`);
+    if (!found.length) short.push(`${section.term}: no products (site may have changed)`);
+    else if (listed && found.length < listed * 0.8) short.push(`${section.term}: read ${found.length} of ${listed}`);
+    items.push(...found);
+  }
+  return { items, error: short.length ? `sections incomplete (${short.join("; ")})` : undefined };
+}
+
+/** Search every watch-list term on an Instacart-run storefront (Aldi, Woodman's) and return matching prices. */
+export async function collectInstacart(ctx: AdapterContext, site: string, label: string, storeId: string): Promise<ResultItem[]> {
+  {
     const { page } = ctx;
-    const first = await page.goto(SITE, { waitUntil: "domcontentloaded", timeout: 45000 });
+    const first = await page.goto(site, { waitUntil: "domcontentloaded", timeout: 45000 });
     await ctx.checkBlocked(first?.status());
     const all: ResultItem[] = [];
     const locations = new Set<string>();
@@ -202,17 +327,49 @@ export const aldiAdapter: StoreAdapter = {
         if (loc) locations.add(loc);
       }
       // Stop before sending anything if the site isn't pricing the owner's store.
-      const problem = wrongStore(locations, ctx.store.store_ref, shops);
+      const problem = wrongStore(locations, ctx.store.store_ref, shops, label, storeId);
       if (problem) throw new Error(problem);
       const found = resultsFor(bodies, term);
       ctx.log(`"${term}": ${found.length} matching product(s)`);
       all.push(...found);
     }
-    if (locations.size) ctx.log(`priced at Aldi location ${[...locations].join(", ")}, shop ${[...shops].join(", ") || "?"}`);
+    if (locations.size) ctx.log(`priced at ${label} location ${[...locations].join(", ")}, shop ${[...shops].join(", ") || "?"}`);
     if (ctx.terms.length && productsSeen === 0) {
       // Searches returned no product data at all: the site changed, not "Aldi doesn't sell these".
       throw new Error("no product data came back from any search (site may have changed)");
     }
     return all;
-  },
+  }
+}
+
+export const ALDI_SECTIONS: Section[] = [
+  { slug: "n-fresh-vegetables-9190", term: "fresh vegetables" },
+  { slug: "n-fresh-fruits-35754", term: "fresh fruits" },
+  { slug: "n-herbs-26407", term: "fresh herbs" },
+];
+
+/**
+ * Every run: all of Aldi's fruits, vegetables and herbs (whole sections), then the watch-list searches for
+ * everything else. A product found both ways is sent once.
+ */
+/** Watch-list terms the sections already answered ("onion", "cilantro") are not searched again. */
+export function termsLeft(terms: string[], produce: ResultItem[]): string[] {
+  return terms.filter((t) => !produce.some((p) => nameMatches(p.name, t)));
+}
+
+export async function collectAll(ctx: AdapterContext, site: string, base: string, sections: Section[], label: string, storeId: string) {
+  const produce = await collectSections(ctx, base, sections, label, storeId);
+  // Only search for what the sections don't cover (rice, dal, paneer, spices, …).
+  const left = termsLeft(ctx.terms, produce.items);
+  if (ctx.terms.length) ctx.log(`watch list: ${ctx.terms.length - left.length} item(s) already found in produce, searching ${left.length}`);
+  const searched = left.length ? await collectInstacart({ ...ctx, terms: left }, site, label, storeId) : [];
+  const have = new Set(produce.items.map((i) => i.store_product_id));
+  const items = [...produce.items, ...searched.filter((i) => !have.has(i.store_product_id))];
+  return { items, error: produce.error };
+}
+
+export const aldiAdapter: StoreAdapter = {
+  id: "aldi",
+  needsTerms: false, // the produce sections are read even with an empty watch list
+  collect: (ctx) => collectAll(ctx, SITE, "https://www.aldi.us/store/aldi", ALDI_SECTIONS, "Aldi", "aldi"),
 };

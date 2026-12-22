@@ -28,7 +28,7 @@ ok(kg("Dozen", 3.6)!.unit_price === 0.3 && kg("Dozen", 3.6)!.unit_basis === "eac
 // ---- D1 stand-in
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -68,7 +68,7 @@ const main = async () => {
   // Jobs: only enabled collector stores (not Costco = receipts) + the terms.
   r = await call("GET", "/admin/collect/jobs");
   const storeIds = r.body.stores.map((s: any) => s.id);
-  ok(typeof r.body.run_id === "string" && JSON.stringify(storeIds) === JSON.stringify(["aldi", "jewel", "patel", "walmart"]), `jobs: collector stores only (${storeIds})`);
+  ok(typeof r.body.run_id === "string" && JSON.stringify(storeIds) === JSON.stringify(["aldi", "jewel", "patel", "walmart", "woodmans"]), `jobs: collector stores only (${storeIds})`);
   ok(r.body.terms.includes("basmati rice"), "jobs include the watch terms");
   const runId = r.body.run_id;
 
@@ -85,7 +85,7 @@ const main = async () => {
     run_id: runId, store_id: "aldi", status: "ok",
     items: [
       { term: "Basmati Rice", store_product_id: "A1", name: "Specially Selected Basmati Rice", size_text: "2 lb", price: 4.99 },
-      { term: "basmati rice", store_product_id: "A2", name: "Basmati Rice 10 lb Bag", price: 15.99, regular_price: 18.99, in_stock: true },
+      { term: "basmati rice", store_product_id: "A2", name: "Basmati Rice 10 lb Bag", price: 15.99, regular_price: 18.99, in_stock: true, image_url: "https://d2lnr5mha7bycj.cloudfront.net/product-image/file/large_a2.jpg" },
       { term: "toor dal", store_product_id: "A3", name: "Toor Dal", price: -1 },
       { term: "toor dal", name: "missing id", price: 2 },
     ],
@@ -102,6 +102,13 @@ const main = async () => {
     items: [{ term: "basmati rice", store_product_id: "A2", name: "Basmati Rice 10 lb Bag", price: 14.99 }],
   });
   ok((raw.prepare("SELECT COUNT(*) n FROM products WHERE store_product_id = 'A2'").get() as any).n === 1, "product upserted, not duplicated");
+  ok((raw.prepare("SELECT image_url FROM products WHERE store_product_id = 'A2'").get() as any).image_url?.endsWith("large_a2.jpg"), "photo kept when a later run has none");
+  await call("POST", "/admin/collect/results", {
+    run_id: runId, store_id: "aldi", status: "ok",
+    items: [{ term: "basmati rice", store_product_id: "A9", name: "Odd", price: 1, image_url: "javascript:alert(1)" }],
+  });
+  ok((raw.prepare("SELECT image_url FROM products WHERE store_product_id = 'A9'").get() as any).image_url === null, "non-https photo address refused");
+  raw.exec("DELETE FROM price_observations WHERE product_id = (SELECT id FROM products WHERE store_product_id = 'A9')");
   ok((raw.prepare("SELECT COUNT(*) n FROM price_observations WHERE store_id = 'aldi'").get() as any).n === 3, "price history kept");
 
   // Blocked store: health records it, no prices.
@@ -117,7 +124,7 @@ const main = async () => {
   // Costco is receipts-only: the collector can't post for it.
   ok((await call("POST", "/admin/collect/results", { store_id: "costco", status: "ok", items: [] })).status === 400, "receipt-only store rejects collector results");
   ok((await call("POST", "/admin/collect/results", { store_id: "aldi", status: "great" })).status === 400, "bad status rejected");
-  ok((await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items: Array(501).fill({}) })).status === 400, "too many items rejected");
+  ok((await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items: Array(2501).fill({}) })).status === 400, "too many items rejected");
 
   // Run summary
   const run = raw.prepare("SELECT summary FROM collect_runs WHERE id = ?").get(runId) as any;

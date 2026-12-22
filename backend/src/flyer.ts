@@ -75,7 +75,8 @@ const TOOL = {
             quantity: { type: "number", description: "How many units that price buys: '3/$1' → 3; '2 for $3' → 2; '$1 for 4 lb' → 4; otherwise 1." },
             per: { type: "string", enum: [...PER], description: "The unit: lb or kg for produce priced by weight ('PER LB', 'FOR 4 LB'); each ('PER EACH'); bunch ('PER 3 BUNCH'); pack for a packaged product (bag, box, jar), even when sold 2 for $X." },
             was_price: { type: ["number", "null"], description: "Regular price for the same quantity if printed ('WAS $17.99' → 17.99). Else null." },
-            category: { type: "string", enum: [...CATEGORIES], description: "produce = fresh fruit, vegetables, herbs; grocery = packaged food, dairy, frozen, rice, flour, snacks." },
+            category: { type: "string", enum: [...CATEGORIES], description: "produce = fresh fruit, vegetables, herbs; grocery = packaged food, dairy, frozen, rice, flour, snacks, non-alcoholic drinks; other = anything else (meat, fish, alcohol, household, personal care, flowers, pet items)." },
+            note: { type: ["string", "null"], description: "Conditions printed with the deal: 'limit 2', 'with digital coupon', 'when you buy 4'. Else null." },
           },
           required: ["name", "variants", "size_text", "price", "quantity", "per", "was_price", "category"],
         },
@@ -85,8 +86,8 @@ const TOOL = {
   },
 };
 
-const SYSTEM = `You read pieces of an Indian grocery store's weekly sale flyer for a home cook in the US who compares prices.
-The image is one piece of a tall flyer, so product cards at the top or bottom edge may be cut off: only report a product when its name and its price are both fully visible; another piece shows the rest.
+const SYSTEM = `You read a grocery store's weekly sale flyer (an Indian grocery's, or a large supermarket's) for a home cook in the US who compares prices.
+You get one piece of a tall flyer image, or one whole page of a PDF flyer. In a piece, product cards at the top or bottom edge may be cut off: only report a product when its name and its price are both fully visible; another piece shows the rest.
 Read prices exactly as printed. Large prices are often printed with small raised cents ('$1²⁹' is $1.29, '99¢' is $0.99).
 Multi-buy deals keep their quantity: '3/$1' is price 1 for quantity 3; '2 FOR $3' is price 3 for quantity 2; '$1 FOR 4LB' is price 1 for quantity 4 per lb.
 Ignore store hours, disclaimers, sign-up forms and decoration. Never guess a product or price you cannot read.
@@ -109,9 +110,11 @@ export async function readFlyerPiece(
   body: FlyerReadBody,
   cfg: { key: string; model?: string; dailyCap?: string | number }
 ): Promise<FlyerPiece> {
-  const mediaType = body.media_type === "image/png" ? "image/png" : body.media_type === "image/jpeg" ? "image/jpeg" : null;
-  if (!mediaType) throw new FlyerError(400, "media_type must be image/jpeg or image/png");
-  if (typeof body.data !== "string" || body.data.length < 100) throw new FlyerError(400, "data must be the base64 image");
+  // A piece of a flyer image (Patel Brothers), or one page of a PDF flyer (Woodman's).
+  const mediaType =
+    body.media_type === "image/png" || body.media_type === "image/jpeg" || body.media_type === "application/pdf" ? body.media_type : null;
+  if (!mediaType) throw new FlyerError(400, "media_type must be image/jpeg, image/png or application/pdf");
+  if (typeof body.data !== "string" || body.data.length < 100) throw new FlyerError(400, "data must be the base64 image or PDF page");
   if (body.data.length > MAX_IMAGE_BYTES) throw new FlyerError(413, "image piece too large (slice it smaller)");
   const store = await db.prepare("SELECT id FROM stores WHERE id = ?1").bind(String(body.store_id ?? "")).first();
   if (!store) throw new FlyerError(400, "unknown store_id");
@@ -119,11 +122,17 @@ export async function readFlyerPiece(
   if ((await quotaToday(db)).flyer >= capOf(cfg.dailyCap)) throw new FlyerError(429, "daily flyer-reading cap (FLYER_DAILY_CAP) reached; try tomorrow");
 
   await addQuota(db, "flyer");
+  const pdf = mediaType === "application/pdf";
   const input = await callTool(cfg, SYSTEM, TOOL, [
-    { type: "image", source: { type: "base64", media_type: mediaType, data: body.data } },
-    { type: "text", text: "Read the sale items in this piece of the flyer." },
+    pdf
+      ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: body.data } }
+      : { type: "image", source: { type: "base64", media_type: mediaType, data: body.data } },
+    { type: "text", text: pdf ? "Read the sale items on this page of the flyer." : "Read the sale items in this piece of the flyer." },
   ]);
-  return normalizePiece(input);
+  const piece = normalizePiece(input);
+  // Supermarket flyers carry meat, fish, alcohol and household goods too: none of it is kept for this household.
+  piece.items = piece.items.filter((i) => i.category !== "other" && !isNonVeg(i.name) && !AD_MEAT.test(i.name));
+  return piece;
 }
 
 /** One forced tool call to Claude; returns the tool input. */

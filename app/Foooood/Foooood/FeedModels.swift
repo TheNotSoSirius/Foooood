@@ -13,6 +13,8 @@ struct FeedVideo: Codable, Identifiable, Hashable, Sendable {
         let title: String?
         /// True when this is one of the owner's approved channels.
         let approved: Bool
+        /// The channel's own YouTube picture (approved channels; re-read weekly by the server). Nil: show initials.
+        var logoUrl: URL? = nil
     }
 
     let id: String
@@ -91,6 +93,65 @@ struct ChannelInfo: Decodable, Identifiable, Hashable, Sendable {
     let subscriberCount: Int?
     let approved: Int
     let enabled: Int
+    /// The channel's YouTube picture (since 2026-12-22). A var with a default so older call sites still work.
+    var logoUrl: URL? = nil
+    /// 1 when it was added from the suggested channels (so it can be unsubscribed from the app).
+    var suggested: Int? = nil
+}
+
+/// A big vegetarian-friendly channel the owner doesn't follow yet (GET /v1/channels/suggested).
+struct SuggestedChannel: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let handle: String?
+    /// "indian" or "international".
+    let region: String
+    let subscriberCount: Int?
+    let viewCount: Int?
+    let logoUrl: URL?
+
+    var asChannel: FeedVideo.Channel { FeedVideo.Channel(id: id, title: name, approved: false, logoUrl: logoUrl) }
+
+    /// "12.4M subscribers · 3.1B views"
+    var statsLine: String {
+        var parts: [String] = []
+        if let subscriberCount { parts.append("\(subscriberCount.formatted(.number.notation(.compactName))) subscribers") }
+        if let viewCount { parts.append("\(viewCount.formatted(.number.notation(.compactName))) views") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// A channel found with the channel list's search bar (GET /v1/channels/find).
+struct FoundChannel: Decodable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let handle: String?
+    let subscriberCount: Int?
+    let viewCount: Int?
+    let logoUrl: URL?
+    let subscribed: Bool
+
+    var asChannel: FeedVideo.Channel { FeedVideo.Channel(id: id, title: name, approved: subscribed, logoUrl: logoUrl) }
+
+    /// "@hebbars.kitchen · 12.4M subscribers"
+    var statsLine: String {
+        var parts: [String] = []
+        if let handle { parts.append(handle) }
+        if let subscriberCount { parts.append("\(subscriberCount.formatted(.number.notation(.compactName))) subscribers") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct FindChannelsResponse: Decodable, Sendable {
+    let query: String
+    /// "handle", "search" or "cache".
+    let source: String
+    let channels: [FoundChannel]
+    let searchesLeft: Int
+}
+
+struct SuggestedChannelsResponse: Decodable, Sendable {
+    let channels: [SuggestedChannel]
 }
 
 struct ChannelsResponse: Decodable, Sendable {

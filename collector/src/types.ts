@@ -28,6 +28,8 @@ export interface ResultItem {
   regular_price?: number | null;
   in_stock?: boolean | null;
   url?: string | null;
+  /** The product's photo on the store's site. */
+  image_url?: string | null;
 }
 
 /** One sale item from a flyer (see backend/src/flyer.ts). Price is for `quantity` of `per`. */
@@ -111,8 +113,8 @@ export interface AdapterContext {
   pause: () => Promise<void>;
   /** Throws BlockedError if the page is a CAPTCHA / bot wall / access-denied page. Call after every navigation. */
   checkBlocked: (status?: number) => Promise<void>;
-  /** Flyer stores: have the backend (Claude) read one piece of a flyer image. Nothing is stored by this call. */
-  readFlyer: (piece: { media_type: "image/jpeg" | "image/png"; data: string }) => Promise<FlyerPiece>;
+  /** Flyer stores: have the backend (Claude) read one piece of a flyer image, or one page of a PDF flyer. Nothing is stored. */
+  readFlyer: (piece: { media_type: "image/jpeg" | "image/png" | "application/pdf"; data: string }) => Promise<FlyerPiece>;
   /** Flipp stores: have the backend (Claude) read up to 10 weekly-ad tiles. Nothing is stored by this call. */
   readTiles: (tiles: FlippTile[]) => Promise<TileRead>;
   /** Read flyers again even if a previous run already read them (--reread). */

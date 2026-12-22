@@ -13,7 +13,7 @@ import { apiDeal, dealsForTerm, dealStatements, DealIn, FlyerIn, knownFlyers } f
 
 export const HISTORY_DAYS = 180;
 const PRICE_FRESH_DAYS = 30;
-const MAX_ITEMS = 500;
+const MAX_ITEMS = 2500; // whole produce sections (Woodman's ~900) plus the watch-list searches
 const MAX_TERMS = 200;
 const MAX_DEALS = 3000; // all of a store's flyers (Jewel has ~8 at a time); written 100 statements per batch
 
@@ -70,7 +70,12 @@ export interface ResultItem {
   regular_price?: number | null;
   in_stock?: boolean | null;
   url?: string | null;
+  /** The product's photo on the store's site (https). */
+  image_url?: string | null;
 }
+
+/** A product photo address worth keeping: https, not absurdly long. */
+export const imageUrl = (v: unknown) => (typeof v === "string" && /^https:\/\/[^\s"']{8,600}$/.test(v.trim()) ? v.trim() : null);
 
 export interface ResultsBody {
   run_id?: string;
@@ -118,13 +123,14 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
     stmts.push(
       db
         .prepare(
-          `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+          `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, image_url, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?9)
            ON CONFLICT(store_id, store_product_id) DO UPDATE SET
              name = excluded.name, brand = excluded.brand, size_text = excluded.size_text, size_qty = excluded.size_qty,
-             size_unit = excluded.size_unit, url = excluded.url, updated_at = excluded.updated_at`
+             size_unit = excluded.size_unit, url = excluded.url, image_url = COALESCE(excluded.image_url, products.image_url),
+             updated_at = excluded.updated_at`
         )
-        .bind(store.id, pid, name, str(it.brand, 100), sizeText, size?.qty ?? null, size?.unit ?? null, str(it.url, 500), now),
+        .bind(store.id, pid, name, str(it.brand, 100), sizeText, size?.qty ?? null, size?.unit ?? null, str(it.url, 500), now, imageUrl(it.image_url)),
       db
         .prepare(
           `INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, in_stock, source, run_id, observed_at)

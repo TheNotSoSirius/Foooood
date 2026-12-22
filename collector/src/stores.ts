@@ -10,6 +10,7 @@ export const STORE_SITES: Record<string, string> = {
   patel: "https://www.patelbros.com/",
   jewel: "https://www.jewelosco.com/",
   walmart: "https://www.walmart.com/",
+  woodmans: "https://shopwoodmans.com/",
 };
 
 export const profileDir = (storeId: string) =>

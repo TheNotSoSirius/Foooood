@@ -28,7 +28,7 @@ ok(guessCourse("Veg Tehri (Tahari Rice)") === null && guessCourse("Corn Capsicum
 
 // ---- D1 stand-in
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -106,6 +106,15 @@ const main = async () => {
   picks = await topPicks(DB, { top: YFL, favorites: [], avoid: allIds });
   ok(picks.length === 3, "falls back when everything was avoided");
 
+  // Top 10: ten different dinners, Your Food Lab still #1, no desserts; capped at 10.
+  const ten = await topPicks(DB, { top: YFL, favorites: [YFL, SK], avoid: [], count: 10 });
+  const tenIds = ten.map((p) => p.video.id);
+  ok(ten.length === 10 && new Set(tenIds).size === 10, `top 10: ten different picks (${ten.length})`);
+  ok(ten[0].video.channel.id === YFL, "top 10: Your Food Lab still #1");
+  ok(![yflDessert, yflHalwaUntagged].some((x) => tenIds.includes(x)), "top 10: still dinners only");
+  ok(new Set(ten.slice(0, 4).map((p) => p.video.channel.id)).size === 4, "top 10: first four spread across the four channels");
+  ok((await topPicks(DB, { top: YFL, favorites: [], avoid: [], count: 99 })).length === 10, "at most 10 picks");
+
   // Stable: same data → same picks.
   const a = (await topPicks(DB, { top: YFL, favorites: [SK], avoid: [] })).map((p) => p.video.id).join();
   const b = (await topPicks(DB, { top: YFL, favorites: [SK], avoid: [] })).map((p) => p.video.id).join();
@@ -120,6 +129,11 @@ const main = async () => {
   ok(body.picks.length === 3 && typeof body.picks[0].pick_reason === "string", "API returns 3 picks with reasons");
   ok(!body.results.some((v: any) => pickIds.includes(v.id)), "picks aren't repeated in the list");
   ok(!pickIds.includes(yflMain2), "avoid parameter honoured");
+  const r10 = await worker.fetch(new Request(`https://w.test/v1/tonight?limit=50&top=${YFL}&picks=10&more=3`), env as any);
+  const body10 = (await r10.json()) as any;
+  const groups10 = body10.picks.map((p: any) => p.pick_group);
+  ok(groups10.filter((g: string) => g === "top3").length === 10 && groups10.slice(0, 10).every((g: string) => g === "top3"),
+     `API ?picks=10: ten Top picks first (${groups10})`);
   ok(body.results.some((v: any) => v.id === yflDessert), "desserts still appear in the full list, just not as picks");
 
   // More top dinners from the favorites after the Top 3 (the app's swipeable cards).

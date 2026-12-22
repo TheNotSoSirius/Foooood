@@ -33,9 +33,15 @@ struct APIClient: Sendable {
         favorites: [String] = [],
         avoid: [String] = [],
         preferences: [URLQueryItem] = [],
-        morePicks: Int = 0
+        morePicks: Int = 0,
+        fresh: Bool = false,
+        picks: Int = 3
     ) async throws -> TonightResponse {
         var query = [URLQueryItem(name: "limit", value: String(limit))] + preferences
+        // Refresh: the server re-reads channels checked more than 15 minutes ago (normally every 6 hours).
+        if fresh { query.append(URLQueryItem(name: "fresh", value: "1")) }
+        // How many Top picks (the server allows up to 10).
+        if picks != 3 { query.append(URLQueryItem(name: "picks", value: String(picks))) }
         // After the Top 3, this many more top dinners from the favorite channels.
         if morePicks > 0 { query.append(URLQueryItem(name: "more", value: String(morePicks))) }
         if let topChannel { query.append(URLQueryItem(name: "top", value: topChannel)) }
@@ -115,6 +121,35 @@ struct APIClient: Sendable {
     }
 
     private struct EmptyBody: Encodable {}
+
+    /// Big vegetarian-friendly channels to add, most subscribers first. Nothing is fetched from them until Subscribe.
+    func suggestedChannels() async throws -> [SuggestedChannel] {
+        let response: SuggestedChannelsResponse = try await get("v1/channels/suggested", [])
+        return response.channels
+    }
+
+    /// The channel list's search bar: "@handle" looks one channel up; a name searches YouTube (20 a day, kept a day).
+    func findChannels(_ query: String) async throws -> FindChannelsResponse {
+        try await get("v1/channels/find", [URLQueryItem(name: "q", value: query)])
+    }
+
+    private struct ChannelBody: Encodable { let id: String }
+    private struct OkResponse: Decodable { let ok: Bool }
+
+    /// Subscribe to a suggested channel: Tonight reads its uploads on the next load.
+    func subscribe(channelID: String) async throws {
+        let _: OkResponse = try await post("v1/channels/subscribe", ChannelBody(id: channelID))
+    }
+
+    /// A channel added from the suggestions goes back to being a suggestion.
+    func unsubscribe(channelID: String) async throws {
+        let _: OkResponse = try await post("v1/channels/unsubscribe", ChannelBody(id: channelID))
+    }
+
+    /// Shopping tab: every product with a current price at every store, plus running flyer deals.
+    func catalog() async throws -> CatalogResponse {
+        try await get("v1/catalog", [])
+    }
     private struct PlanBody: Encodable { let items: [PlanRequestItem]; let threshold: Double }
     private struct MatchBody: Encodable { let items: [MatchRequestItem] }
     private struct ReceiptBody: Encodable { let images: [ReceiptImage] }
@@ -237,7 +272,7 @@ struct ReceiptResponse: Decodable, Sendable {
         let price: Double
         let food: Bool
     }
-    /// aldi | patel | jewel | walmart | costco | other
+    /// aldi | patel | jewel | walmart | costco | woodmans | other
     let store: String
     let storeName: String
     /// YYYY-MM-DD

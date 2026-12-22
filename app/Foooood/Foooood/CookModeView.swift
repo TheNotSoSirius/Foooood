@@ -150,7 +150,7 @@ struct CookModeView: View {
                 .symbolEffect(.bounce, value: isLastPage)
                 .padding(.top, 40)
             Text("Dinner's ready").dishTitle(.largeTitle)
-            Text("Enjoy it. Mark it cooked so it rests out of Tonight's Top 3 for two weeks.")
+            Text("Enjoy it. Mark it cooked so it rests out of Tonight's Top 10 for two weeks.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button {

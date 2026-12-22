@@ -13,6 +13,8 @@ Planned features, built in phases:
    prices for list items from nearby grocery store websites. Feeds Phase 3.
 3. **Shopping (planned):** given a shopping list, compare live prices at nearby grocery stores and produce a "buy what, where" list.
 4. **Inventory (planned):** track what's at home and remind before items expire ("use the spinach by Thursday").
+5. **Households & sharing (planned 2026-12-22, not started):** other people across the US use Foooood. One
+   household = one home address; every device in that household shares its data. See "## Phase 5 plan" below.
 (The owner will define later phases; don't start them until asked.)
 
 ## Owner & repo
@@ -680,3 +682,235 @@ design: owner-triggered only.
 - 2026-12-20 first live run: Jewel error "Cannot read properties of null (reading 'state')": Jewel rewrites its URL
   after load and reloads, killing the injected reader → readPage() retries up to 4x, 2.5 s apart.
 - Needs: migration 0013 remote + deploy; load the extension + token; first live tap.
+
+## Woodman's (Bloomingdale, 1 Stratford Dr) — added 2026-12-20
+Owner shops at Woodman's Bloomingdale; wanted all 3 sources.
+- Store row: migration 0014 ('woodmans', source collector, store_ref "130842:360246", "Woodman's Bloomingdale (in store)").
+- Regular prices: shopwoodmans.com = Instacart storefront (store/woodmans-food-markets/storefront), same GraphQL as
+  aldi.us (ItemsItem, price.viewSection.priceValueString, ids items_130842-…). It has an IN-STORE mode (store
+  "44 - Bloomingdale", open 24 h) = location 130842, shop 360246 (seen live in owner's Chrome). aldi.ts now exports
+  collectInstacart(ctx, site, label, storeId) used by both; wrongStore() takes label + store id. No robot check seen.
+  Collector profile: `npm run capture -- woodmans` (ZIP 60108 → In-Store, Bloomingdale; search 2 items; close).
+- Sale prices: weekly flyer = PDF on Google Drive behind http://woodmans.market/BloomingdaleFlyer (10 pages on
+  2026-12-20). collector/src/adapters/woodmans.ts follows the link, downloads drive.google.com/uc?export=download&id=,
+  splits pages with pdf-lib (new dependency: run `npm install` in collector/ on the Mac), sends each page as
+  application/pdf to /admin/collect/flyer/read (Claude document block), merges with Patel's mergePieces. Flyer key =
+  Drive URL + "#" + sha256[0:12] of the bytes (unchanged flyer not re-read). Flyer failure → run status error but
+  shop prices still sent; BlockedError still stops the store.
+- flyer.ts: accepts application/pdf; system prompt now any grocery flyer; tool has `note`; category other covers meat/
+  fish/alcohol/household; readFlyerPiece drops category other, isNonVeg and AD_MEAT names (all flyer stores).
+- Receipts: receipt.ts STORES includes woodmans. App StoreBadge color .teal.
+- Tests: backend flyer.test (PDF + meat/non-food drop), collector test/woodmans.test.ts (17).
+- 2026-12-20 owner: read ALL fruits & vegetables at Aldi and Woodman's, DAILY. aldi.ts: collectSections() opens each
+  section page (/collections/<slug>) and scrolls at a person's pace (politePause per scroll, max 90 scrolls) until 3
+  scrolls bring nothing new; products from the page's own Items/CollectionProducts responses; listed count from
+  CollectionProducts (error note if < 80% read, items still sent); wrong store/shop still stops. collectAll() =
+  sections + watch-list searches (deduped). Sections: Aldi n-fresh-vegetables-9190, n-fresh-fruits-35754,
+  n-herbs-26407; Woodman's n-fresh-vegetables-55064 (516 listed), n-fresh-fruits-93574, n-herbs-14804. Terms
+  "fresh vegetables" / "fresh fruits" / "fresh herbs". Both adapters needsTerms: false. Backend MAX_ITEMS 2500.
+  launchd now DAILY 5:00 (re-run `npm run install-schedule`).
+  Collector sections wait for each "Items" response (6 s max), not network idle (Instacart storefronts poll forever,
+  so networkidle always timed out: ~30 min runs); progress log every 10 scrolls. termsLeft(): watch-list terms that a
+  section product already matches (nameMatches) are not searched again; only the rest (rice, dal, paneer…) are.
+
+## Shopping tab (2026-12-20)
+Owner: Search out of the tab bar (it's in Tonight); new Shopping tab browsing every store's prices, add to list.
+- Tabs: Tonight, Kitchen, Shopping (AppRouter.Tab .shopping; iPhone tab "cart", Mac sidebar, ⌘3). Recipe search is
+  pushed inside Tonight: TonightView showingSearch → .navigationDestination(isPresented:) SearchView(embedded: true)
+  (no stack of its own; Tonight's FeedVideo destination opens recipes). router.openSearch() (⌘F, foooood://recipes)
+  = tab .tonight + searchRequest += 1.
+- Backend GET /v1/catalog (shop.ts catalog()): allCandidates() = newest price per product (30 d collected, 120 d
+  receipts) + running deals, sorted by name, with section (sectionOf(term): vegetables/fruits/herbs/other; deals
+  produce/other), regular_price, url; plus per-store counts. Compact JSON. Migration 0015: index
+  price_observations(product_id, observed_at DESC) — the per-product MAX(observed_at) subquery had no index.
+- App CatalogView.swift: section picker (Produce/Vegetables/Fruits/Herbs/Everything, @AppStorage), store chips, search
+  (.searchable on iPhone, in-page glass field on Mac), sort menu (Name / Cheapest per lb / Lowest price), rows with
+  StoreBadge, size, $/lb (kg→lb), was-price, ad note; + button / swipe / context menu "Add to List" →
+  addToShoppingList(name:) + matchFeedback(yes) so the list shows that product. ✓ when already on the list.
+  Update Prices button in its toolbar too; reloads when new Jewel/Walmart prices land. StoreMatch gained optional
+  section / regularPrice / url.
+- 2026-12-20 owner: ONE ROW PER ITEM with all stores' prices. Backend items.ts + migration 0016 item_names
+  (name_norm → item, organic): Claude (tool name_items, 150 names/call, ≤3 calls per 30-min cron, CATALOG_DAILY_CAP 40,
+  quota kind 'catalog'; GET /admin/catalog/name runs it now) names each product name once ("Fresh Yellow Onions, 3 lb
+  Bag" → "yellow onion"); bad/missing answers keep fallbackItem() (drops brands/sizes/packaging/organic, singular) so
+  they aren't re-sent. /v1/catalog now returns { items: [{ item, section, stores: [{store_id, store_name, best}],
+  options }], stores, products, unnamed }; groupItem(): row unit = most common unit_basis; each store's best = an option
+  in that unit first, then lowest cost; stores cheapest first. Cron extract + naming share ONE waitUntil (tests await
+  the last waitUntil). App CatalogView: rows = item title + FoodIcon + FlowLayout of "StoreBadge $0.89/lb" per store
+  (cheapest green bold, tag icon for ads); ＋/swipe/context adds the ITEM name to the list; tap → CatalogItemView: every
+  option by store with its own ＋ (adds that product name + matchFeedback yes). Sort: Name / Cheapest per lb.
+- 2026-12-21 owner: still too split — ONE ROW PER BASIC ITEM ("onion", "apple", "mango"), kinds inside. Migration 0017
+  item_names.grp; Claude's name_items now returns item (variety) + group (basic item); rows with grp NULL are renamed
+  once by the cron; fallback group = last word. /v1/catalog rows = groups: stores = each store's cheapest of any kind
+  (groupItem over all options), options [] and varieties [{item, stores, options}] (most products first). App row:
+  title + "N kinds · M" + store prices; ＋ adds the basic item; detail = Section per kind (header: kind name, ＋ for
+  the kind, store prices) with every product row (store badge, organic, size, $/lb, sale, ＋ adds that product).
+- 2026-12-21 owner: "Shopping UI looks bad". Redesign (grocery-app pattern: card grid + big hero price + store
+  comparison on detail): CatalogView = ScrollView/LazyVStack with PINNED section headers (Vegetables, Fruits, Herbs,
+  Produce Deals, Pantry & More) over LazyVGrid adaptive cards (Mac min 230, iPhone 160). ItemCard: ItemArt (ProduceArt
+  emoji by keyword, else serif initial) + ＋ circle; title; "N kinds · M products"; best comparable price big/green
+  (compareParts: per lb / ea) with store dot "at X · cheapest of N"; divider; next 3 stores small. Store chips =
+  colored dot + full name (no truncated badges). Sorting note when catalog.unnamed > 0. CatalogItemView: header (big
+  art, serif title, "From $x at Store", Add to List), Compare Stores bar chart (bar ∝ price, cheapest herb green, AD
+  tag), kind cards with product rows (store dot, name, store · size · organic · ad note, price + $/lb or was-price, ＋).
+  Backend fallbackItem skips 1-letter + filler words (grade, assorted, variety, mix…).
+- 2026-12-21 BUG: naming batches of 150 overflowed callTool's 4,000-token reply cap (truncated tool call → whole
+  batch failed every run), so almost nothing got named and the fallback produced rows like "Approximately", "Asian",
+  "Baby". Fix: PER_CALL 60, CALLS_PER_RUN 12 (720/run), CATALOG_DAILY_CAP 80. fallbackItem now FINDS a known basic item
+  anywhere in the name (BASICS list, most specific first: "Spinach Baby" → spinach, "Pear Asian" → pear) and ignores
+  approximately/avg/per/size….
+- 2026-12-21 BUG: skipped names were SAVED with the old last-word stopgap ("Roastable Brussel Sprouts Ha Ame" → "ame",
+  "Celery Quality Rich Antioxidant" → "antioxidant") and never retried. Migration 0018 clears item_names and adds
+  source ('claude' | 'fallback') + attempts. itemNames() returns Claude rows only; stopgaps are recomputed on read with
+  the current fallbackItem() and retried after 6 h, max 3 tries. fallbackItem: marketing words dropped (quality, rich,
+  antioxidant, roastable…), brussel→brussels sprout, PROCESSED words (chip, juice, sauce…) keep their own row, and with
+  no known item the group is the whole cleaned name (never one stray word).
+
+## Product photos (2026-12-21)
+Owner asked for images for every item ("scour the internet"). Chosen source: each STORE'S OWN product photo from the
+listing we already read for its price (matches the product, no extra crawling, no third-party photos).
+- Migration 0019 products.image_url. collect.ts imageUrl() keeps https only (≤600 chars); upserts keep the old photo
+  when a run has none (COALESCE). browser.ts the same. shop.ts Candidate.image_url; groupItem image = plainest product
+  (shortest name) with a photo; row image = first kind's (most products) image.
+- Collector (Instacart: Aldi, Woodman's): ItemsItem.viewSection.itemImage.url. Extension 1.1.0: Jewel card img
+  (images.albertsons-media.com/is/image/ABS/<id>, https), Walmart imageInfo.thumbnailUrl + ?odnHeight=300&odnWidth=300.
+- App: StoreMatch.imageUrl, CatalogItem.image; ItemArt(image:) = AsyncImage on white tile (emoji/letter fallback);
+  cards 64 pt, detail header 88 pt, product rows 44 pt with a store-color dot. Photos appear after the next collector
+  run / Update Prices (reload the extension for Jewel/Walmart photos).
+- 2026-12-21 owner: Jewel/Walmart "Update Prices" button + status moved from Kitchen › List to the Shopping tab
+  (status = PriceUpdateStatus(card: true) at the top of the grid; CatalogView .task loads PriceUpdater). The List
+  still reloads its prices when PriceUpdater.savedCount changes.
+- 2026-12-21 owner: Mac navigation should look like the iPhone's tab bar. MacSidebar replaced by MacTabBar: floating
+  glass capsule (glassEffect .capsule + soft shadow) centered at the bottom via .safeAreaInset(edge: .bottom) on the
+  kept-alive sections ZStack, so pages scroll under it. Each tab = SF Symbol (fill when selected) over a caption label,
+  88×50, accent color + matchedGeometry glass highlight when selected; Kitchen shows a red count badge like iOS.
+  Sections are still kept alive (never torn down) — see the AttributeGraph note above.
+- 2026-12-21 BUG (iPhone): Shopping wider than the screen. Cause: filter bar HStack with a .fixedSize() 5-segment
+  picker + store chips. Fix: iPhone stacks picker (short labels "Veggies", "All") and chips (scrollClipDisabled) on
+  separate rows, 16 pt side padding; Mac keeps one row. Detail header uses ViewThatFits: picture+title+Add in one row
+  when it fits, else Add under them; title lineLimit 2, minimumScaleFactor 0.7.
+- 2026-12-21 owner picked option C for Shopping filters on BOTH platforms: no filter strip on the page; top-bar menus
+  typeMenu ("Produce ▾", inline Picker of CatalogSection) and storeMenu ("All stores ▾" / colored dot + store name,
+  Picker over String?). Mac toolbar: type, store, search field (210 pt), sort, Update Prices. iPhone: type + store at
+  topBarLeading; one ⋯ menu (Sort picker + "Update Jewel & Walmart Prices") at topBarTrailing; .searchable as before.
+- 2026-12-21 owner: Jewel/Walmart status moved INTO the Update Prices button (PriceUpdateStatus card removed). Mac:
+  hover tooltip = PriceUpdater.summary (one line per store + message); StatusDot on the button: green = both stores
+  updated today (allUpdatedToday), red/chili = a store stopped (blocked/error/expired). The button is never disabled
+  (so the tooltip always shows; the server skips stores done today). iPhone: the ⋯ menu has a "Jewel & Walmart"
+  section with statusLines + the update button; the ⋯ icon carries the same dot.
+- 2026-12-21 owner: "brussel sprout" and "brussels sprouts" were separate rows (Claude's spelling drifts between
+  batches). items.ts canonName(): lowercase, strip accents, every word singular (NOT_PLURAL keeps asparagus, hummus,
+  citrus, swiss, brussels…; -ves → -f except olive/chive/clove/endive), ALIASES (brussel→brussels, chile/chilli→chili,
+  jalapeño→jalapeno, yoghurt→yogurt, aubergine→eggplant, garbanzo→chickpea, scallion→green onion…). Applied in
+  catalog() to every group/kind (old saved names merge at once), to Claude's answers before saving (validated with
+  ITEM_RE BEFORE canonicalizing), and to fallbackItem. nameItems' prompt lists up to 400 groups already in use so
+  Claude reuses them.
+- 2026-12-21 Tonight redesigned as a YouTube-style feed (owner picked option B): TonightView = ScrollView with
+  Masthead, FilterChips (All · Top 3 · Your Food Lab · Favorites · Under 30 min · Use It Up · Have It) and
+  LazyVGrid of FeedCards (1 per row on iPhone, adaptive min 280 on Mac). FeedCard.swift: 16:9 thumbnail + duration,
+  corner badge (Pick N / Planned / Use it up), ChannelAvatar (initials; Food Lab saffron), serif title, meta line
+  with Have N/M. Order in All: Planned → Top 3 → Use It Up → favorites (Food Lab first) → other channels, each dish
+  once. Cook From What I Have toolbar button replaced by the Have It chip. Swipe-to-favorite gone (not a List);
+  card context menu = favorite toggle, Plan/Remove for Tonight, Add Ingredients to List. PickCarousel/PickCard/
+  PickRow removed (VideoRow still used by Search/Saved).
+- 2026-12-21 Tonight Refresh: /v1/tonight?fresh=1 re-reads channels checked 15+ min ago (normally 6 h reuse;
+  FRESH_RECHECK_MINUTES/UPLOADS_REUSE_HOURS in feed.ts; m2 test). App: More › Refresh and pull to refresh call
+  refresh() → load(fresh: true), with a glass banner "Checking your channels…" then "N new videos" / "Up to date".
+- 2026-12-21 (later): Refresh is its own toolbar button beside Search (out of More). fresh=1 now re-reads EVERY
+  channel every time (no 15-min floor); normal reuse window is 1 hour (UPLOADS_REUSE_HOURS = 1). App reloads Tonight
+  when the list is over an hour old (5-minute timer check; loadedAt). YouTube cost: 1 unit per channel per read.
+- 2026-12-21 (later): every channel reads its newest 50 uploads (UPLOADS_PER_CHANNEL = 50, same 1 unit), keeping only
+  ones inside the 60-day window (playlistItems videoPublishedAt). /v1/tonight limit up to 150 (TONIGHT_MAX_LIMIT);
+  app asks limit: 150. ensureVideos returns its YouTube call count; Tonight gives Claude only what's left of a
+  45-call outbound budget (Cloudflare's 50/request), the 30-min cron reads the rest (150/day cap → backlog ~3 days).
+- 2026-12-21 (later): Top 10 instead of Top 3. /v1/tonight?picks=N (default 3, MAX_PICKS 10; rank.ts opts.count);
+  app sends picks: 10. pick_group value stays "top3" on the wire. Avoid list cap 60 → 120 (a week of 10/day).
+  Chip "Top 10", heading "Tonight's Top 10", badges Pick 1…10; user-facing "Top 3" text renamed everywhere.
+- 2026-12-21 (later): app logo + "Foooood" top left. Theme.swift BrandMark (Logo.imageset made from the iOS icon,
+  32pt @1-3x, dark variant) and View.brandTitle(_:compact:): iPhone = inline title + topBarLeading BrandMark (+ empty
+  principal so the tab name isn't shown); Kitchen sections use compact (logo only, the List/At Home/Staples picker
+  is in the middle). Mac: ContentView root navigationTitle "Foooood" + toolbar(removing: .title) + BrandMark at
+  .navigation. Shopping's iPhone type/store menus moved to topBarTrailing.
+- 2026-12-22: Tonight's "From Your Favorites" (and the Favorites chip) sorted by views, most first, Your Food Lab
+  mixed in (owner's ask). Your Food Lab still #1 in the Top 10 and first in Search (top_pick, then its other matches).
+- 2026-12-22: channel logos. Migration 0020 (channels.logo_url, logo_checked_at). Tonight calls
+  refreshChannelLogos (channels.list, 1 unit per 50, channels unchecked for 7 days; every asked channel marked
+  checked). Video API channel gains logo_url (joined in loadVideos, Tonight list, rank pool). App: FeedVideo.Channel
+  .logoUrl; ChannelAvatar shows the picture over the initials (initials while loading / when missing).
+- 2026-12-22: Tonight channel list (ChannelSidebar.swift): every approved channel (GET /v1/channels, now with logo_url)
+  plus tonight's counts; Your Food Lab, favorites, then A–Z. Picking one narrows the feed (Top 10 keep pick numbers;
+  ChannelFilterBar above the chips clears it). Mac: collapsible 250pt column, toggle at .navigation (⌃⌘S),
+  remembered in @AppStorage tonightChannelsShown. iPhone: More › Channels opens it as a sheet.
+- 2026-12-22: suggested channels. seed/suggested.json (23 big veg-friendly channels: 11 Indian, 12 international),
+  migration 0021 (channels.suggested, view_count; channel_suggestions). src/suggest.ts: GET /v1/channels/suggested
+  (looks up seed names by @handle only, ≤30 per request, weekly stats; lists suggested & not approved, biggest
+  first), POST /v1/channels/subscribe|unsubscribe {id} (only suggested=1 rows; subscribe sets approved and
+  uploads_checked_at NULL so the next Tonight load reads its uploads). test/suggest.test.ts.
+  App: sidebar hides channels with 0 videos tonight (except the picked one and ones added from suggestions),
+  "Suggested · Indian/International" sections with Subscribe buttons; Unsubscribe in the context menu of channels
+  added from suggestions.
+- 2026-12-22: rule — on the Mac every screen's toolbar buttons sit at the right edge: each toolbar with
+  .trailingActions items starts with `#if os(macOS) ToolbarSpacer(.flexible) #endif` (Tonight, Shopping, Kitchen
+  list/At Home/Staples, Recipe, Spending). Sheets use confirmation/cancellation placements. Add it to new screens.
+- TABLED 2026-12-22: reading "recipe in the video" videos with Gemini (YouTube URL input; ~$0.13–0.26 per 10-min
+  video, less at low media resolution). Plan if revived: on-demand "Get the recipe from the video" button on
+  watch-only recipes, cached per video, daily cap ~20, owner's Gemini key as a Worker secret. Claude can't take
+  video; YouTube captions API is owner-only, so no transcript scraping.
+- 2026-12-22: Tonight offline (from tabled M6). TonightCache (bottom of TonightView.swift) saves picks + results +
+  warnings to Application Support/tonight-cache.json after every load; load() shows it at once when nothing is on
+  screen, then fetches; if the server can't be reached the saved list stays with an "Offline · showing the list
+  from …" bar + Try Again. URLCache.shared enlarged (64 MB memory / 512 MB disk) in FooooodApp.init for thumbnails.
+- 2026-12-22: autocomplete everywhere. Autocomplete (bottom of KitchenSmarts.swift): learned on device in
+  UserDefaults (used names with counts, catalog item names from CatalogView.load, recipe dish + ingredient names
+  via DishIndex.save, last 30 searches) + built-in basics + other names (brinjal→eggplant, bhindi→okra, Hindi
+  names); ranking prefix > word prefix > contains > typo (Damerau distance ≤1/2 on the typed length).
+  UI: AddField(suggest:) on List / At Home (list items boosted) / Staples; Preferences dislikes; iPhone =
+  SuggestionChips under the field (tap adds) and .searchSuggestions on Search (recent searches when empty) and
+  Shopping; Mac = .macSuggestions → textInputSuggestions dropdown.
+- 2026-12-22: frozen tops. FrozenHeader (Theme.swift) via .frozenTop { } (a VStack above the List; a safeAreaInset left a blank gap on Mac first load) holds the masthead, AddField
+  (.addFieldCard()) and main button on Kitchen List (Where to Buy), At Home, Staples (Add Missing); Tonight's
+  Channels button + chips + offline/channel bars sit in a safeAreaInset above the cards. Shopping already pins its
+  section headers; Search's field is already fixed; the recipe screen scrolls whole (its top is the photo).
+- 2026-12-22: Update Prices — a wrong-store stop (error LIKE '%is set to store %') no longer counts toward the 2 tries a day (COUNTS_AS_TRY in browser.ts; browser.test).
+
+## Phase 5 plan: households & sharing (drafted 2026-12-22; NOT started, owner reviews first)
+Goal: other households anywhere in the US use Foooood. A household is keyed by its home; all its devices share
+lists, At Home, staples, saved/cooked, preferences. Prices come from stores near that home.
+Design notes (from the draft):
+- Household id, not the raw address, as the key: addresses change (moves, typos, "Apt 2B" vs "#2B"). The address
+  is normalized and verified once (USPS / geocoder), stored with the household, and a hash of the normalized
+  address prevents two households for one home. Only ZIP + rough location are needed for stores and prices.
+- Joining: the first device creates the household (address + name); other devices join with an invite (QR / link
+  / 6-digit code, short-lived) approved on a member's device. Builds on today's end-to-end encrypted sync: the
+  household's sync key is shared through the invite, so the server still can't read lists.
+- Sign-in: Sign in with Apple per person (members, remove a member, delete household — App Store requires account
+  deletion). Every /v1 call carries a household token; per-household caps on Claude, search and refresh.
+- Stores and prices by location: today's sources are the owner's (Aldi Bloomingdale + Woodman's via the
+  collector on his Mac, Patel/Jewel flyers, Jewel/Walmart read in his own Chrome). They don't scale to other homes:
+  no reading other people's stores through one Mac or browser. Per-location sources must be official or
+  user-supplied: Kroger public API (Kroger family stores nationwide), flyers where licensed, receipts each
+  household scans (already built), and prices members enter. Stores near a home found by ZIP.
+- Shared costs: YouTube search (100 search.list calls/day for the whole Google project, not per user) becomes
+  the bottleneck → cache searches across households, cap per household, and before launch apply for more quota
+  (YouTube API Services Audit and Quota Extension Form; free, needs a compliance audit: privacy policy, the 30-day
+  data limit we already keep). Owner asked 2026-12-22 for ~100 searches per household per day: only possible
+  with an approved extension sized to (households × searches). Claude reads stay shared (a recipe is read once).
+- Distribution: TestFlight (needs the paid Apple Developer Program, enrollment pending 2026-12-22), later the
+  App Store (privacy policy, account deletion, review).
+Open questions for the owner: invite-only vs open sign-up; price sources for other areas; cost (who pays for
+Claude/API use beyond the owner's).
+
+- TABLED 2026-12-22: Phase 5 (households & sharing) and App Store publishing. Notes when revived: TestFlight
+  first (after the paid program is approved); App Store needs privacy policy + nutrition label, age rating,
+  encryption declaration, account deletion (Phase 5), demo account, no owner-only setup. Real blockers: price
+  sources must be official/licensed for a public app (not the Instacart/Chrome reads), YouTube API terms +
+  search quota extension, recipe steps shortened + credited. Owner to get a legal check before launch.
+- 2026-12-22: iPhone Kitchen bar fix: List/At Home/Staples switch moved into each frozen header (KitchenPicker, iOS only); bar = logo + name left, buttons right; date in the Kitchen bar is Mac only; Mac keeps the switch in the bar's middle.
+- 2026-12-22: channel search bar in the channel list. GET /v1/channels/find?q= (suggest.ts findChannels): "@handle"
+  → channels.list forHandle (1 unit, no cap); a name → search.list type=channel (1 of the 100/day, quota kind
+  channel_search capped at CHANNEL_SEARCHES_PER_DAY = 20, also respects SEARCH_SOFT_LIMIT), results cached a day in
+  channel_searches (migration 0022). Found channels stored suggested=1/approved=0 (expires 30 days) so subscribe/
+  unsubscribe work; your channels keep their flags. App: ChannelSidebar search field; typing filters your channels
+  and suggestions locally (Autocomplete.matches), Return/“Search YouTube for …” calls find; "From YouTube" results
+  with Subscribe / Subscribed. onSubscribe is now (id, name).
+- 2026-12-22: matchesQuery plurals: y→ies (strawberry/Strawberries) and f→ves (leaf/Leaves); list items like strawberry had no store matches before (search.test).

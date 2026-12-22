@@ -1,19 +1,22 @@
 // "Update Prices" (2026-12-20): fruits & vegetables prices from Jewel-Osco and Walmart, read in the owner's own
 // browser on his always-on Mac by our Chrome extension (extension/), only when he taps the button in the app.
 //   POST /v1/price-refresh           ← app: queue a refresh for jewel + walmart; a store already updated today is
-//                                      skipped ("done_today"); failed tries are limited to REFRESHES_PER_DAY per store
+//                                      skipped ("done_today"); failed tries are limited to REFRESHES_PER_DAY per store (wrong-store stops don't count)
 //   GET  /v1/price-refresh           → app: each store's latest refresh (status, when, how many prices)
 //   GET  /admin/browser/next         → extension: claim the oldest queued refresh, or { job: null }
 //   POST /admin/browser/result       ← extension: one store's prices, or why it stopped (blocked / error)
 // The extension stops a store at any robot check, CAPTCHA, sign-in page or wrong store, and never retries.
 
-import { normTerm } from "./collect";
+import { imageUrl, normTerm } from "./collect";
 import { isNonVeg } from "./diet";
 import { parseSize, Size, unitPrice } from "./units";
 
 export const BROWSER_STORES = ["jewel", "walmart"] as const;
 export type BrowserStore = (typeof BROWSER_STORES)[number];
 export const REFRESHES_PER_DAY = 2;
+// A stop because the browser is set to another store ("Walmart is set to store 5402, not Bloomingdale (1553)")
+// doesn't use up a try: it reads one page and stops, and the owner fixes the store and taps again (2026-12-22).
+const COUNTS_AS_TRY = "status != 'expired' AND NOT (status = 'error' AND COALESCE(error, '') LIKE '%is set to store %')";
 const MAX_ITEMS = 1500;
 const QUEUED_EXPIRES_MIN = 30; // Mac asleep or Chrome closed: the request lapses instead of firing hours later
 const RUNNING_TIMEOUT_MIN = 20;
@@ -78,7 +81,7 @@ export async function requestRefresh(db: D1Database, body: { stores?: unknown },
     }
     const n =
       (await db
-        .prepare("SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND status != 'expired'")
+        .prepare(`SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND ${COUNTS_AS_TRY}`)
         .bind(store, dayStart)
         .first<{ n: number }>())?.n ?? 0;
     if (n >= REFRESHES_PER_DAY) {
@@ -110,7 +113,7 @@ export async function refreshStatus(db: D1Database, now = new Date(), expire = t
       .first<{ finished_at: string; accepted: number }>();
     const used =
       (await db
-        .prepare("SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND status != 'expired'")
+        .prepare(`SELECT COUNT(*) AS n FROM price_refreshes WHERE store_id = ?1 AND requested_at >= ?2 AND ${COUNTS_AS_TRY}`)
         .bind(store, dayStart)
         .first<{ n: number }>())?.n ?? 0;
     stores.push({
@@ -148,6 +151,8 @@ export interface BrowserItem {
   category?: "vegetables" | "fruits" | null;
   in_stock?: boolean | null;
   url?: string | null;
+  /** The product's photo on the store's site (https). */
+  image_url?: string | null;
 }
 
 export interface BrowserResult {
@@ -230,13 +235,14 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
     stmts.push(
       db
         .prepare(
-          `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, updated_at)
-           VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?8)
+          `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, image_url, updated_at)
+           VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?9, ?8)
            ON CONFLICT(store_id, store_product_id) DO UPDATE SET
              name = excluded.name, size_text = excluded.size_text, size_qty = excluded.size_qty,
-             size_unit = excluded.size_unit, url = COALESCE(excluded.url, products.url), updated_at = excluded.updated_at`
+             size_unit = excluded.size_unit, url = COALESCE(excluded.url, products.url),
+             image_url = COALESCE(excluded.image_url, products.image_url), updated_at = excluded.updated_at`
         )
-        .bind(job.store_id, pid, name, text, size?.qty ?? null, size?.unit ?? null, str(it.url, 500), at),
+        .bind(job.store_id, pid, name, text, size?.qty ?? null, size?.unit ?? null, str(it.url, 500), at, imageUrl(it.image_url)),
       db
         .prepare(
           `INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, in_stock, source, run_id, observed_at)

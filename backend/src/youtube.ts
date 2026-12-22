@@ -4,9 +4,9 @@ const YT = "https://www.googleapis.com/youtube/v3";
 
 export interface YtChannel {
   id: string;
-  snippet: { title: string; customUrl?: string };
+  snippet: { title: string; customUrl?: string; thumbnails?: Record<string, { url?: string } | undefined> };
   contentDetails?: { relatedPlaylists?: { uploads?: string } };
-  statistics?: { subscriberCount?: string; hiddenSubscriberCount?: boolean; videoCount?: string };
+  statistics?: { subscriberCount?: string; hiddenSubscriberCount?: boolean; videoCount?: string; viewCount?: string };
 }
 
 export class YouTubeError extends Error {
@@ -54,6 +54,16 @@ export async function searchChannelId(query: string, key: string): Promise<strin
   return r.items?.[0]?.id?.channelId ?? null;
 }
 
+/** Channel search (1 of the 100 daily searches): channel ids, best match first. */
+export async function searchChannelIds(query: string, key: string, max = 10): Promise<string[]> {
+  const r = await call<{ items?: { id?: { channelId?: string } }[] }>(
+    "search",
+    { part: "snippet", type: "channel", q: query, maxResults: String(Math.min(25, max)) },
+    key
+  );
+  return (r.items ?? []).map((i) => i.id?.channelId).filter((v): v is string => Boolean(v));
+}
+
 export interface YtVideo {
   id: string;
   snippet: {
@@ -69,13 +79,17 @@ export interface YtVideo {
 }
 
 /** playlistItems.list: newest video IDs in a playlist (a channel's uploads). 1 quota unit. */
-export async function playlistVideoIds(playlistId: string, key: string, max = 10): Promise<string[]> {
-  const r = await call<{ items?: { contentDetails?: { videoId?: string } }[] }>(
+/** A channel's newest uploads (up to 50 for the same 1 unit). With `since`, uploads published before it are left out. */
+export async function playlistVideoIds(playlistId: string, key: string, max = 10, since?: string): Promise<string[]> {
+  const r = await call<{ items?: { contentDetails?: { videoId?: string; videoPublishedAt?: string } }[] }>(
     "playlistItems",
-    { part: "contentDetails", playlistId, maxResults: String(max) },
+    { part: "contentDetails", playlistId, maxResults: String(Math.min(50, max)) },
     key
   );
-  return (r.items ?? []).map((i) => i.contentDetails?.videoId).filter((v): v is string => Boolean(v));
+  return (r.items ?? [])
+    .filter((i) => !since || !i.contentDetails?.videoPublishedAt || i.contentDetails.videoPublishedAt > since)
+    .map((i) => i.contentDetails?.videoId)
+    .filter((v): v is string => Boolean(v));
 }
 
 /** videos.list for up to 50 IDs per call. 1 quota unit per call. Returns videos and the number of calls made. */

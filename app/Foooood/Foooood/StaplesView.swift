@@ -65,6 +65,8 @@ final class StapleStore {
 }
 
 struct StaplesView: View {
+    /// False while this screen sits hidden behind another Mac section; its toolbar then stays out of the window.
+    @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query private var inventory: [InventoryItem]
     @Query(filter: #Predicate<ShoppingItem> { !$0.bought }) private var listItems: [ShoppingItem]
@@ -120,37 +122,6 @@ struct StaplesView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Masthead(leading: "Kitchen staples",
-                         trailing: missing.isEmpty ? "\(store.names.count) · all stocked" : "\(store.names.count) · \(missing.count) out")
-                    .mastheadRow()
-
-                Section {
-                    AddField(prompt: "Add a staple", text: $newStaple, focus: $addFieldFocused) {
-                        withAnimation { store.add(newStaple) }
-                        newStaple = ""
-                        addFieldFocused = true
-                    }
-                    if !missing.isEmpty {
-                        Button(action: addMissing) {
-                            Label("Add Missing to List (\(missing.count))", systemImage: "cart.badge.plus")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
-                        .fontWeight(.semibold)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
-                        .sensoryFeedback(.success, trigger: addedCount) { _, new in new != nil }
-                    }
-                } footer: {
-                    if let addedCount {
-                        Text("Added \(addedCount) to your shopping list.")
-                    } else {
-                        Text("Things you always keep in the kitchen. Tap \(Image(systemName: "cart.badge.plus")) to put one on the list, \(Image(systemName: "house")) when you've bought it.")
-                    }
-                }
-
                 Section {
                     ForEach(store.names, id: \.self) { row($0) }
                         .onMove { store.move(from: $0, to: $1) }
@@ -180,8 +151,53 @@ struct StaplesView: View {
                 }
             }
             .themedList()
-            .sectionTitle("Staples")
+            // Frozen top: the counts, the add field and Add Missing stay put while the list scrolls.
+            .frozenTop {
+                #if os(iOS)
+                KitchenPicker()
+                #endif
+                    Masthead(leading: "Kitchen staples",
+                             trailing: missing.isEmpty ? "\(store.names.count) · all stocked" : "\(store.names.count) · \(missing.count) out")
+                    AddField(prompt: "Add a staple", text: $newStaple, focus: $addFieldFocused,
+                             suggest: { Autocomplete.groceries($0, exclude: Set(store.names)) }) {
+                        withAnimation { store.add(newStaple) }
+                        newStaple = ""
+                        addFieldFocused = true
+                    }
+                    .addFieldCard()
+                    Group {
+                        if let addedCount {
+                            Text("Added \(addedCount) to your shopping list.")
+                        } else {
+                            Text("Things you always keep in the kitchen. Tap \(Image(systemName: "cart.badge.plus")) to put one on the list, \(Image(systemName: "house")) when you've bought it.")
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    if !missing.isEmpty {
+                        Button(action: addMissing) {
+                            Label("Add Missing to List (\(missing.count))", systemImage: "cart.badge.plus")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
+                        .fontWeight(.semibold)
+                        .sensoryFeedback(.success, trigger: addedCount) { _, new in new != nil }
+                    }
+            }
+            .brandTitle("Staples")
             .kitchenSwitcher()
+            .toolbar { if sectionActive {
+                #if os(macOS)
+                ToolbarSpacer(.flexible)
+                #endif
+                #if os(macOS)
+                // Today's date, left of the buttons (as on Tonight). Mac only: the iPhone bar has no room.
+                ToolbarItem(placement: .trailingActions) { TodayLabel() }
+                    .sharedBackgroundVisibility(.hidden)
+                #endif
+            } }
         }
     }
 

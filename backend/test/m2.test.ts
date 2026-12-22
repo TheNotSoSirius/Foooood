@@ -14,7 +14,7 @@ const ok = (cond: unknown, msg: string) => {
 // ---- D1 stand-in -------------------------------------------------------------
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -66,6 +66,7 @@ const PLAYLISTS: Record<string, string[] | "error"> = {
 };
 let searchMode: "ok" | "403" = "ok";
 const calls: string[] = [];
+const fetchedIds: string[] = [];
 let keyOk = true;
 globalThis.fetch = (async (input: string) => {
   const u = new URL(input);
@@ -77,11 +78,16 @@ globalThis.fetch = (async (input: string) => {
     calls.push(`playlistItems:${pl}`);
     const v = PLAYLISTS[pl];
     if (v === "error") return reply({ error: { message: "backendError" } }, 500);
-    return reply({ items: (v ?? []).map((id) => ({ contentDetails: { videoId: id } })) });
+    // "id@ISO-date" entries carry the upload date, like YouTube's videoPublishedAt.
+    return reply({ items: (v ?? []).map((e) => {
+      const [id, at] = e.split("@");
+      return { contentDetails: at ? { videoId: id, videoPublishedAt: at } : { videoId: id } };
+    }) });
   }
   if (path === "videos") {
     const ids = u.searchParams.get("id")!.split(",");
     calls.push(`videos:${ids.length}`);
+    fetchedIds.push(...ids);
     return reply({ items: ids.map((id) => VIDEOS[id]).filter(Boolean) });
   }
   if (path === "search") {
@@ -93,7 +99,7 @@ globalThis.fetch = (async (input: string) => {
     const ids = (u.searchParams.get("id") ?? "").split(",");
     calls.push(`channels:${ids.join("+")}`);
     const items = ids.filter((id) => id !== "UCa").map((id) => ({
-      id, snippet: { title: `${id} renamed`, customUrl: `@${id}` },
+      id, snippet: { title: `${id} renamed`, customUrl: `@${id}`, thumbnails: { medium: { url: `https://yt3.ggpht.com/${id}-240` } } },
       contentDetails: { relatedPlaylists: { uploads: "UU" + id.slice(2) } },
       statistics: { subscriberCount: "999", hiddenSubscriberCount: false },
     }));
@@ -132,7 +138,11 @@ const main = async () => {
   ok(!calls.includes("playlistItems:UUd"), "unapproved channel never fetched");
   const v0 = r.body.results[0];
   ok(v0.url === "https://www.youtube.com/watch?v=a1" && v0.channel.approved === true && v0.duration_seconds === 750 && v0.recipe === null, "API video shape");
-  ok(quota().units === 4, `quota: 3 playlist + 1 videos call (${JSON.stringify(quota())})`);
+  ok(quota().units === 5, `quota: 1 channel pictures + 3 playlist + 1 videos call (${JSON.stringify(quota())})`);
+  const logoOf = (ch: string) => r.body.results.find((v: any) => v.channel.id === ch)?.channel.logo_url;
+  ok(logoOf("UCb") === "https://yt3.ggpht.com/UCb-240", `channel picture on each video (${logoOf("UCb")})`);
+  ok(logoOf("UCa") === null, "no picture from YouTube: null (the app shows initials)");
+  ok(calls.filter((c) => c.startsWith("channels:")).length === 1, `one channels.list call for every channel's picture (${calls})`);
   raw.prepare(
     "INSERT INTO videos (id, channel_id, title, duration_seconds, published_at, expires_at) VALUES ('old1', 'UCb', 'Fish Fry', 600, ?, ?)"
   ).run(daysAgo(0.1), new Date(Date.now() + 86400000).toISOString());
@@ -142,6 +152,34 @@ const main = async () => {
   calls.length = 0;
   r = await get("/v1/tonight");
   ok(JSON.stringify(calls) === JSON.stringify(["playlistItems:UUc"]), `another open: cached channels skipped, failed one retried (${calls})`);
+
+  // Channels are reused for an hour; Refresh (fresh=1) reads every one again, every time.
+  raw.prepare("UPDATE channels SET uploads_checked_at = datetime('now', '-50 minutes') WHERE uploads_checked_at IS NOT NULL").run();
+  calls.length = 0;
+  await get("/v1/tonight");
+  ok(!calls.includes("playlistItems:UUa") && !calls.includes("playlistItems:UUb"), `plain open: 50-minute-old channels reused (${calls})`);
+  raw.prepare("UPDATE channels SET uploads_checked_at = datetime('now', '-70 minutes') WHERE uploads_checked_at IS NOT NULL").run();
+  calls.length = 0;
+  await get("/v1/tonight");
+  ok(calls.includes("playlistItems:UUa") && calls.includes("playlistItems:UUb"), `plain open: channels older than an hour read again (${calls})`);
+  calls.length = 0;
+  await get("/v1/tonight?fresh=1");
+  ok(calls.includes("playlistItems:UUa") && calls.includes("playlistItems:UUb"), `refresh: just-checked channels read again (${calls})`);
+  calls.length = 0;
+  await get("/v1/tonight?fresh=1");
+  ok(calls.includes("playlistItems:UUa") && calls.includes("playlistItems:UUb"), `refresh again: read again every time (${calls})`);
+  calls.length = 0;
+  await get("/v1/tonight");
+  ok(!calls.includes("playlistItems:UUa") && !calls.includes("playlistItems:UUb"), `plain open after refresh: reused (${calls})`);
+  // Uploads older than the 60-day window are never fetched.
+  const ua = PLAYLISTS.UUa as string[];
+  ua.push(`ancient1@${daysAgo(90)}`, `recent9@${daysAgo(5)}`);
+  fetchedIds.length = 0;
+  await get("/v1/tonight?fresh=1");
+  ok(!fetchedIds.includes("ancient1") && fetchedIds.includes("recent9"), `90-day-old upload skipped, 5-day-old fetched (${fetchedIds})`);
+  ua.splice(ua.length - 2, 2);
+  r = await get("/v1/tonight?limit=150");
+  ok(r.status === 200, "limit up to 150 accepted");
 
   r = await get("/v1/tonight?limit=1");
   ok(r.body.results.length === 1, "limit clamps results");

@@ -31,13 +31,15 @@ export interface VideoRow {
   extraction_status: string;
   extraction_attempts?: number;
   approved_channel?: number | null;
+  /** The channel's YouTube picture (joined from channels.logo_url), when known. */
+  channel_logo?: string | null;
 }
 
 export interface ApiVideo {
   id: string;
   url: string;
   title: string;
-  channel: { id: string; title: string | null; approved: boolean };
+  channel: { id: string; title: string | null; approved: boolean; logo_url: string | null };
   thumbnail_url: string | null;
   duration_seconds: number | null;
   views: number | null;
@@ -56,7 +58,7 @@ export function toApi(v: VideoRow): ApiVideo {
     id: v.id,
     url: `https://www.youtube.com/watch?v=${v.id}`,
     title: v.title,
-    channel: { id: v.channel_id, title: v.channel_title, approved: Boolean(v.approved_channel) },
+    channel: { id: v.channel_id, title: v.channel_title, approved: Boolean(v.approved_channel), logo_url: v.channel_logo ?? null },
     thumbnail_url: v.thumbnail_url,
     duration_seconds: v.duration_seconds,
     views: v.view_count,
@@ -102,13 +104,14 @@ async function idsNeedingFetch(db: D1Database, ids: string[]): Promise<string[]>
 }
 
 /** Make sure these videos are cached and fresh; calls videos.list only for the ones that aren't. */
-export async function ensureVideos(db: D1Database, key: string, ids: string[]): Promise<void> {
+/** Fetches details for videos not stored yet (or with day-old stats). Returns how many YouTube calls it made. */
+export async function ensureVideos(db: D1Database, key: string, ids: string[]): Promise<number> {
   const unique = [...new Set(ids)];
   const need = await idsNeedingFetch(db, unique);
-  if (!need.length) return;
+  if (!need.length) return 0;
   const { videos, calls } = await videosByIds(need, key);
   await addQuota(db, "units", calls);
-  if (!videos.length) return;
+  if (!videos.length) return calls;
   const now = new Date().toISOString();
   const expires = isoIn(VIDEO_TTL_DAYS * DAY);
   await db.batch(
@@ -146,6 +149,7 @@ export async function ensureVideos(db: D1Database, key: string, ids: string[]): 
         );
     })
   );
+  return calls;
 }
 
 /** Load cached, playable videos by ID, keeping the given order. */
@@ -156,7 +160,7 @@ export async function loadVideos(db: D1Database, ids: string[]): Promise<VideoRo
     const marks = part.map((_, i) => `?${i + 2}`).join(",");
     const rows = await db
       .prepare(
-        `SELECT v.*, (c.approved = 1 AND c.enabled = 1) AS approved_channel
+        `SELECT v.*, (c.approved = 1 AND c.enabled = 1) AS approved_channel, c.logo_url AS channel_logo
            FROM videos v LEFT JOIN channels c ON c.id = v.channel_id
           WHERE ${PLAYABLE_SQL} AND v.id IN (${marks})`
       )

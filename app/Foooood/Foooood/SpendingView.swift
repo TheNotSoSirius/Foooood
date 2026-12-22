@@ -92,7 +92,10 @@ struct SpendingView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }
             }
-            ToolbarItem(placement: .primaryAction) {
+            #if os(macOS)
+            ToolbarSpacer(.flexible) // the buttons sit at the right edge, away from the back button and logo
+            #endif
+            ToolbarItem(placement: .trailingActions) {
                 Button("Scan Receipt", systemImage: "receipt") { showingReceipt = true }
             }
         }

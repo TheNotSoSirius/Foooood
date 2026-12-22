@@ -89,23 +89,119 @@ struct AddField: View {
     let prompt: String
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
+    /// Autocomplete for what's typed (Autocomplete.groceries…); nil shows none.
+    var suggest: ((String) -> [String])? = nil
     let onSubmit: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "plus.circle.fill")
-                .font(.title3)
-                .foregroundStyle(Theme.saffron)
-                .accessibilityHidden(true)
-            TextField(prompt, text: $text)
-                .focused(focus)
-                .submitLabel(.done)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-                .onSubmit(onSubmit)
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        let suggestions = focus.wrappedValue && !typed.isEmpty ? (suggest?(typed) ?? []) : []
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.saffron)
+                    .accessibilityHidden(true)
+                TextField(prompt, text: $text)
+                    .focused(focus)
+                    .submitLabel(.done)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .macSuggestions(suggestions)
+                    .onSubmit(submit)
+            }
+            #if os(iOS)
+            if !suggestions.isEmpty {
+                // Tap one to add it straight away.
+                SuggestionChips(suggestions: suggestions) { picked in
+                    text = picked
+                    submit()
+                }
+                .padding(.leading, 32)
+            }
+            #endif
         }
+    }
+
+    private func submit() {
+        if suggest != nil { Autocomplete.recordUse(text) }
+        onSubmit()
+    }
+}
+
+/// The top of a screen that stays put while the rest scrolls (owner's ask, 2026-12-22): the masthead, the add field
+/// and the main button, on the page color with a hairline under it. Use .frozenTop { … }.
+struct FrozenHeader<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) { content }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.page)
+            .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+extension View {
+    /// A FrozenHeader above this screen's list. A plain stack, not .safeAreaInset: on the Mac a List under an
+    /// inset showed a blank gap the header's height on first load (2026-12-22).
+    func frozenTop<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
+        VStack(spacing: 0) {
+            FrozenHeader { header() }
+            self
+        }
+    }
+
+    /// The add field as a card, for a FrozenHeader (it was a List row before).
+    func addFieldCard() -> some View {
+        padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(Theme.card, in: .rect(cornerRadius: 14))
+    }
+}
+
+/// Autocomplete on iPhone: suggestions as chips under the field, scrolling sideways.
+struct SuggestionChips: View {
+    let suggestions: [String]
+    let onPick: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(suggestions, id: \.self) { suggestion in
+                    Button { onPick(suggestion) } label: {
+                        Text(suggestion)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Theme.saffron.opacity(0.14), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Adds \(suggestion)")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+}
+
+extension View {
+    /// Autocomplete on the Mac: the system's dropdown under the field (↓ and Return, or Tab, to pick).
+    @ViewBuilder
+    func macSuggestions(_ suggestions: [String]) -> some View {
+        #if os(macOS)
+        textInputSuggestions {
+            ForEach(suggestions, id: \.self) { Text($0).textInputCompletion($0) }
+        }
+        #else
+        self
+        #endif
     }
 }
 
@@ -158,6 +254,7 @@ struct StoreBadge: View {
         case "patel": Theme.saffron
         case "walmart": .blue
         case "costco": Theme.herb
+        case "woodmans": .teal
         default: .gray
         }
     }
@@ -226,5 +323,87 @@ extension View {
         #else
         navigationTitle(title)
         #endif
+    }
+
+    /// A top-level screen on iPhone: the app's logo and name top left instead of the tab's name.
+    /// The name is still the screen's title, for back buttons and VoiceOver. `compact` shows the logo only
+    /// (Kitchen, whose bar also holds the List / At Home / Staples switch). The Mac shows the brand once,
+    /// in the window's toolbar (ContentView).
+    @ViewBuilder
+    func brandTitle(_ title: String, compact: Bool = false) -> some View {
+        #if os(macOS)
+        self
+        #else
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { BrandMark(compact: compact) }
+                    .sharedBackgroundVisibility(.hidden)
+                if !compact {
+                    // Takes the title's place in the middle of the bar, so the tab's name isn't shown twice.
+                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                }
+            }
+        #endif
+    }
+}
+
+extension ToolbarItemPlacement {
+    /// A screen's buttons, on the right of the bar. On the Mac `.primaryAction` sits at the leading edge, right
+    /// beside the logo and name, so there it's `.automatic` (the trailing side); on iPhone it's `.primaryAction`.
+    static var trailingActions: ToolbarItemPlacement {
+        #if os(macOS)
+        .automatic
+        #else
+        .primaryAction
+        #endif
+    }
+}
+
+/// Today's date in the top bar, left of a screen's buttons (Tonight, Kitchen): "Tue, Dec 22" on the Mac,
+/// "Dec 22" on iPhone, whose bar is narrow. `highlight` (a new Top 10 on Tonight) shows it in saffron.
+struct TodayLabel: View {
+    var highlight = false
+
+    var body: some View {
+        #if os(macOS)
+        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        #else
+        let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        #endif
+        Text(Date.now.formatted(style))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(highlight ? Theme.saffron : .secondary)
+            .lineLimit(1)
+            .fixedSize()
+            .help(highlight ? "A new Top 10 tonight" : "Today")
+            .accessibilityLabel(Date.now.formatted(date: .complete, time: .omitted))
+    }
+}
+
+/// The app's logo and name, top left on every main screen.
+struct BrandMark: View {
+    var compact = false
+    @ScaledMetric(relativeTo: .title3) private var size: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .clipShape(.rect(cornerRadius: size * 0.24, style: .continuous))
+            if !compact {
+                Text("Foooood")
+                    .font(.title3.weight(.bold))
+                    .fontDesign(.serif)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Foooood")
+        .accessibilityAddTraits(.isHeader)
     }
 }

@@ -1,0 +1,28 @@
+{
+  "_note": "Suggested channels (2026-12-22): big YouTube cooking channels with vegetarian recipes, Indian and international, that the owner doesn't follow yet. Resolved by @handle only (1 unit each; no 100-unit searches); a handle that doesn't resolve is skipped. Channels that also post meat are fine: Foooood hides meat videos.",
+  "channels": [
+    { "name": "Rajshri Food",          "region": "indian",        "handles": ["@rajshrifood"] },
+    { "name": "Cooking Shooking",      "region": "indian",        "handles": ["@CookingShooking", "@CookingShookingHindi"] },
+    { "name": "Papa Mummy Kitchen",    "region": "indian",        "handles": ["@PapaMummyKitchen"] },
+    { "name": "Nehas Cookhouse",       "region": "indian",        "handles": ["@NehasCookhouse"] },
+    { "name": "Kanak's Kitchen",       "region": "indian",        "handles": ["@KanaksKitchenHindi", "@KanaksKitchen"] },
+    { "name": "Tarla Dalal",           "region": "indian",        "handles": ["@TarlaDalal", "@tarladalal"] },
+    { "name": "Madhura's Recipe",      "region": "indian",        "handles": ["@MadhurasRecipe", "@MadhurasRecipeMarathi"] },
+    { "name": "Home Cooking Show",     "region": "indian",        "handles": ["@HomeCookingShow"] },
+    { "name": "MintsRecipes",          "region": "indian",        "handles": ["@MintsRecipes"] },
+    { "name": "Dassana's Veg Recipes", "region": "indian",        "handles": ["@VegRecipesofIndia", "@DassanasVegRecipes"] },
+    { "name": "Chef Pankaj Bhadouria", "region": "indian",        "handles": ["@ChefPankajBhadouria", "@PankajBhadouria"] },
+    { "name": "Pick Up Limes",         "region": "international", "handles": ["@PickUpLimes"] },
+    { "name": "Rainbow Plant Life",    "region": "international", "handles": ["@RainbowPlantLife"] },
+    { "name": "Peaceful Cuisine",      "region": "international", "handles": ["@peacefulcuisine"] },
+    { "name": "Yeung Man Cooking",     "region": "international", "handles": ["@YeungManCooking"] },
+    { "name": "BOSH!",                 "region": "international", "handles": ["@BOSHTV", "@bosh"] },
+    { "name": "The Happy Pear",        "region": "international", "handles": ["@thehappypear"] },
+    { "name": "Avant-Garde Vegan",     "region": "international", "handles": ["@AvantGardeVegan"] },
+    { "name": "The Korean Vegan",      "region": "international", "handles": ["@TheKoreanVegan"] },
+    { "name": "Cheap Lazy Vegan",      "region": "international", "handles": ["@CheapLazyVegan"] },
+    { "name": "Sweet Simple Vegan",    "region": "international", "handles": ["@SweetSimpleVegan"] },
+    { "name": "Hot for Food",          "region": "international", "handles": ["@hotforfood"] },
+    { "name": "The Edgy Veg",          "region": "international", "handles": ["@TheEdgyVeg"] }
+  ]
+}

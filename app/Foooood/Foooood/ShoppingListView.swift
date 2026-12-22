@@ -41,30 +41,6 @@ struct ShoppingListView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Masthead(leading: Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
-                         trailing: inCart.isEmpty ? "\(toBuy.count) to buy" : "\(toBuy.count) to buy · \(inCart.count) in cart")
-                    .mastheadRow()
-
-                Section {
-                    AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused, onSubmit: addTyped)
-                    if !toBuy.isEmpty {
-                        Button { showPlan = true } label: {
-                            Label("Where to Buy", systemImage: "map")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
-                        .fontWeight(.semibold)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
-                    }
-                    PriceUpdateStatus()
-                } footer: {
-                    if items.isEmpty {
-                        Text("Or open a recipe and tap Add to List.")
-                    }
-                }
 
                 if !toBuy.isEmpty && byAisle {
                     // Shopping now: the list in the order you walk the store.
@@ -121,7 +97,27 @@ struct ShoppingListView: View {
                 }
             }
             .themedList()
-            .sectionTitle("Shopping List")
+            // Frozen top: the counts, the add field and Where to Buy stay put while the list scrolls.
+            .frozenTop {
+                #if os(iOS)
+                KitchenPicker()
+                #endif
+                    Masthead(leading: "\(toBuy.count) to buy", trailing: inCart.isEmpty ? nil : "\(inCart.count) in cart")
+                    AddField(prompt: "Add an item", text: $newItem, focus: $addFieldFocused,
+                             suggest: { Autocomplete.groceries($0, exclude: Set(toBuy.map(\.key))) }, onSubmit: addTyped)
+                        .addFieldCard()
+                    if !toBuy.isEmpty {
+                        Button { showPlan = true } label: {
+                            Label("Where to Buy", systemImage: "map")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
+                        .fontWeight(.semibold)
+                    }
+            }
+            .brandTitle("Shopping List")
             .kitchenSwitcher()
             .navigationDestination(for: String.self) { key in
                 ItemPricesView(
@@ -140,8 +136,7 @@ struct ShoppingListView: View {
                 await loadPrices()
             }
             .refreshable { await loadPrices() }
-            // Update Prices: show how the last Jewel/Walmart read went, and reload prices when new ones arrive.
-            .task { await PriceUpdater.shared.load() }
+            // New Jewel/Walmart prices from Update Prices (in the Shopping tab): reload the list's prices.
             .onChange(of: PriceUpdater.shared.savedCount) { Task { await loadPrices() } }
             .sheet(isPresented: $showPlan) {
                 NavigationStack {
@@ -152,21 +147,26 @@ struct ShoppingListView: View {
                 #endif
             }
             .toolbar { if sectionActive {
-                ToolbarItem(placement: .primaryAction) {
-                    UpdatePricesButton()
-                }
-                ToolbarItem(placement: .primaryAction) {
+                #if os(macOS)
+                ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
+                #endif
+                #if os(macOS)
+                // Today's date, left of the buttons (as on Tonight). Mac only: the iPhone bar has no room.
+                ToolbarItem(placement: .trailingActions) { TodayLabel() }
+                    .sharedBackgroundVisibility(.hidden)
+                #endif
+                ToolbarItem(placement: .trailingActions) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)
                         .help("The cheapest stores for everything on your list")
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .trailingActions) {
                     Button(byAisle ? "Plain List" : "Shop by Aisle", systemImage: byAisle ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
                         withAnimation { byAisle.toggle() }
                     }
                     .help("Group the list by the store's sections while you shop")
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .trailingActions) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Scan Receipt", systemImage: "receipt") { showingReceipt = true }
                         Button("Spending", systemImage: "chart.bar") { showingSpending = true }

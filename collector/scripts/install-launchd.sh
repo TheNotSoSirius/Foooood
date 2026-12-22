@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Runs the collector twice a week (Monday and Thursday, 5:00 am) with macOS launchd.
+# Runs the collector every day at 5:00 am with macOS launchd (owner's choice, 2026-12-20: daily Aldi + Woodman's
+# produce; flyer stores skip flyers they already read, so a daily run costs them almost nothing).
 # If the Mac is asleep at 5 am, launchd runs it the next time the Mac wakes.
 set -euo pipefail
 
@@ -32,10 +33,7 @@ cat > "$PLIST" <<PLIST
     <key>PATH</key><string>$NODE_DIR:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>StartCalendarInterval</key>
-  <array>
-    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
-    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
-  </array>
+  <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
   <key>StandardOutPath</key><string>$LOGDIR/collector.log</string>
   <key>StandardErrorPath</key><string>$LOGDIR/collector.log</string>
   <key>ProcessType</key><string>Background</string>
@@ -45,6 +43,6 @@ PLIST
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "Scheduled: Mondays and Thursdays at 5:00 am."
+echo "Scheduled: every day at 5:00 am."
 echo "Log: $LOGDIR/collector.log"
 echo "Run it now:  launchctl kickstart gui/$(id -u)/$LABEL"

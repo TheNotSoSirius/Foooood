@@ -1,5 +1,5 @@
 // Foooood API.
-// Public (read-only): /health, /v1/channels, /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds> (picks + list), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
+// Public (read-only): /health, /v1/channels, /v1/channels/suggested, /v1/channels/find?q= (+ POST /v1/channels/subscribe|unsubscribe {id}), /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds>&fresh=1&picks=10 (picks + list; fresh=1 re-reads every channel now), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
 // Preferences on Tonight + Search: &max_minutes=45&dislike=mushroom,karela&regions=punjabi (see src/prefs.ts)
 // Public: GET /v1/recipes/<videoId> (reads it with Claude if needed; re-fetches from YouTube if it expired)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract
@@ -8,6 +8,8 @@
 //              POST /admin/collect/flyer/tiles (Flipp weekly-ad tiles → deal terms, via Claude)
 // Public prices: GET /v1/stores, GET /v1/prices?term=… (includes current flyer deals), GET /v1/deals?store=patel
 // Shopping (S2): POST /v1/match (list items → matching products, judged by Claude once), POST /v1/match/feedback
+// Shopping tab: GET /v1/catalog (one row per item: every store's best price + all products behind it);
+//   products are named by Claude once (items.ts, cron + GET /admin/catalog/name)
 // Shopping (S4): POST /v1/plan (list + amounts → cheapest stores to visit, what to buy where)
 // Sync: POST /v1/sync/push, GET /v1/sync/pull?since=N (Bearer token; device-encrypted records, newest change wins)
 // Update Prices: POST+GET /v1/price-refresh (app), GET /admin/browser/next + POST /admin/browser/result (our Chrome
@@ -19,6 +21,7 @@
 import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
 import { FeedError, search, tonight } from "./feed";
+import { findChannels, subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
 import { purge } from "./purge";
 import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
 import { parsePrefs } from "./prefs";
@@ -26,7 +29,8 @@ import {
   CollectError, getJobs, ingestResults, latestPrices, listWatch, purgePrices, ResultsBody, storesStatus, updateStore, updateWatch,
 } from "./collect";
 import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
-import { matchItems, saveFeedback } from "./shop";
+import { catalog, matchItems, saveFeedback } from "./shop";
+import { nameItems } from "./items";
 import { makePlan } from "./plan";
 import { shelfLife } from "./shelf";
 import { readReceipt } from "./receipt";
@@ -44,6 +48,7 @@ export interface Env {
   MATCH_DAILY_CAP?: string;
   SHELF_DAILY_CAP?: string;
   RECEIPT_DAILY_CAP?: string;
+  CATALOG_DAILY_CAP?: string;
 }
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
@@ -91,6 +96,9 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
         return json(await listWatch(env.DB));
       case "/admin/browser/next":
         return json(await nextJob(env.DB));
+      case "/admin/catalog/name":
+        // Name the product backlog now instead of waiting for the 30-minute cron (same daily cap).
+        return json(await nameItems(env.DB, { ...claudeConfig(env), dailyCap: env.CATALOG_DAILY_CAP }));
       default:
         return json({ error: "method_not_allowed" }, 405);
     }
@@ -208,6 +216,18 @@ export default {
         throw e;
       }
     }
+    // Suggested channels: the app's Subscribe / Unsubscribe (only channels from seed/suggested.json).
+    if (request.method === "POST" && (url.pathname === "/v1/channels/subscribe" || url.pathname === "/v1/channels/unsubscribe")) {
+      try {
+        const body = await readJson<Record<string, unknown>>(request).catch(() => {
+          throw new SuggestError(400, "body must be JSON");
+        });
+        return json(url.pathname === "/v1/channels/subscribe" ? await subscribe(env.DB, body) : await unsubscribe(env.DB, body));
+      } catch (e) {
+        if (e instanceof SuggestError) return json({ error: e.status === 404 ? "not_found" : "bad_request", message: e.message }, e.status);
+        throw e;
+      }
+    }
     // Update Prices: the app queues a Jewel + Walmart read and watches it finish.
     if (url.pathname === "/v1/price-refresh") {
       try {
@@ -233,6 +253,9 @@ export default {
       switch (url.pathname) {
         case "/v1/stores":
           return json(await storesStatus(env.DB));
+        case "/v1/catalog":
+          // The Shopping tab: every current price at every store. Compact JSON (it's a few thousand rows).
+          return new Response(JSON.stringify(await catalog(env.DB)), { headers: { "content-type": "application/json; charset=utf-8" } });
         case "/v1/deals":
           return json(await listDeals(env.DB, url.searchParams.get("store")));
         case "/v1/prices":
@@ -254,7 +277,9 @@ export default {
               claudeConfig(env),
               url.searchParams.get("avoid"),
               parsePrefs(url.searchParams),
-              url.searchParams.get("more")
+              url.searchParams.get("more"),
+              url.searchParams.get("fresh"),
+              url.searchParams.get("picks")
             )
           );
         case "/v1/search":
@@ -305,11 +330,23 @@ export default {
           quota_today: await quotaToday(env.DB),
         });
       }
+      case "/v1/channels/find":
+        // The channel list's search bar: "@handle" lookup or a YouTube channel search (cached a day, 20/day).
+        if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
+        try {
+          return json(await findChannels(env.DB, env.YOUTUBE_API_KEY, url.searchParams.get("q")));
+        } catch (e) {
+          if (e instanceof SuggestError) return json({ error: e.status === 429 ? "limit" : "bad_request", message: e.message }, e.status);
+          throw e;
+        }
+      case "/v1/channels/suggested":
+        if (!env.YOUTUBE_API_KEY) return json({ error: "missing YOUTUBE_API_KEY" }, 500);
+        return json(await suggestedChannels(env.DB, env.YOUTUBE_API_KEY));
       case "/v1/channels": {
         // Public channel facts only (from YouTube), for review and for the app's Sources screen.
         const rows = await env.DB.prepare(
           `SELECT seed_name, id, name, handle, subscriber_count, language,
-                  match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads
+                  match_method, approved, enabled, uploads_playlist_id IS NOT NULL AS has_uploads, logo_url, suggested
              FROM channels ORDER BY seed_name`
         ).all();
         return json({ channels: rows.results });
@@ -325,7 +362,14 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     // "*/30 * * * *": read the recipe backlog. Daily "0 11 * * *": 30-day purge + channel refresh.
     if (controller.cron === EXTRACT_CRON) {
-      ctx.waitUntil(extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))));
+      // Read the recipe backlog; and for the Shopping tab, name new products ("Fresh Yellow Onions, 3 lb Bag" →
+      // "yellow onion"), a few hundred per run. One promise, so the run lasts until both are done.
+      ctx.waitUntil(
+        Promise.all([
+          extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))),
+          nameItems(env.DB, { ...claudeConfig(env), dailyCap: env.CATALOG_DAILY_CAP }).then((r) => console.log("name items", JSON.stringify(r))),
+        ])
+      );
     } else {
       ctx.waitUntil(
         Promise.all([purge(env.DB, env.YOUTUBE_API_KEY), purgePrices(env.DB)]).then(([youtube, prices]) =>

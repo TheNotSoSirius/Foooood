@@ -10,12 +10,13 @@
     "capture": "tsx src/capture.ts",
     "watch": "tsx src/watch.ts",
     "set-store": "tsx src/set-store.ts",
-    "test": "tsx test/guard.test.ts && tsx test/run.test.ts && tsx test/aldi.test.ts && tsx test/patel.test.ts && tsx test/flipp.test.ts",
+    "test": "tsx test/guard.test.ts && tsx test/run.test.ts && tsx test/aldi.test.ts && tsx test/patel.test.ts && tsx test/flipp.test.ts && tsx test/woodmans.test.ts",
     "typecheck": "tsc --noEmit",
     "install-schedule": "zsh scripts/install-launchd.sh",
     "uninstall-schedule": "zsh scripts/uninstall-launchd.sh"
   },
   "dependencies": {
+    "pdf-lib": "^1.17.1",
     "playwright": "^1.50.0"
   },
   "devDependencies": {

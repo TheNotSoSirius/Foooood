@@ -12,21 +12,30 @@ final class AppRouter {
     /// The one router every screen uses directly (see PreferencesStore.shared).
     static let shared = AppRouter()
 
-    enum Tab: Hashable { case tonight, kitchen, recipes
-        static let macOrder: [Tab] = [.tonight, .kitchen, .recipes]
+    /// Tonight, Kitchen, Shopping. (Recipe search lives inside Tonight since 2026-12-20.)
+    enum Tab: Hashable { case tonight, kitchen, shopping
+        static let macOrder: [Tab] = [.tonight, .kitchen, .shopping]
         var macTitle: String {
             switch self {
             case .tonight: "Tonight"
             case .kitchen: "Kitchen"
-            case .recipes: "Search"
+            case .shopping: "Shopping"
             }
         }
     }
     var tab: Tab = .tonight
+    /// Bumped by ⌘F / the magnifier / foooood://recipes: Tonight opens its recipe Search.
+    var searchRequest = 0
     /// Bumped by ⌘N: the shopping list focuses its add field.
     var addItemRequest = 0
     /// A foooood://sync?key=… link was opened: show the Sync screen with it filled in.
     var pendingSyncKey: String?
+
+    /// Recipe search: shown inside Tonight, with a back button.
+    func openSearch() {
+        tab = .tonight
+        searchRequest += 1
+    }
 
     func openKitchen(_ section: KitchenSection) {
         UserDefaults.standard.set(section.rawValue, forKey: KitchenSection.storageKey)
@@ -39,7 +48,8 @@ final class AppRouter {
         case "sync": pendingSyncKey = SyncKey.parse(url.absoluteString)
         case "kitchen": openKitchen(.list)
         case "home": openKitchen(.pantry)
-        case "recipes": tab = .recipes
+        case "recipes": openSearch()
+        case "shopping": tab = .shopping
         default: tab = .tonight
         }
     }
@@ -119,33 +129,41 @@ struct ContentView: View {
 
 extension ContentView {
     #if os(macOS)
-    /// The Mac: a floating sidebar (Tonight, Kitchen, Search) beside the section. Each section keeps its own
-    /// navigation stack, so a recipe opens in place with a back button.
+    /// The Mac: the iPhone's floating glass tab bar (Tonight, Kitchen, Shopping) at the bottom of the window, pages
+    /// scrolling under it (2026-12-21: the owner wanted both to look the same). Each section keeps its own navigation
+    /// stack, so a recipe opens in place with a back button.
     /// No NavigationSplitView and no tearing down: a section is built the first time it is opened and then kept,
     /// only hidden, like tabs are. Switching sections in a split view destroyed the old section's list while macOS
     /// was laying out the window, and SwiftUI crashed ("AttributeGraph precondition failure: invalid type ID 0").
     var root: some View {
-        HStack(alignment: .top, spacing: 0) {
-            MacSidebar(badge: toBuy.count + useSoon.count)
-                .padding(.leading, 12)
-                .padding(.top, 12)
-            ZStack {
-                ForEach(AppTab.macOrder, id: \.self) { tab in
-                    if openedTabs.contains(tab) {
-                        NavigationStack { macSection(tab) }
-                            .environment(\.sectionActive, router.tab == tab)
-                            .opacity(router.tab == tab ? 1 : 0)
-                            .allowsHitTesting(router.tab == tab)
-                            .accessibilityHidden(router.tab != tab)
-                    }
+        ZStack {
+            ForEach(AppTab.macOrder, id: \.self) { tab in
+                if openedTabs.contains(tab) {
+                    NavigationStack { macSection(tab) }
+                        .environment(\.sectionActive, router.tab == tab)
+                        .opacity(router.tab == tab ? 1 : 0)
+                        .allowsHitTesting(router.tab == tab)
+                        .accessibilityHidden(router.tab != tab)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Pages scroll under the bar, like the iPhone's tab bar.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            MacTabBar(badge: toBuy.count + useSoon.count)
+                .padding(.bottom, 14)
         }
         .background(Theme.page)
         // Same window chrome on every section: the title is the section's name and the toolbar always shows,
         // so switching sections never moves the sidebar or the page.
-        .navigationTitle(router.tab.macTitle)
+        // The app's logo and name top left on every section (owner's ask, 2026-12-21); "Foooood" stays the
+        // window's name for the Window menu and Mission Control, with the plain title text removed.
+        .navigationTitle("Foooood")
+        .toolbar(removing: .title)
+        .toolbar {
+            ToolbarItem(placement: .navigation) { BrandMark() }
+                .sharedBackgroundVisibility(.hidden)
+        }
         .toolbar(.visible, for: .windowToolbar)
         .onAppear { openedTabs.insert(router.tab) }
         .onChange(of: router.tab) { _, tab in openedTabs.insert(tab) }
@@ -156,7 +174,7 @@ extension ContentView {
         switch tab {
         case .tonight: TonightView(api: api)
         case .kitchen: KitchenView()
-        case .recipes: SearchView(api: api)
+        case .shopping: CatalogView(api: api)
         }
     }
     #else
@@ -171,8 +189,8 @@ extension ContentView {
                 KitchenView()
             }
             .badge(toBuy.count + useSoon.count)
-            Tab("Search", systemImage: "magnifyingglass", value: AppTab.recipes, role: .search) {
-                SearchView(api: api)
+            Tab("Shopping", systemImage: "cart", value: AppTab.shopping) {
+                CatalogView(api: api)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -272,44 +290,62 @@ private struct KitchenAccessory: ViewModifier {
 
 #if os(macOS)
 /// The Mac's floating sidebar: a rounded glass panel with the three sections.
-private struct MacSidebar: View {
+/// The Mac's copy of the iPhone tab bar: a floating glass capsule with an icon over a label for each section,
+/// the selected one in the accent color on a glass highlight, the Kitchen badge like the iPhone's.
+private struct MacTabBar: View {
     let badge: Int
     private var router: AppRouter { .shared }
+    @Namespace private var selection
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            row(.tonight, "Tonight", "fork.knife", count: 0)
-            row(.kitchen, "Kitchen", "basket", count: badge)
-            row(.recipes, "Search", "magnifyingglass", count: 0)
+        HStack(spacing: 4) {
+            tab(.tonight, "Tonight", "fork.knife", count: 0)
+            tab(.kitchen, "Kitchen", "basket", count: badge)
+            tab(.shopping, "Shopping", "cart", count: 0)
         }
-        .padding(6)
-        .frame(width: 180)
-        .fixedSize(horizontal: false, vertical: true)   // only as tall as its three rows
-        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .padding(5)
+        .glassEffect(.regular, in: .capsule)
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
     }
 
-    private func row(_ tab: AppRouter.Tab, _ title: String, _ symbol: String, count: Int) -> some View {
+    private func tab(_ tab: AppRouter.Tab, _ title: String, _ symbol: String, count: Int) -> some View {
         let selected = router.tab == tab
         return Button {
-            router.tab = tab
+            withAnimation(.snappy(duration: 0.25)) { router.tab = tab }
         } label: {
-            HStack {
-                Label(title, systemImage: symbol)
-                Spacer()
-                if count > 0 {
-                    Text(count, format: .number)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+            VStack(spacing: 3) {
+                Image(systemName: symbol)
+                    .symbolVariant(selected ? .fill : .none) // like the iPhone tab bar; no-op where there's no fill
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(height: 22)
+                    .overlay(alignment: .topTrailing) {
+                        if count > 0 {
+                            Text(count, format: .number)
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 17, minHeight: 17)
+                                .background(.red, in: .capsule)
+                                .offset(x: 12, y: -7)
+                        }
+                    }
+                Text(title)
+                    .font(.caption.weight(.medium))
+            }
+            .frame(width: 88, height: 50)
+            .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(.primary.opacity(0.1))
+                        .matchedGeometryEffect(id: "selected", in: selection)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .contentShape(.rect)
-            .background(selected ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.clear),
-                        in: .rect(cornerRadius: 8))
-            .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(count > 0 ? "\(title), \(count)" : title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

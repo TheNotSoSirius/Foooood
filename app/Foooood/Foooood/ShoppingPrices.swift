@@ -49,6 +49,16 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
     let observedAt: String
     /// For a deal covering several products, the one that is the item ("Seedless Cucumbers").
     let focus: String?
+    /// Shopping tab (catalog) only: vegetables | fruits | herbs | produce (a produce deal) | other.
+    var section: String? = nil
+    /// Catalog only: the price before a sale, when the store shows one.
+    var regularPrice: Double? = nil
+    /// Catalog only: the product's page at the store.
+    var url: String? = nil
+    /// Catalog only: an organic product.
+    var organic: Bool? = nil
+    /// Catalog only: the product's photo from the store's listing.
+    var imageUrl: String? = nil
 
     var id: String { candKey }
 
@@ -187,6 +197,12 @@ struct ItemPricesView: View {
             }
             ForEach(byStore, id: \.store) { group in
                 Section {
+                    // The store's badge as the section's first row, not a section header: as a header the first
+                    // one sat oddly under the window's toolbar on the Mac, with a gap below it (2026-12-22).
+                    StoreBadge(storeId: group.items.first?.storeId ?? "", name: group.store, prominent: true)
+                        .padding(.top, 6)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                     ForEach(group.items) { match in
                         MatchRow(match: match)
                             .swipeActions(edge: .trailing) {
@@ -201,8 +217,6 @@ struct ItemPricesView: View {
                                 }
                             }
                     }
-                } header: {
-                    StoreBadge(storeId: group.items.first?.storeId ?? "", name: group.store, prominent: true)
                 }
             }
             if let maybe = matches?.maybe, !maybe.isEmpty {
@@ -237,6 +251,13 @@ struct ItemPricesView: View {
             }
         }
         .themedList()
+        #if os(macOS)
+        // The Mac has no title text in its bar (the logo sits there): the item's name stays put above the prices.
+        .frozenTop {
+            Text(name.capitalized(with: .current))
+                .dishTitle(.title2)
+        }
+        #endif
         .sectionTitle(name.capitalized(with: .current))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

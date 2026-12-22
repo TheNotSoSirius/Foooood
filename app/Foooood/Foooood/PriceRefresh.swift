@@ -2,7 +2,7 @@
 //  PriceRefresh.swift
 //  Foooood
 //
-//  "Update Prices" (2026-12-20): tapping the button in the List asks our server for a Jewel-Osco + Walmart
+//  "Update Prices" (2026-12-20; in the Shopping tab since 12-21): tapping the button asks our server for a Jewel-Osco + Walmart
 //  fruits & vegetables read. Our Chrome extension on the owner's always-on Mac picks it up within a minute, reads
 //  the pages in his own browser and sends the prices back. Here: the button, the status line, and polling while
 //  a read is in progress. Nothing runs on a timer: a read only starts from a tap.
@@ -104,6 +104,31 @@ final class PriceUpdater {
 
     static func name(_ id: String) -> String { id == "jewel" ? "Jewel" : id == "walmart" ? "Walmart" : id.capitalized }
 
+    /// Both stores have today's prices: the button's green dot.
+    var freshToday: Bool { allUpdatedToday }
+    /// A store stopped (robot check, error): the button's red dot.
+    var hasProblem: Bool { stores.contains { Self.line($0).problem } }
+
+    /// The button's hover text: one line per store, plus any message ("Walmart already updated today.").
+    var summary: String {
+        var lines = ["Jewel & Walmart produce prices"]
+        lines += stores.map { "\(Self.name($0.storeId)): \(Self.line($0).text)" }
+        if stores.isEmpty { lines.append("Not updated yet.") }
+        if let message { lines.append(message) }
+        #if os(macOS)
+        if !isWorking && !allUpdatedToday { lines.append("Click to read today's prices on your Mac.") }
+        #endif
+        return lines.joined(separator: "\n")
+    }
+
+    /// The status lines on their own (iPhone menu): "Jewel: 312 prices · today 7:12 PM", any message.
+    var statusLines: [String] {
+        var lines = stores.map { "\(Self.name($0.storeId)): \(Self.line($0).text)" }
+        if stores.isEmpty { lines.append("Not updated yet.") }
+        if let message { lines.append(message) }
+        return lines
+    }
+
     /// One store's line: "reading…", "waiting for the Mac…", "312 prices · today 7:12 PM", or why it stopped.
     static func line(_ s: PriceRefreshStatus.Store) -> (text: String, problem: Bool) {
         switch s.latest?.status {
@@ -131,6 +156,9 @@ final class PriceUpdater {
 }
 
 /// The toolbar button: arrows when idle, a spinner while the Mac is reading.
+/// The toolbar button. Hover shows each store's status (the old status card); a green dot means both stores have
+/// today's prices, a red dot that a store stopped. Never disabled, so the hover text always shows (a tap when both
+/// are done just says so: the server skips stores already updated today).
 struct UpdatePricesButton: View {
     private var updater: PriceUpdater { .shared }
 
@@ -142,40 +170,27 @@ struct UpdatePricesButton: View {
                 ProgressView().controlSize(.small)
             } else {
                 Label("Update Prices", systemImage: "arrow.triangle.2.circlepath")
+                    .overlay(alignment: .topTrailing) { StatusDot() }
             }
         }
-        .disabled(updater.isWorking || updater.allUpdatedToday)
-        .help(updater.allUpdatedToday ? "Jewel-Osco and Walmart are already updated today"
-                                      : "Read today's Jewel-Osco and Walmart fruit & vegetable prices on your Mac")
+        .help(updater.summary)
         .accessibilityLabel(updater.isWorking ? "Updating prices" : "Update Prices")
+        .accessibilityValue(updater.summary)
     }
 }
 
-/// Status under the Where to Buy button: one line per store, shown once there's something to say.
-struct PriceUpdateStatus: View {
+/// Green: both stores fetched today. Red: a store stopped. Nothing otherwise.
+struct StatusDot: View {
     private var updater: PriceUpdater { .shared }
 
     var body: some View {
-        if !updater.stores.isEmpty || updater.message != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                Label("Jewel & Walmart produce prices", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ForEach(updater.stores) { store in
-                    let line = PriceUpdater.line(store)
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        StoreBadge(storeId: store.storeId, name: PriceUpdater.name(store.storeId))
-                        Text(line.text)
-                            .font(.caption)
-                            .foregroundStyle(line.problem ? AnyShapeStyle(Theme.chili) : AnyShapeStyle(.secondary))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                if let message = updater.message {
-                    Text(message).font(.caption).foregroundStyle(Theme.chili)
-                }
-            }
-            .padding(.vertical, 2)
+        if updater.hasProblem || updater.freshToday {
+            Circle()
+                .fill(updater.hasProblem ? Theme.chili : Color.green)
+                .frame(width: 8, height: 8)
+                .overlay(Circle().strokeBorder(.background, lineWidth: 1.5))
+                .offset(x: 4, y: -3)
+                .accessibilityHidden(true)
         }
     }
 }

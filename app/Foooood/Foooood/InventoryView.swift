@@ -15,6 +15,8 @@ struct InventoryView: View {
     @Environment(\.sectionActive) private var sectionActive
     @Environment(\.modelContext) private var context
     @Query(sort: \InventoryItem.boughtAt) private var items: [InventoryItem]
+    /// What's on the shopping list: likely what was just bought, so it's suggested first.
+    @Query(filter: #Predicate<ShoppingItem> { !$0.bought }) private var listItems: [ShoppingItem]
     @State private var newItem = ""
     @State private var editing: InventoryItem?
     @State private var remindersDenied = false
@@ -31,20 +33,6 @@ struct InventoryView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Masthead(leading: "The pantry",
-                         trailing: soon.isEmpty ? "\(items.count) at home" : "\(items.count) at home · \(soon.count) use soon")
-                    .mastheadRow()
-
-                Section {
-                    AddField(prompt: "Add something you bought today", text: $newItem, focus: $addFieldFocused, onSubmit: addTyped)
-                } footer: {
-                    if remindersDenied {
-                        Text("Reminders are off. Turn on notifications for Foooood in Settings to get them.")
-                    } else if !items.isEmpty {
-                        Text("Reminders at 9 am the day before and the morning of each use-by day.")
-                    }
-                }
-
                 if !soon.isEmpty {
                     Section {
                         ForEach(soon) { row($0) }
@@ -56,7 +44,8 @@ struct InventoryView: View {
                     Section {
                         ForEach(later) { row($0) }
                     } header: {
-                        SectionHeading(title: "Later", count: later.count, color: Theme.herb)
+                        // "Later" confused the owner (2026-12-22): these are the things that keep a while yet.
+                        SectionHeading(title: soon.isEmpty ? "All Fresh" : "Still Fresh", count: later.count, color: Theme.herb)
                     }
                 }
                 if month.used + month.tossed > 0 {
@@ -86,10 +75,39 @@ struct InventoryView: View {
                 }
             }
             .themedList()
-            .sectionTitle("At Home")
+            // Frozen top: the counts and the add field stay put while the list scrolls.
+            .frozenTop {
+                #if os(iOS)
+                KitchenPicker()
+                #endif
+                    Masthead(leading: "The pantry",
+                             trailing: soon.isEmpty ? "\(items.count) at home" : "\(items.count) at home · \(soon.count) use soon")
+                    AddField(prompt: "Add something you bought today", text: $newItem, focus: $addFieldFocused,
+                             suggest: { Autocomplete.groceries($0, boost: listItems.map(\.name), exclude: Set(items.map(\.key))) },
+                             onSubmit: addTyped)
+                        .addFieldCard()
+                    Group {
+                        if remindersDenied {
+                            Text("Reminders are off. Turn on notifications for Foooood in Settings to get them.")
+                        } else if !items.isEmpty {
+                            Text("Reminders at 9 am the day before and the morning of each use-by day.")
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .brandTitle("At Home")
             .kitchenSwitcher()
             .toolbar { if sectionActive {
-                ToolbarItem(placement: .primaryAction) {
+                #if os(macOS)
+                ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
+                #endif
+                #if os(macOS)
+                // Today's date, left of the buttons (as on Tonight). Mac only: the iPhone bar has no room.
+                ToolbarItem(placement: .trailingActions) { TodayLabel() }
+                    .sharedBackgroundVisibility(.hidden)
+                #endif
+                ToolbarItem(placement: .trailingActions) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("Clear All", systemImage: "trash", role: .destructive) { confirmClear = true }
                             .disabled(items.isEmpty)
@@ -201,7 +219,9 @@ struct InventoryView: View {
 
     private func detailText(_ item: InventoryItem) -> String {
         let bought = item.boughtAt.formatted(.dateTime.month(.abbreviated).day())
-        let useBy = item.useBy.formatted(.dateTime.month(.abbreviated).day())
+        // The year shows when it isn't this year (rice bought Dec 21 lasts to Dec 21 next year).
+        let sameYear = Calendar.current.isDate(item.useBy, equalTo: .now, toGranularity: .year)
+        let useBy = item.useBy.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
         var parts = ["Bought \(bought)", "use by \(useBy)\(item.useWithinDays == nil ? " (about a week, checking…)" : "")"]
         if let storage = item.storage { parts.append(storage) }
         return parts.joined(separator: " · ")

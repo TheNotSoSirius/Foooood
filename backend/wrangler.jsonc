@@ -22,7 +22,9 @@
 		"MATCH_DAILY_CAP": "40",
 		// Claude calls per day for suggesting how long bought items stay good (each covers up to 60 items).
 		"SHELF_DAILY_CAP": "20",
-		"RECEIPT_DAILY_CAP": "10"
+		"RECEIPT_DAILY_CAP": "10",
+		// Claude calls per day for naming products in the Shopping tab (each names up to 60; new products only).
+		"CATALOG_DAILY_CAP": "80"
 	},
 	"d1_databases": [
 		{

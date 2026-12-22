@@ -19,7 +19,7 @@ ok(candKey("aldi", "Russet Potatoes, 5 lb!", "5 lb") === "aldi|russet potatoes 5
 
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -117,6 +117,37 @@ const main = async () => {
   product(6, "Basmati Rice Organic", "2 lb", 4.29, 4.73, "kg");
   r = await post("/v1/match", { items: [{ key: "basmati rice" }] });
   ok(r.status === 200 && r.body.capped && r.body.items[0].maybe.length === 2 && claudeCalls === 1, "cap reached → 'maybe' list, no Claude call");
+
+  // Shopping tab: one row per item, every store's best price, all products behind it
+  raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, size_text, url, updated_at) VALUES (90, 'woodmans', 'w90', 'Okra', '1 lb', 'https://shopwoodmans.com/x', ?)").run(now);
+  raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, source, observed_at) VALUES (90, 'woodmans', 'fresh vegetables', 3.49, 3.99, 7.69, 'kg', 'collector', ?)").run(old);
+  raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, source, observed_at) VALUES (90, 'woodmans', 'fresh vegetables', 2.99, 3.49, 6.59, 'kg', 'collector', ?)").run(now);
+  // Claude named Aldi's russets and Walmart's deal the same item; Woodman's okra stays unnamed (fallback name).
+  raw.prepare("INSERT INTO item_names (name_norm, item, organic, decided_at) VALUES ('russet potatoes', 'russet potato', 0, ?), ('fresh whole russet potatoes', 'russet potato', 0, ?)").run(now, now);
+  raw.exec("UPDATE products SET image_url = 'https://img/russet.jpg' WHERE id = 1");
+  // Two stores' brussels sprouts, named in two spellings → one row
+  raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, size_text, updated_at) VALUES (91, 'woodmans', 'w91', 'Roastable Brussel Sprouts', '1 lb', ?), (92, 'aldi', 'a92', 'Brussels Sprouts 12 oz', '12 oz', ?)").run(now, now);
+  raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, unit_price, unit_basis, source, observed_at) VALUES (91, 'woodmans', 'fresh vegetables', 2.99, 6.59, 'kg', 'collector', ?), (92, 'aldi', 'fresh vegetables', 2.49, 7.32, 'kg', 'collector', ?)").run(now, now);
+  raw.prepare("INSERT INTO item_names (name_norm, item, grp, organic, decided_at) VALUES ('roastable brussel sprouts', 'brussel sprout', 'brussel sprout', 0, ?), ('brussels sprouts 12 oz', 'brussels sprouts', 'brussels sprouts', 0, ?)").run(now, now);
+  const cat = await worker.fetch(new Request("https://w.test/v1/catalog"), env);
+  const cj = (await cat.json()) as any;
+  const potatoRow = cj.items.find((i: any) => i.item === "potato");
+  const russet = potatoRow?.varieties?.find((v: any) => v.item === "russet potato");
+  ok(cat.status === 200 && potatoRow && russet?.stores.length === 2, "catalog: one 'potato' row; russet potatoes inside it, two stores");
+  ok(potatoRow?.stores[0].store_id === "walmart" && potatoRow.stores[0].best.unit_price === 1.09, "catalog: row lists each store's cheapest potato, cheapest store first");
+  ok(russet?.options.length === 2 && potatoRow.options.length === 0, "catalog: products live in the varieties");
+  ok(potatoRow?.image === "https://img/russet.jpg" && russet.image === "https://img/russet.jpg", "catalog: card photo from a product in it");
+  ok(cj.items.some((i: any) => i.item === "sweet potato") && !potatoRow.varieties.some((v: any) => /chip/.test(v.item)), "catalog: sweet potato its own row; chips not under potato");
+  const okra = cj.items.find((i: any) => i.item === "okra");
+  ok(okra?.section === "vegetables" && okra.varieties[0].item === "okra" && okra.stores[0].best.price === 2.99 && okra.stores[0].best.regular_price === 3.49 && okra.stores[0].best.url === "https://shopwoodmans.com/x", "catalog: unnamed product grouped by its own words; newest price, sale, link");
+  ok(cj.items.some((i: any) => i.item === "cilantro" && i.section === "produce"), "catalog: running deals included");
+  const sprouts = cj.items.filter((i: any) => /brussel/.test(i.item));
+  ok(sprouts.length === 1 && sprouts[0].item === "brussels sprout" && sprouts[0].stores.length === 2 && sprouts[0].varieties.length === 1, `catalog: brussel/brussels sprout(s) → one row, one kind, two stores (${sprouts.map((x: any) => x.item)})`);
+  ok(!cj.items.some((i: any) => i.item === "russet potato"), "catalog: no separate row per variety");
+  ok(!JSON.stringify(cj).match(/Old Gold|Ended Potato/), "catalog: stale prices and ended deals left out");
+  const items = cj.items.map((i: any) => i.item);
+  ok(items.join("|") === [...items].sort((a: string, b: string) => a.localeCompare(b)).join("|"), "catalog: rows sorted by item");
+  ok(cj.unnamed > 0 && cj.products >= cj.items.length, "catalog: counts products and not-yet-named ones");
 
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);

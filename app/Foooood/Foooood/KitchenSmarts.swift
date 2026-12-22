@@ -7,6 +7,7 @@
 //  - StoreSection + SectionMemory: the part of the store an item is in, for shopping aisle by aisle.
 //  - PantryLog: what was used up vs tossed, for the monthly waste line.
 //  - DishIndex: recent dishes and their ingredients, so a use-by reminder can suggest one.
+//  - Autocomplete: suggestions for every text field (learned on this device, typo-tolerant).
 //
 
 import Foundation
@@ -219,6 +220,7 @@ enum DishIndex {
     private static let defaultsKey = "dishIndex"
 
     static func save(_ videos: [FeedVideo]) {
+        Autocomplete.learnRecipes(videos) // dish and ingredient names for autocomplete
         let dishes = videos.compactMap { video -> Dish? in
             guard let recipe = video.recipe, !recipe.watchOnly, !recipe.ingredients.isEmpty else { return nil }
             return Dish(title: video.displayTitle, keys: recipe.ingredients.map { ShoppingKey.make($0.name) })
@@ -235,5 +237,212 @@ enum DishIndex {
         return dishes.first { dish in
             dish.keys.contains { k in wanted.contains(k) || wanted.contains { k.hasSuffix(" " + $0) } }
         }?.title
+    }
+}
+
+// MARK: - Autocomplete (2026-12-22)
+
+/// Suggestions for every text field, worked out on this device from what the app already knows:
+/// what you've added before (most used first), the Shopping catalog's items, the ingredients and dish names of
+/// recipes Tonight has shown, and your recent searches. Typo-tolerant ("tomoto" → tomato) and it knows a few
+/// other names for things ("brinjal" → eggplant, "bhindi" → okra).
+enum Autocomplete {
+    enum Source { case used, groceries, catalog, ingredients, dishes, searches }
+
+    private enum Key {
+        static let used = "autocomplete.used"          // [name: count]
+        static let catalog = "autocomplete.catalog"    // [name]
+        static let ingredients = "autocomplete.ingredients"
+        static let dishes = "autocomplete.dishes"
+        static let searches = "autocomplete.searches"  // newest first
+    }
+
+    /// Everyday items, so suggestions work before anything is learned.
+    private static let basics = [
+        "onion", "red onion", "tomato", "potato", "sweet potato", "garlic", "ginger", "green chili", "red chili",
+        "cilantro", "mint", "curry leaves", "lemon", "lime", "cucumber", "carrot", "cabbage", "cauliflower",
+        "broccoli", "spinach", "fenugreek leaves", "okra", "eggplant", "bell pepper", "green beans", "peas",
+        "corn", "mushroom", "zucchini", "bottle gourd", "bitter gourd", "radish", "beetroot", "pumpkin",
+        "green onion", "banana", "apple", "mango", "orange", "grapes", "pomegranate", "papaya", "pineapple",
+        "watermelon", "strawberry", "avocado", "coconut", "milk", "yogurt", "paneer", "butter", "ghee", "cream",
+        "cheese", "eggs", "tofu", "bread", "atta", "maida", "besan", "rava", "poha", "basmati rice", "rice",
+        "toor dal", "moong dal", "masoor dal", "chana dal", "urad dal", "rajma", "chickpeas", "black chana",
+        "oil", "mustard oil", "sugar", "jaggery", "salt", "turmeric", "red chili powder", "coriander powder",
+        "cumin seeds", "mustard seeds", "garam masala", "hing", "cardamom", "cloves", "cinnamon", "bay leaf",
+        "tamarind", "peanuts", "cashews", "almonds", "raisins", "tea", "coffee", "pasta", "noodles", "oats",
+    ]
+
+    /// Other names → the name used in the app (like the server's canonName, plus Hindi names).
+    private static let otherNames: [String: String] = [
+        "brinjal": "eggplant", "aubergine": "eggplant", "baingan": "eggplant", "capsicum": "bell pepper",
+        "shimla mirch": "bell pepper", "bhindi": "okra", "ladyfinger": "okra", "lady finger": "okra",
+        "chilli": "chili", "chile": "chili", "mirchi": "green chili", "yoghurt": "yogurt", "dahi": "yogurt",
+        "garbanzo": "chickpeas", "chole": "chickpeas", "scallion": "green onion", "spring onion": "green onion",
+        "courgette": "zucchini", "aloo": "potato", "pyaz": "onion", "pyaaz": "onion", "kanda": "onion",
+        "tamatar": "tomato", "adrak": "ginger", "lehsun": "garlic", "lahsun": "garlic", "gobi": "cauliflower",
+        "phool gobi": "cauliflower", "patta gobi": "cabbage", "palak": "spinach", "methi": "fenugreek leaves",
+        "dhania": "cilantro", "coriander leaves": "cilantro", "pudina": "mint", "kakdi": "cucumber",
+        "kheera": "cucumber", "gajar": "carrot", "matar": "peas", "mooli": "radish", "lauki": "bottle gourd",
+        "karela": "bitter gourd", "nimbu": "lemon", "haldi": "turmeric", "jeera": "cumin seeds",
+        "rai": "mustard seeds", "elaichi": "cardamom", "laung": "cloves", "dalchini": "cinnamon",
+        "imli": "tamarind", "gud": "jaggery", "chawal": "rice", "doodh": "milk", "makhan": "butter",
+    ]
+
+    // MARK: Learning
+
+    /// Something was added from a text field (list, At Home, staple, dislike): it ranks higher next time.
+    static func recordUse(_ name: String) {
+        let n = clean(name)
+        guard n.count >= 2 else { return }
+        var used = UserDefaults.standard.dictionary(forKey: Key.used) as? [String: Int] ?? [:]
+        used[n, default: 0] += 1
+        if used.count > 600 { // keep the most used
+            used = Dictionary(uniqueKeysWithValues: used.sorted { $0.value > $1.value }.prefix(500).map { ($0.key, $0.value) })
+        }
+        UserDefaults.standard.set(used, forKey: Key.used)
+    }
+
+    /// The Shopping tab loaded its catalog: every item name becomes a suggestion.
+    static func learnCatalog(_ names: [String]) { store(names, key: Key.catalog, limit: 2000) }
+
+    /// Tonight loaded: its dish names and ingredient names.
+    static func learnRecipes(_ videos: [FeedVideo]) {
+        let withRecipes = videos.compactMap(\.recipe)
+        merge(withRecipes.map(\.title), key: Key.dishes, limit: 400)
+        merge(withRecipes.flatMap { $0.ingredients.map(\.name) }, key: Key.ingredients, limit: 1500)
+    }
+
+    static func recordSearch(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 2 else { return }
+        var recent = UserDefaults.standard.stringArray(forKey: Key.searches) ?? []
+        recent.removeAll { $0.caseInsensitiveCompare(q) == .orderedSame }
+        recent.insert(q, at: 0)
+        UserDefaults.standard.set(Array(recent.prefix(30)), forKey: Key.searches)
+    }
+
+    static var recentSearches: [String] { UserDefaults.standard.stringArray(forKey: Key.searches) ?? [] }
+
+    // MARK: Suggesting
+
+    /// Grocery names for the add fields: used before, the catalog, recipe ingredients and everyday items.
+    /// `boost` (like what's on the shopping list) ranks first; `exclude` (already there) is left out.
+    static func groceries(_ text: String, boost: [String] = [], exclude: Set<String> = [], limit: Int = 6) -> [String] {
+        suggest(text, sources: [.used, .groceries, .catalog, .ingredients], boost: boost, exclude: exclude, limit: limit)
+    }
+
+    /// Ingredient names (Preferences › dislikes).
+    static func ingredients(_ text: String, exclude: Set<String> = [], limit: Int = 6) -> [String] {
+        suggest(text, sources: [.used, .ingredients, .groceries, .catalog], exclude: exclude, limit: limit)
+    }
+
+    /// Recipe Search: recent searches, dish names and ingredients.
+    static func searches(_ text: String, limit: Int = 6) -> [String] {
+        suggest(text, sources: [.searches, .dishes, .ingredients, .groceries], keepCase: true, limit: limit)
+    }
+
+    /// The Shopping tab's own item names.
+    static func catalog(_ text: String, limit: Int = 6) -> [String] {
+        suggest(text, sources: [.catalog, .groceries], limit: limit)
+    }
+
+    private static func suggest(_ text: String, sources: [Source], boost: [String] = [], exclude: Set<String> = [],
+                                keepCase: Bool = false, limit: Int) -> [String] {
+        let typed = clean(text)
+        guard typed.count >= 1 else { return [] }
+        let defaults = UserDefaults.standard
+        let used = defaults.dictionary(forKey: Key.used) as? [String: Int] ?? [:]
+        var candidates: [(String, Double)] = boost.map { ($0, 50.0) }
+        for source in sources {
+            switch source {
+            case .used: candidates += used.map { ($0.key, 20 + Double(min($0.value, 20))) }
+            case .searches: candidates += recentSearches.enumerated().map { ($0.element, 30 - Double($0.offset) / 2) }
+            case .groceries: candidates += basics.map { ($0, 2.0) }
+            case .catalog: candidates += (defaults.stringArray(forKey: Key.catalog) ?? []).map { ($0, 3.0) }
+            case .ingredients: candidates += (defaults.stringArray(forKey: Key.ingredients) ?? []).map { ($0, 1.0) }
+            case .dishes: candidates += (defaults.stringArray(forKey: Key.dishes) ?? []).map { ($0, 4.0) }
+            }
+        }
+        // Another name typed ("brinjal") puts the app's name ("eggplant") at the top.
+        let aliasHits = otherNames.filter { $0.key.hasPrefix(typed) || (typed.count >= 4 && $0.key == typed) }.map(\.value)
+        candidates += aliasHits.map { ($0, 40.0) }
+
+        let excluded = Set(exclude.map { ShoppingKey.make($0) })
+        var best: [String: (display: String, score: Double)] = [:]
+        for (name, base) in candidates {
+            let n = clean(name)
+            guard n.count >= 2 else { continue }
+            let isAlias = aliasHits.contains(name)
+            guard let match = isAlias ? 3 : matchScore(typed, n) else { continue }
+            let key = keepCase ? n : ShoppingKey.make(n)
+            guard !key.isEmpty, !excluded.contains(key) else { continue }
+            let score = match * 100 + base - Double(n.count) / 10 // shorter, plainer names first on a tie
+            if score > (best[key]?.score ?? -1) {
+                best[key] = (keepCase ? name.trimmingCharacters(in: .whitespaces) : display(n), score)
+            }
+        }
+        return best.values.sorted { $0.score > $1.score }.prefix(limit).map(\.display)
+    }
+
+    /// Does this name match what was typed (same rules as the suggestions: start, any word, contains, a typo)?
+    static func matches(_ text: String, _ name: String) -> Bool {
+        let typed = clean(text)
+        return !typed.isEmpty && matchScore(typed, clean(name)) != nil
+    }
+
+    /// 3 = starts with what was typed, 2 = a word starts with it, 1 = contains it, 0.5 = close (a typo or two).
+    private static func matchScore(_ typed: String, _ name: String) -> Double? {
+        if name.hasPrefix(typed) { return 3 }
+        let words = name.split(separator: " ").map(String.init)
+        if words.contains(where: { $0.hasPrefix(typed) }) { return 2 }
+        if typed.count >= 3, name.contains(typed) { return 1 }
+        if typed.count >= 4 {
+            let allowed = typed.count >= 7 ? 2 : 1
+            for word in [name] + words where abs(word.count - typed.count) <= allowed + 2 {
+                // Compare with the same number of letters, so a half-typed word with a typo still matches.
+                let head = String(word.prefix(typed.count))
+                if editDistance(typed, head) <= allowed { return 0.5 }
+            }
+        }
+        return nil
+    }
+
+    /// Letters only, lowercase, single spaces.
+    private static func clean(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9\s]"#, with: " ", options: .regularExpression)
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+    }
+
+    private static func display(_ n: String) -> String { n.prefix(1).uppercased() + n.dropFirst() }
+
+    /// Damerau–Levenshtein (adjacent swaps count as one).
+    private static func editDistance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var d = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in 0...a.count { d[i][0] = i }
+        for j in 0...b.count { d[0][j] = j }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                let cost = a[i - 1] == b[j - 1] ? 0 : 1
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1) }
+            }
+        }
+        return d[a.count][b.count]
+    }
+
+    private static func store(_ names: [String], key: String, limit: Int) {
+        var seen = Set<String>()
+        let unique = names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+        UserDefaults.standard.set(Array(unique.prefix(limit)), forKey: key)
+    }
+
+    private static func merge(_ names: [String], key: String, limit: Int) {
+        store(names + (UserDefaults.standard.stringArray(forKey: key) ?? []), key: key, limit: limit)
     }
 }
