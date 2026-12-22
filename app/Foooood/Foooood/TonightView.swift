@@ -67,6 +67,9 @@ struct TonightView: View {
                     #if os(macOS)
                     ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                     #endif
+                    // Today's date, just left of Search (owner's ask, 2026-12-22; it used to head the page).
+                    ToolbarItem(placement: .trailingActions) { todayLabel }
+                        .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .trailingActions) {
                         // Opens recipe Search here in Tonight (YouTube search, with your saved recipes until you type).
                         Button("Search", systemImage: "magnifyingglass") { showingSearch = true }
@@ -199,6 +202,22 @@ struct TonightView: View {
 
     // MARK: - The feed
 
+    /// "Tue, Dec 22" on the Mac, "Dec 22" on iPhone (its bar is narrow). Refreshed by the hourly timer's reloads.
+    private var todayLabel: some View {
+        #if os(macOS)
+        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        #else
+        let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        #endif
+        return Text(Date.now.formatted(style))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isNewTop3 ? Theme.saffron : .secondary)
+            .lineLimit(1)
+            .fixedSize()
+            .help(isNewTop3 ? "A new Top 10 tonight" : "Today")
+            .accessibilityLabel(Date.now.formatted(date: .complete, time: .omitted))
+    }
+
     private var sideMargin: CGFloat {
         #if os(macOS)
         24
@@ -225,8 +244,6 @@ struct TonightView: View {
         let nothing = shown.allSatisfy { $0.items.isEmpty }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                Masthead(leading: Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
-                         trailing: isNewTop3 ? "New Tonight" : "Dinner Edition")
                 FilterChips(filters: available, selection: $filter, margin: sideMargin)
                 if filter == .have && stock.isEmpty {
                     ContentUnavailableView {
