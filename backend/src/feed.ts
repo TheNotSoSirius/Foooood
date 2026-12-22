@@ -1,5 +1,5 @@
 // M2: the two live ways into Foooood. Both read YouTube on demand and cache for at most 30 days.
-//   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 6 hours)
+//   Tonight: recent uploads from the approved channels (cheap: 1 unit per channel, reused for 1 hour; Refresh reads them now)
 //   Search:  one search.list call per new query (100/day bucket), reused for 24 hours
 
 import { playlistVideoIds, searchVideoIds, YouTubeError } from "./youtube";
@@ -11,8 +11,7 @@ import { parseAvoid, topPicks } from "./rank";
 import { isDisliked, NO_PREFS, Prefs } from "./prefs";
 
 const UPLOADS_PER_CHANNEL = 10;
-const UPLOADS_REUSE_HOURS = 6;       // a channel's uploads are read again after 6 hours…
-const FRESH_RECHECK_MINUTES = 15;    // …or after 15 minutes when the owner taps Refresh
+const UPLOADS_REUSE_HOURS = 1;       // a channel's uploads are read again after an hour, or on every Refresh
 const TONIGHT_WINDOW_DAYS = 60;      // only suggest videos published in the last 60 days
 const SEARCH_CACHE_HOURS = 24;
 export const SEARCH_SOFT_LIMIT = 90; // of YouTube's 100 search.list calls per day; keeps a margin
@@ -57,20 +56,19 @@ export async function tonight(
   freshRaw: string | null = null
 ) {
   const limit = clampLimit(limitRaw, 20);
-  // The app's Refresh asks for fresh=1: channels checked more than 15 minutes ago are read again
-  // (1 unit each) instead of waiting out the usual 6 hours.
-  const recheckAfter = freshRaw === "1" ? `-${FRESH_RECHECK_MINUTES} minutes` : `-${UPLOADS_REUSE_HOURS} hours`;
+  // The app's Refresh asks for fresh=1: every channel is read from YouTube again now (1 unit each).
+  const fresh = freshRaw === "1" ? 1 : 0;
   const favorites = parseFavorites(favoritesRaw);
   const top = parseFavorites(topChannelRaw)[0] ?? null;
   const channels = (
     await db
       .prepare(
         `SELECT id, name, uploads_playlist_id,
-                (uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', ?1)) AS stale
+                (?2 = 1 OR uploads_checked_at IS NULL OR uploads_checked_at < datetime('now', ?1)) AS stale
            FROM channels
           WHERE approved = 1 AND enabled = 1 AND uploads_playlist_id IS NOT NULL`
       )
-      .bind(recheckAfter)
+      .bind(`-${UPLOADS_REUSE_HOURS} hours`, fresh)
       .all<ChannelRef>()
   ).results;
 

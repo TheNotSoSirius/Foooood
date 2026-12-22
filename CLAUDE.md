@@ -814,3 +814,6 @@ listing we already read for its price (matches the product, no extra crawling, n
 - 2026-12-21 Tonight Refresh: /v1/tonight?fresh=1 re-reads channels checked 15+ min ago (normally 6 h reuse;
   FRESH_RECHECK_MINUTES/UPLOADS_REUSE_HOURS in feed.ts; m2 test). App: More › Refresh and pull to refresh call
   refresh() → load(fresh: true), with a glass banner "Checking your channels…" then "N new videos" / "Up to date".
+- 2026-12-21 (later): Refresh is its own toolbar button beside Search (out of More). fresh=1 now re-reads EVERY
+  channel every time (no 15-min floor); normal reuse window is 1 hour (UPLOADS_REUSE_HOURS = 1). App reloads Tonight
+  when the list is over an hour old (5-minute timer check; loadedAt). YouTube cost: 1 unit per channel per read.

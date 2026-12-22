@@ -1,5 +1,5 @@
 // Foooood API.
-// Public (read-only): /health, /v1/channels, /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds>&fresh=1 (picks + list; fresh re-reads channels checked 15+ min ago), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
+// Public (read-only): /health, /v1/channels, /v1/tonight?top=UC…&favorites=UC…&avoid=<videoIds>&fresh=1 (picks + list; fresh=1 re-reads every channel now), /v1/search?q=&top=UC…&favorites=UC…, /v1/suggestions (M4)
 // Preferences on Tonight + Search: &max_minutes=45&dislike=mushroom,karela&regions=punjabi (see src/prefs.ts)
 // Public: GET /v1/recipes/<videoId> (reads it with Claude if needed; re-fetches from YouTube if it expired)
 // Admin (Bearer ADMIN_TOKEN): POST /admin/channels/resolve, /admin/channels/review, /admin/purge, /admin/extract

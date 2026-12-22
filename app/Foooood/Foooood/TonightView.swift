@@ -34,6 +34,8 @@ struct TonightView: View {
     /// Refresh: true while the channels are being checked, then a short note on what changed.
     @State private var refreshing = false
     @State private var refreshNote: String?
+    /// When the list last came from the server; after an hour it's fetched again (the server then reads YouTube).
+    @State private var loadedAt: Date?
     @State private var showingWeek = false
     /// Recipe search, pushed inside Tonight (the magnifier, ⌘F, foooood://recipes).
     @State private var showingSearch = false
@@ -67,6 +69,21 @@ struct TonightView: View {
                             .help("Search YouTube for a recipe")
                     }
                     ToolbarItem(placement: .primaryAction) {
+                        // Reads every channel from YouTube again now.
+                        Button {
+                            Task { await refresh() }
+                        } label: {
+                            if refreshing {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Label("Refresh", systemImage: "arrow.clockwise")
+                            }
+                        }
+                        .disabled(isLoading || refreshing)
+                        .help("Check your channels on YouTube for new videos")
+                        .accessibilityLabel(refreshing ? "Refreshing" : "Refresh")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
                         Button("This Week", systemImage: "calendar") { showingWeek = true }
                             .help("Your dinner plan for the next 7 days")
                     }
@@ -74,10 +91,6 @@ struct TonightView: View {
                         Menu("More", systemImage: "ellipsis.circle") {
                             Button("Favorites", systemImage: "star") { showingFavorites = true }
                             Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
-                            Button(refreshing ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
-                                Task { await refresh() }
-                            }
-                            .disabled(isLoading || refreshing)
                         }
                     }
                 } }
@@ -113,6 +126,11 @@ struct TonightView: View {
         }
         // The other device's Top 3 history or cooked dishes arrived: if that changes what to avoid, ask again,
         // so both devices show the same Top 3.
+        // Every hour while the app is open (also after waking from sleep): checked every 5 minutes.
+        .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in
+            guard case .loaded = phase, !refreshing, let loadedAt, Date.now.timeIntervalSince(loadedAt) >= 3600 else { return }
+            Task { await load() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .fooooodSettingsSynced)) { _ in
             guard case .loaded = phase, currentAvoid != loadedAvoid else { return }
             Task { await load() }
@@ -441,6 +459,7 @@ struct TonightView: View {
             }
             phase = .loaded(response.results)
             loadedKey = key
+            loadedAt = .now
             DishIndex.save(picks + response.results)
             await WidgetBridge.saveTonight(picks.first)
             return true
