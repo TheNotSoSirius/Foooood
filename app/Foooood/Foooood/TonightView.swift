@@ -75,13 +75,6 @@ struct TonightView: View {
                 .brandTitle("Tonight")
                 .toolbar { if sectionActive {
                     #if os(macOS)
-                    ToolbarItem(placement: .navigation) {
-                        Button(showChannels ? "Hide Channels" : "Show Channels", systemImage: "sidebar.left") {
-                            withAnimation(.snappy) { showChannels.toggle() }
-                        }
-                        .keyboardShortcut("s", modifiers: [.command, .control])
-                        .help(showChannels ? "Hide the channel list (⌃⌘S)" : "Show the channel list (⌃⌘S)")
-                    }
                     ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                     #endif
                     // Today's date, just left of Search (owner's ask, 2026-12-22; it used to head the page).
@@ -113,9 +106,6 @@ struct TonightView: View {
                     }
                     ToolbarItem(placement: .trailingActions) {
                         Menu("More", systemImage: "ellipsis.circle") {
-                            #if os(iOS)
-                            Button("Channels", systemImage: "sidebar.left") { showingChannelsSheet = true }
-                            #endif
                             Button("Favorites", systemImage: "star") { showingFavorites = true }
                             Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
                         }
@@ -277,6 +267,22 @@ struct TonightView: View {
         #endif
     }
 
+    private var channelsButtonActive: Bool {
+        #if os(macOS)
+        showChannels || channelFilter != nil
+        #else
+        channelFilter != nil
+        #endif
+    }
+
+    private func toggleChannels() {
+        #if os(macOS)
+        withAnimation(.snappy) { showChannels.toggle() }
+        #else
+        showingChannelsSheet = true
+        #endif
+    }
+
     /// Subscribe: the server approves the channel, then Tonight reloads and reads its uploads right away.
     private func subscribe(_ s: SuggestedChannel) async {
         subscribing.insert(s.id)
@@ -353,7 +359,9 @@ struct TonightView: View {
                 if let channelFilter, let entry = channelEntries.first(where: { $0.id == channelFilter }) {
                     ChannelFilterBar(entry: entry) { withAnimation(.snappy) { self.channelFilter = nil } }
                 }
-                FilterChips(filters: available, selection: $filter, margin: sideMargin)
+                // The Channels button sits left of "All" (owner's ask): the side list on the Mac, a sheet on iPhone.
+                FilterChips(filters: available, selection: $filter, margin: sideMargin,
+                            channelsActive: channelsButtonActive, onChannels: toggleChannels)
                 if filter == .have && stock.isEmpty {
                     ContentUnavailableView {
                         Label("Nothing At Home Yet", systemImage: "basket")

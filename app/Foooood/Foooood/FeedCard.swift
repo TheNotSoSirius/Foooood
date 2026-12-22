@@ -200,10 +200,35 @@ struct FilterChips: View {
     @Binding var selection: TonightFilter
     /// The page's side margin, so the chips scroll edge to edge but start in line with the cards.
     var margin: CGFloat
+    /// The Channels button left of "All": the channel list (shown = highlighted). Nil hides the button.
+    var channelsActive = false
+    var onChannels: (() -> Void)? = nil
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
+                if let onChannels {
+                    Button(action: onChannels) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sidebar.left").imageScale(.small)
+                            Text("Channels")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(channelsActive ? Theme.saffron : Color.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(channelsActive ? Theme.saffron.opacity(0.16) : Color.primary.opacity(0.07), in: .capsule)
+                        .overlay { Capsule().strokeBorder(channelsActive ? Theme.saffron.opacity(0.5) : .clear, lineWidth: 1) }
+                        .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .keyboardShortcut("s", modifiers: [.command, .control])
+                    .help(channelsActive ? "Hide the channel list (⌃⌘S)" : "Show the channel list (⌃⌘S)")
+                    #endif
+                    .accessibilityLabel(channelsActive ? "Hide channels" : "Channels")
+                    Divider().frame(height: 20)
+                }
                 ForEach(filters) { filter in
                     let selected = filter == selection
                     Button {
