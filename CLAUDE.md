@@ -973,3 +973,11 @@ Claude/API use beyond the owner's).
   settings arrive by sync). APIClient.notice: error "device_unknown" → HouseholdStore.forget() (back to welcome),
   "household_paused" → PausedHouseholdView. Tonight with no channels: "Pick Some Channels" → channel sheet.
   Invite text: HouseholdStore.inviteMessage(code:), install link from AppConfig.installURL (nil until TestFlight).
+- 2026-12-22 (owner) MAIN DEVICE rule. Migration 0026: devices.is_primary (each household's first device; existing
+  households: oldest active device = the owner's MacBook for the owner household). Only the main device makes device
+  codes, approves/denies requests and removes devices; only the owner household's main device (the MacBook) invites,
+  pauses and removes households (and sees the invited list). If the main device leaves, the oldest other device takes
+  over. Device codes now last 24 h (they're sent by message). /v1/household returns can_add_devices,
+  can_invite_households, primary_device, devices[].is_primary. App: Household screen shows "Main" on that device,
+  hides add/remove/approve elsewhere ("Only <Mac> can add or remove devices"), and a Send button with
+  HouseholdStore.deviceInviteMessage(code:household:approver:) next to the 6-digit code.

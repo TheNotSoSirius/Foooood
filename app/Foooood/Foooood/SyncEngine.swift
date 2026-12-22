@@ -589,6 +589,22 @@ final class HouseholdStore {
         UserDefaults.standard.set(false, forKey: Self.onboardingKey)
     }
 
+    /// The text sent with a device code, to someone joining this household on their own device.
+    static func deviceInviteMessage(code: String, household: String, approver: String) -> String {
+        let install = AppConfig.installURL.map { "1. Install Foooood: \($0.absoluteString)" }
+            ?? "1. Install Foooood (I'll send you the link)."
+        let spaced = code.count == 6 ? "\(code.prefix(3)) \(code.suffix(3))" : code
+        return """
+        Add your device to our household “\(household)” on Foooood. You'll share our shopping list, what's at home, saved recipes and dinner ideas.
+
+        \(install)
+        2. Open it and tap Add to My Household.
+        3. Enter this code: \(spaced)
+
+        Then tell me the 4-digit number your screen shows, so I can approve it on my \(approver). The code works once and expires in 24 hours.
+        """
+    }
+
     /// The text sent with a household invite code.
     static func inviteMessage(code: String) -> String {
         let install = AppConfig.installURL.map { "1. Install Foooood: \($0.absoluteString)" }
@@ -812,6 +828,8 @@ struct HouseholdInfo: Decodable {
         let createdAt: String
         let lastSeenAt: String?
         let thisDevice: Bool
+        /// The household's main device (its first): adds and removes devices.
+        var isPrimary: Bool? = nil
     }
     struct Pending: Decodable, Identifiable {
         let id: String
@@ -832,4 +850,9 @@ struct HouseholdInfo: Decodable {
     let devices: [Device]
     let pending: [Pending]
     let invited: [Invited]
+    /// What this device may do: the main device adds devices; the owner's main device also invites households.
+    var canAddDevices: Bool? = nil
+    var canInviteHouseholds: Bool? = nil
+    /// The main device's name, for "Only … can add devices".
+    var primaryDevice: String? = nil
 }

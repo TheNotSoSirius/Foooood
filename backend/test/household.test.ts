@@ -13,7 +13,7 @@ const ok = (cond: unknown, msg: string) => {
 };
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -102,7 +102,17 @@ const main = async () => {
 
   // ---- invite another household (owner only), join, the same home can't join twice
   ok((await call("POST", "/v1/household/invite")).status === 401, "inviting needs a device");
-  r = await call("POST", "/v1/household/invite", { device: PHONE });
+  // Only the main device (the owner's MacBook, the household's first device) adds devices and invites households.
+  r = await call("GET", "/v1/household", { device: PHONE });
+  ok(r.body.can_add_devices === false && r.body.can_invite_households === false && r.body.primary_device === "Mac" && r.body.pending.length === 0,
+     "the iPhone sees who the main device is and can't add devices or invite households");
+  r = await call("GET", "/v1/household", { device: MAC });
+  ok(r.body.can_add_devices === true && r.body.can_invite_households === true && r.body.devices.find((d: any) => d.this_device).is_primary === true, "the Mac is the main device");
+  ok((await call("POST", "/v1/household/invite", { device: PHONE })).status === 403, "the owner's iPhone can't invite households");
+  ok((await call("POST", "/v1/household/device-code", { device: PHONE })).status === 403, "…or make device codes");
+  ok((await call("POST", "/v1/household/devices/remove", { device: PHONE, body: { device_id: "x" } })).status === 403, "…or remove devices");
+  ok((await call("POST", "/v1/household/invited/pause", { device: PHONE, body: { household_id: "x", paused: true } })).status === 403, "…or pause households");
+  r = await call("POST", "/v1/household/invite", { device: MAC });
   const friendCode = r.body.code;
   ok(r.status === 200 && friendCode, "owner's household invites another");
   censusDown = true;
@@ -118,6 +128,10 @@ const main = async () => {
   r = await call("POST", "/v1/household/join", { body: { code: r.body.code, household_name: "Again", address: "100 MAIN STREET Bloomingdale", device_key: NEWBIE2 } });
   ok(r.status === 409 && r.body.error === "home_taken", "the same home can't start a second household");
   ok((await call("POST", "/v1/household/invite", { device: NEWBIE })).status === 403, "an invited household can't invite others");
+  r = await call("GET", "/v1/household", { device: NEWBIE });
+  ok(r.body.can_add_devices === true && r.body.can_invite_households === false, "the new household's first device is its main device: adds devices, can't invite households");
+  r = await call("POST", "/v1/household/device-code", { device: NEWBIE });
+  ok(r.status === 200 && Date.parse(r.body.expires_at) - Date.now() > 23 * 3600_000, "device codes last a day (they're sent by message)");
 
   r = await call("GET", "/v1/household", { device: MAC });
   ok(r.body.invited.length === 1 && r.body.invited[0].name === "Patels" && r.body.invited[0].devices === 1, "owner sees the households they invited");

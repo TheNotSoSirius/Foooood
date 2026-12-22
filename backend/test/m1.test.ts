@@ -20,6 +20,7 @@ function makeD1() {
   db.exec(readFileSync(`${ROOT}/migrations/0023_households.sql`, "utf8")); // /v1/channels looks for the owner's household
   db.exec(readFileSync(`${ROOT}/migrations/0024_household_channels.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}/migrations/0025_push.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}/migrations/0026_primary_device.sql`, "utf8"));
   // D1 binds ?1, ?2… positionally; better-sqlite3 wants them as an object keyed by number.
   const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
   const stmt = (sql: string, params: unknown[] = []) => ({

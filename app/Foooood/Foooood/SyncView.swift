@@ -206,6 +206,9 @@ struct HouseholdView: View {
         }
     }
 
+    /// The main device (the household's first) adds and removes devices.
+    private var canAddDevices: Bool { info?.canAddDevices == true }
+
     private func reload() async {
         guard store.isMember else { return }
         do {
@@ -245,7 +248,7 @@ struct HouseholdView: View {
             Text("Everyone's devices here share the shopping list, At Home, Staples, saved recipes and preferences. The home address stays on your devices; Foooood's server keeps only the ZIP.")
         }
 
-        if let pending = info?.pending, !pending.isEmpty {
+        if let pending = info?.pending, !pending.isEmpty, canAddDevices {
             Section {
                 ForEach(pending) { request in
                     VStack(alignment: .leading, spacing: 8) {
@@ -275,30 +278,46 @@ struct HouseholdView: View {
             ForEach(info?.devices ?? []) { device in
                 HStack {
                     Label(device.name, systemImage: device.name.localizedCaseInsensitiveContains("mac") ? "laptopcomputer" : "iphone")
+                    if device.isPrimary == true {
+                        Text("Main")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.saffron.opacity(0.16), in: .capsule)
+                            .foregroundStyle(Theme.saffron)
+                    }
                     Spacer()
                     if device.thisDevice {
                         Text("This device").font(.caption).foregroundStyle(.secondary)
-                    } else {
+                    } else if canAddDevices {
                         Button("Remove", role: .destructive) { act { try await store.remove(deviceID: device.id) } }
                             .buttonStyle(.borderless)
                             .disabled(busy)
                     }
                 }
             }
-            if let deviceCode {
+            // Only the main device adds devices (owner, 2026-12-22).
+            if canAddDevices, let deviceCode {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("On the new device: Preferences › Household › Add This Device, and enter")
+                    Text("On the new device: open Foooood, tap Add to My Household, and enter")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Text(deviceCode.code.chunked)
                         .font(.system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit())
                         .textSelection(.enabled)
-                    Text("Works for 10 minutes. Its request shows up here to approve.")
+                    Text("Works once, for 24 hours. Its request shows up here; approve it when the 4-digit numbers match.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    ShareLink(item: HouseholdStore.deviceInviteMessage(
+                                code: deviceCode.code,
+                                household: store.household?.name ?? "our household",
+                                approver: HouseholdStore.defaultDeviceName),
+                              subject: Text("Join our household on Foooood")) {
+                        Label("Send", systemImage: "square.and.arrow.up")
+                    }
                 }
                 .padding(.vertical, 4)
-            } else {
+            } else if canAddDevices {
                 Button("Add a Device", systemImage: "plus.circle") {
                     act { deviceCode = try await store.newDeviceCode() }
                 }
@@ -306,16 +325,20 @@ struct HouseholdView: View {
             }
         } header: {
             Text("Devices")
+        } footer: {
+            if !canAddDevices, info != nil {
+                Text("Only \(info?.primaryDevice ?? "your household's main device") can add or remove devices.")
+            }
         }
 
-        if store.household?.isAdmin == true {
+        if info?.canInviteHouseholds == true {
             Section {
                 if let householdInvite {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(householdInvite.code)
                             .font(.system(.title, design: .monospaced).weight(.bold))
                             .textSelection(.enabled)
-                        Text("Send this to them. In Foooood they choose Join With an Invite. Works once, for 7 days.")
+                        Text("Send this to them. In Foooood they tap I Have an Invite Code. Works once, for 7 days.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         ShareLink(item: HouseholdStore.inviteMessage(code: householdInvite.code),

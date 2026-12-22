@@ -25,7 +25,7 @@ export const DEVICE_HEADER = "x-foooood-device";
 const KEY_RE = /^[a-f0-9]{64}$/;
 const B64_RE = /^[A-Za-z0-9+/=]{20,400}$/;
 const HOUSEHOLD_INVITE_DAYS = 7;
-const DEVICE_CODE_MINUTES = 10;
+const DEVICE_CODE_MINUTES = 24 * 60; // sent by message now (owner, 2026-12-22); approval on the primary device still needed
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 
 /** Fixed daily caps per household (owner's decision, 2026-12-22). Kinds are counted per request. */
@@ -48,6 +48,8 @@ export interface DeviceAuth {
   device_id: string;
   household_id: string;
   is_admin: boolean;
+  /** The household's first device: adds devices; in the owner's household, also invites households. */
+  is_primary?: boolean;
 }
 
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -78,18 +80,18 @@ export async function deviceOf(db: D1Database, request: Request): Promise<Device
   if (!KEY_RE.test(key)) throw new HouseholdError(401, "device key malformed", "device_unknown");
   const row = await db
     .prepare(
-      `SELECT d.id, d.household_id, d.revoked_at, d.last_seen_at, h.is_admin, h.status
+      `SELECT d.id, d.household_id, d.revoked_at, d.last_seen_at, d.is_primary, h.is_admin, h.status
          FROM devices d JOIN households h ON h.id = d.household_id WHERE d.key_hash = ?1`
     )
     .bind(await sha256(key))
-    .first<{ id: string; household_id: string; revoked_at: string | null; last_seen_at: string | null; is_admin: number; status: string }>();
+    .first<{ id: string; household_id: string; revoked_at: string | null; last_seen_at: string | null; is_primary: number; is_admin: number; status: string }>();
   if (!row || row.revoked_at) throw new HouseholdError(401, "this device isn't part of a household any more", "device_unknown");
   if (row.status === "paused") throw new HouseholdError(403, "this household is paused", "household_paused");
   const hourAgo = iso(Date.now() - 3_600_000);
   if (!row.last_seen_at || row.last_seen_at < hourAgo) {
     await db.prepare("UPDATE devices SET last_seen_at = ?2 WHERE id = ?1").bind(row.id, iso(Date.now())).run();
   }
-  return { device_id: row.id, household_id: row.household_id, is_admin: row.is_admin === 1 };
+  return { device_id: row.id, household_id: row.household_id, is_admin: row.is_admin === 1, is_primary: row.is_primary === 1 };
 }
 
 /** Count one use of `kind` for the household; refuse past its fixed daily cap. */
@@ -226,7 +228,7 @@ export async function joinHousehold(db: D1Database, body: Record<string, unknown
       .bind(householdId, name, checked.zip, checked.lat, checked.lng, addressHash, syncSpace, isAdmin ? 1 : 0,
             invite.household_id === "admin" ? null : invite.household_id, now),
     db
-      .prepare("INSERT INTO devices (id, household_id, name, key_hash, created_at, last_seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)")
+      .prepare("INSERT INTO devices (id, household_id, name, key_hash, created_at, last_seen_at, is_primary) VALUES (?1, ?2, ?3, ?4, ?5, ?5, 1)")
       .bind(deviceId, householdId, deviceName, keyHash, now),
     db.prepare("UPDATE invites SET status = 'used', used_by = ?2 WHERE id = ?1").bind(invite.id, householdId),
     // The owner's household starts with today's channels; an invited household starts empty (owner, 2026-12-22).
@@ -258,10 +260,10 @@ export async function householdInfo(db: D1Database, auth: DeviceAuth | null) {
     .first<Record<string, any>>();
   const devices = (
     await db
-      .prepare("SELECT id, name, created_at, last_seen_at FROM devices WHERE household_id = ?1 AND revoked_at IS NULL ORDER BY created_at")
+      .prepare("SELECT id, name, created_at, last_seen_at, is_primary FROM devices WHERE household_id = ?1 AND revoked_at IS NULL ORDER BY created_at")
       .bind(me.household_id)
       .all<Record<string, any>>()
-  ).results.map((d) => ({ ...d, this_device: d.id === me.device_id }));
+  ).results.map((d) => ({ ...d, is_primary: d.is_primary === 1, this_device: d.id === me.device_id }));
   const pending = (
     await db
       .prepare(
@@ -272,7 +274,7 @@ export async function householdInfo(db: D1Database, auth: DeviceAuth | null) {
       .all<Record<string, any>>()
   ).results;
   let invited: Record<string, any>[] = [];
-  if (me.is_admin) {
+  if (me.is_admin && me.is_primary) {
     invited = (
       await db
         .prepare(
@@ -284,17 +286,35 @@ export async function householdInfo(db: D1Database, auth: DeviceAuth | null) {
         .all<Record<string, any>>()
     ).results;
   }
-  return { household: { ...h, is_admin: h?.is_admin === 1 }, devices, pending, invited, caps: HOUSEHOLD_CAPS };
+  return {
+    household: { ...h, is_admin: h?.is_admin === 1 },
+    devices,
+    pending: me.is_primary ? pending : [],
+    invited,
+    caps: HOUSEHOLD_CAPS,
+    // What this device may do (owner, 2026-12-22): the primary device adds devices; the owner's primary device
+    // (the MacBook) also invites households.
+    can_add_devices: Boolean(me.is_primary),
+    can_invite_households: Boolean(me.is_admin && me.is_primary),
+    primary_device: (devices.find((d) => d.is_primary) as Record<string, any> | undefined)?.name ?? null,
+  };
 }
 
 export async function inviteHousehold(db: D1Database, auth: DeviceAuth | null) {
   const me = need(auth);
-  if (!me.is_admin) throw new HouseholdError(403, "only the owner's household can invite new households", "not_admin");
+  if (!me.is_admin || !me.is_primary) {
+    throw new HouseholdError(403, "only the owner's main device can invite new households", "not_admin");
+  }
   return newInvite(db, "household", me.household_id);
+}
+
+function needPrimary(me: DeviceAuth) {
+  if (!me.is_primary) throw new HouseholdError(403, "only your household's main device can add or remove devices", "not_primary");
 }
 
 export async function deviceCode(db: D1Database, auth: DeviceAuth | null) {
   const me = need(auth);
+  needPrimary(me);
   // One live code per household: older open ones stop working.
   await db
     .prepare("UPDATE invites SET status = 'expired' WHERE household_id = ?1 AND kind = 'device' AND status = 'open'")
@@ -364,6 +384,7 @@ async function pendingRequest(db: D1Database, me: DeviceAuth, id: unknown) {
 
 export async function approveDevice(db: D1Database, auth: DeviceAuth | null, body: Record<string, unknown>) {
   const me = need(auth);
+  needPrimary(me);
   const row = await pendingRequest(db, me, body.request_id);
   const sealed = String(body.sealed_key ?? "");
   const ephemeral = String(body.ephemeral_key ?? "");
@@ -383,6 +404,7 @@ export async function approveDevice(db: D1Database, auth: DeviceAuth | null, bod
 
 export async function denyDevice(db: D1Database, auth: DeviceAuth | null, body: Record<string, unknown>) {
   const me = need(auth);
+  needPrimary(me);
   const row = await pendingRequest(db, me, body.request_id);
   await db.prepare("UPDATE invites SET status = 'denied' WHERE id = ?1").bind(row.id).run();
   return { ok: true };
@@ -392,6 +414,7 @@ export async function denyDevice(db: D1Database, auth: DeviceAuth | null, body: 
 
 export async function removeDevice(db: D1Database, auth: DeviceAuth | null, body: Record<string, unknown>) {
   const me = need(auth);
+  needPrimary(me);
   const r = await db
     .prepare("UPDATE devices SET revoked_at = ?3 WHERE id = ?1 AND household_id = ?2 AND revoked_at IS NULL")
     .bind(String(body.device_id ?? ""), me.household_id, iso(Date.now()))
@@ -428,7 +451,17 @@ export async function leaveHousehold(db: D1Database, auth: DeviceAuth | null) {
     await deleteHouseholdData(db, me.household_id);
     return { ok: true, household_deleted: true };
   }
-  await db.prepare("UPDATE devices SET revoked_at = ?2 WHERE id = ?1").bind(me.device_id, iso(Date.now())).run();
+  await db.prepare("UPDATE devices SET revoked_at = ?2, is_primary = 0 WHERE id = ?1").bind(me.device_id, iso(Date.now())).run();
+  if (me.is_primary) {
+    // The main device left: the household's oldest other device takes over adding devices.
+    await db
+      .prepare(
+        `UPDATE devices SET is_primary = 1 WHERE id = (SELECT id FROM devices WHERE household_id = ?1 AND revoked_at IS NULL
+                                                        ORDER BY created_at, rowid LIMIT 1)`
+      )
+      .bind(me.household_id)
+      .run();
+  }
   return { ok: true, household_deleted: false };
 }
 
@@ -439,7 +472,7 @@ export async function deleteHousehold(db: D1Database, auth: DeviceAuth | null) {
 }
 
 async function invitedHousehold(db: D1Database, me: DeviceAuth, id: unknown) {
-  if (!me.is_admin) throw new HouseholdError(403, "only the owner's household can do this", "not_admin");
+  if (!me.is_admin || !me.is_primary) throw new HouseholdError(403, "only the owner's main device can do this", "not_admin");
   const householdId = String(id ?? "");
   if (householdId === me.household_id) throw new HouseholdError(400, "that's your own household");
   const row = await db.prepare("SELECT id FROM households WHERE id = ?1").bind(householdId).first();
