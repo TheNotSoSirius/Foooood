@@ -72,7 +72,8 @@ export function answerKey(k: string | null, asked: string[]): string | null {
 export async function shelfLife(
   db: D1Database,
   body: { items?: unknown },
-  cfg: { key: string; model?: string; dailyCap?: string | number }
+  /** allow: asked right before the Claude call (the household's daily cap); false = answer with what's known. */
+  cfg: { key: string; model?: string; dailyCap?: string | number; allow?: () => Promise<boolean> }
 ): Promise<{ items: ShelfLife[]; capped: boolean }> {
   if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > MAX_ITEMS) {
     throw new FlyerError(400, `items must be 1-${MAX_ITEMS} entries`);
@@ -98,6 +99,8 @@ export async function shelfLife(
   if (missing.length) {
     const cap = Number(cfg.dailyCap ?? DEFAULT_SHELF_CAP);
     if (!cfg.key || (await quotaToday(db)).shelf >= (Number.isFinite(cap) ? cap : DEFAULT_SHELF_CAP)) {
+      capped = true;
+    } else if (cfg.allow && !(await cfg.allow())) {
       capped = true;
     } else {
       await addQuota(db, "shelf");

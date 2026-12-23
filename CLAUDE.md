@@ -1022,3 +1022,8 @@ Claude/API use beyond the owner's).
   heading; closed ones are kept per device in @AppStorage "collapsedSections" (not synced). App only, no deploy.
   Merged with the by-name guess (StoreSection.guess): StoreSections keeps guesses apart from the server's answers, so
   they're never saved, all three screens use them, and the server is asked again after an hour.
+- 2026-12-22 BUG: the List showed no prices. The household cap "match" (60 a day) counted every /v1/match and /v1/plan
+  request, even when every verdict was known, and the List asked again each time it was opened. Now match and shelf count
+  only real Claude calls (household.ts askClaudeFor, passed as cfg.allow); past the cap, known prices and sections still
+  come back (capped: true). App: ListPrices (ShoppingPrices.swift) reuses the last prices for 10 minutes, and price
+  errors also show in Shop by Aisle. Needs a backend deploy (no migration).

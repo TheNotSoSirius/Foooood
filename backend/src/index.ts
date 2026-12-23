@@ -27,7 +27,7 @@ import { scopeOf } from "./scope";
 import { pushMaintenance, receivePush, verifyPush } from "./push";
 import { ownerUsage } from "./usage";
 import {
-  adminInvite, approveDevice, capKindOf, deleteHousehold, denyDevice, deviceCode, DeviceAuth, deviceOf, deviceRequest,
+  adminInvite, approveDevice, askClaudeFor, capKindOf, deleteHousehold, denyDevice, deviceCode, DeviceAuth, deviceOf, deviceRequest,
   deviceRequestStatus, householdInfo, HouseholdError, inviteHousehold, joinHousehold, leaveHousehold, needsDevice,
   pauseInvited, removeDevice, removeInvited, useHouseholdCap,
 } from "./household";
@@ -304,10 +304,10 @@ export default {
       }
       try {
         if (url.pathname === "/v1/match/feedback") return json(await saveFeedback(env.DB, body));
-        if (url.pathname === "/v1/plan") return json(await makePlan(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP }));
-        if (url.pathname === "/v1/shelf-life") return json(await shelfLife(env.DB, body, { ...claudeConfig(env), dailyCap: env.SHELF_DAILY_CAP }));
+        if (url.pathname === "/v1/plan") return json(await makePlan(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match") }));
+        if (url.pathname === "/v1/shelf-life") return json(await shelfLife(env.DB, body, { ...claudeConfig(env), dailyCap: env.SHELF_DAILY_CAP, allow: askClaudeFor(env.DB, device, "shelf") }));
         if (url.pathname === "/v1/receipt") return json(await readReceipt(env.DB, body, { ...claudeConfig(env), dailyCap: env.RECEIPT_DAILY_CAP }));
-        return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP }));
+        return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match") }));
       } catch (e) {
         if (e instanceof FlyerError) return json({ error: "bad_request", message: e.message }, e.status);
         throw e;

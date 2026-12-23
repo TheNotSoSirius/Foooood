@@ -28,9 +28,11 @@ const HOUSEHOLD_INVITE_DAYS = 7;
 const DEVICE_CODE_MINUTES = 24 * 60; // sent by message now (owner, 2026-12-22); approval on the primary device still needed
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 
-/** Fixed daily caps per household (owner's decision, 2026-12-22). Kinds are counted per request. */
+/** Fixed daily caps per household (owner's decision, 2026-12-22). Kinds are counted per request,
+ *  except match and shelf: those count only real Claude calls (askClaudeFor), because looking up answers that are already
+ *  known costs nothing. Counted per request, opening the list a lot used up the day and hid every price (2026-12-22). */
 export const HOUSEHOLD_CAPS: Record<string, number> = {
-  match: 60, // list prices and Where to Buy
+  match: 60, // list prices and Where to Buy: Claude judging new products
   shelf: 40, // At Home: how long things stay good
   receipt: 10, // receipt scans
   search: 40, // recipe searches
@@ -112,6 +114,18 @@ export async function useHouseholdCap(db: D1Database, householdId: string, kind:
     .bind(day, householdId, kind)
     .run();
 }
+
+/** Asked right before a Claude call: counts it against the household's cap, or says no when the day is used up. */
+export const askClaudeFor = (db: D1Database, auth: DeviceAuth | null, kind: "match" | "shelf") => async (): Promise<boolean> => {
+  if (!auth) return true;
+  try {
+    await useHouseholdCap(db, auth.household_id, kind);
+    return true;
+  } catch (e) {
+    if (e instanceof HouseholdError) return false;
+    throw e;
+  }
+};
 
 function need(auth: DeviceAuth | null): DeviceAuth {
   if (!auth) throw new HouseholdError(401, "this needs a device in a household", "device_required");
@@ -493,10 +507,8 @@ export async function removeInvited(db: D1Database, auth: DeviceAuth | null, bod
   return { ok: true };
 }
 
-/** Which household cap a request counts against (null = none). */
+/** Which household cap a request counts against (null = none; match and shelf are counted per Claude call instead). */
 export function capKindOf(method: string, path: string): string | null {
-  if (method === "POST" && (path === "/v1/match" || path === "/v1/plan")) return "match";
-  if (method === "POST" && path === "/v1/shelf-life") return "shelf";
   if (method === "POST" && path === "/v1/receipt") return "receipt";
   if (method === "GET" && path === "/v1/search") return "search";
   if (method === "GET" && path === "/v1/channels/find") return "channel_search";

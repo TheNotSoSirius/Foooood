@@ -19,7 +19,7 @@ struct ShoppingListView: View {
     @State private var newItem = ""
     @State private var confirmClearAll = false
     /// Matching products per item key, from the server.
-    @State private var prices: [String: ItemMatches] = [:]
+    @State private var prices: [String: ItemMatches] = ListPrices.byKey
     @State private var pricesError: String?
     @State private var showPlan = false
     /// "Shopping now": group the list by store section.
@@ -42,6 +42,11 @@ struct ShoppingListView: View {
             List {
 
                 if !toBuy.isEmpty && byAisle {
+                    if let pricesError {
+                        Label(pricesError, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     // Shopping now: the list in the order you walk the store.
                     ForEach(StoreSections.shared.grouped(toBuy, key: \.key)) { group in
                         CollapsibleSection(id: "list.\(group.id)", title: group.title, count: group.items.count, symbol: group.symbol) {
@@ -125,9 +130,9 @@ struct ShoppingListView: View {
                 guard !Task.isCancelled else { return }
                 await loadPrices()
             }
-            .refreshable { await loadPrices() }
+            .refreshable { await loadPrices(force: true) }
             // New Jewel/Walmart prices from Update Prices (in the Shopping tab): reload the list's prices.
-            .onChange(of: PriceUpdater.shared.savedCount) { Task { await loadPrices() } }
+            .onChange(of: PriceUpdater.shared.savedCount) { Task { await loadPrices(force: true) } }
             .sheet(isPresented: $showPlan) {
                 NavigationStack {
                     PlanView(items: toBuy.prefix(80).map { PlanRequestItem(key: $0.key, name: $0.name, amounts: $0.amounts) })
@@ -281,12 +286,18 @@ struct ShoppingListView: View {
         }
     }
 
-    private func loadPrices() async {
-        let wanted = toBuy.map { MatchRequestItem(key: $0.key, name: $0.name) }
+    /// `force`: ask the server even if these items were just looked up (pull to refresh, new prices, Not This).
+    private func loadPrices(force: Bool = false) async {
+        let wanted = Array(toBuy.map { MatchRequestItem(key: $0.key, name: $0.name) }.prefix(80))
         guard !wanted.isEmpty else { return }
+        if !force, ListPrices.isFresh(for: wanted.map(\.key)) {
+            prices = ListPrices.byKey
+            return
+        }
         do {
-            let response = try await APIClient().match(Array(wanted.prefix(80)))
-            prices = Dictionary(response.items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+            let response = try await APIClient().match(wanted)
+            ListPrices.save(response.items, asked: wanted.map(\.key))
+            prices = ListPrices.byKey
             pricesError = nil
         } catch {
             if !error.isCancellation { pricesError = "Couldn't get prices: \(error.localizedDescription)" }
@@ -296,7 +307,7 @@ struct ShoppingListView: View {
     private func sendFeedback(itemKey: String, candKey: String, verdict: String) async {
         do {
             try await APIClient().matchFeedback(itemKey: itemKey, candKey: candKey, verdict: verdict)
-            await loadPrices()
+            await loadPrices(force: true)
         } catch {
             if !error.isCancellation { pricesError = "Couldn't save that: \(error.localizedDescription)" }
         }

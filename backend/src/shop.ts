@@ -264,7 +264,8 @@ Answer by calling judge_matches with one verdict per pair.`;
 export async function matchItems(
   db: D1Database,
   body: { items?: unknown },
-  cfg: { key: string; model?: string; dailyCap?: string | number }
+  /** allow: asked right before each Claude call (the household's daily cap); false = answer with what's known. */
+  cfg: { key: string; model?: string; dailyCap?: string | number; allow?: () => Promise<boolean> }
 ): Promise<{ items: ItemMatches[]; judged: number; capped: boolean }> {
   if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > MAX_ITEMS) {
     throw new FlyerError(400, `items must be 1-${MAX_ITEMS} entries`);
@@ -295,6 +296,10 @@ export async function matchItems(
   const cap = Number(cfg.dailyCap ?? DEFAULT_MATCH_CAP);
   for (const batch of chunk(pending, MAX_JUDGE_PER_CALL)) {
     if (!cfg.key || (await quotaToday(db)).match >= (Number.isFinite(cap) ? cap : DEFAULT_MATCH_CAP)) {
+      capped = true;
+      break;
+    }
+    if (cfg.allow && !(await cfg.allow())) {
       capped = true;
       break;
     }

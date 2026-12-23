@@ -133,8 +133,8 @@ extension StoreSection {
         if has(["egg", "milk", "paneer", "yogurt", "yoghurt", "curd", "dahi", "butter", "cheese", "cream", "buttermilk", "tofu"]) { return .dairy }
         if has(["ghee", "oil"]) { return .oils }
         if has(["frozen", "ice cream"]) { return .frozen }
-        if has(["bread", "naan", "roti", "bun", "pav", "tortilla", "bagel"]) { return .bakery }
-        if has(["rice", "atta", "flour", "maida", "besan", "sooji", "semolina", "rava", "poha", "oats", "quinoa", "pasta", "noodle"]) { return .grains }
+        if has(["bread", "sourdough", "baguette", "croissant", "naan", "roti", "bun", "pav", "tortilla", "bagel"]) { return .bakery }
+        if has(["rice", "atta", "flour", "maida", "besan", "sooji", "semolina", "rava", "poha", "oats", "quinoa", "pasta", "noodle", "vermicelli", "sevai", "macaroni", "spaghetti"]) { return .grains }
         if has(["dal", "lentil", "chana", "chickpea", "rajma", "bean", "moong", "urad", "masoor", "toor"]) { return .lentils }
         if has(["masala", "powder", "seed", "jeera", "cumin", "turmeric", "haldi", "chili flake", "cardamom", "clove", "cinnamon", "pepper", "hing", "asafoetida", "garam"]) { return .spices }
         if has(["juice", "soda", "water", "tea", "coffee"]) { return .drinks }

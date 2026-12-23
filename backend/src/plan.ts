@@ -157,7 +157,7 @@ const storeOf = (best: Map<string, Map<string, PlanLine>>, line: PlanLine) => {
 export async function makePlan(
   db: D1Database,
   body: { items?: unknown; threshold?: unknown },
-  cfg: { key: string; model?: string; dailyCap?: string | number }
+  cfg: { key: string; model?: string; dailyCap?: string | number; allow?: () => Promise<boolean> }
 ) {
   const threshold = typeof body.threshold === "number" && body.threshold >= 0 && body.threshold <= 100 ? body.threshold : 5;
   if (!Array.isArray(body.items) || body.items.length === 0) throw new FlyerError(400, "items are required");
