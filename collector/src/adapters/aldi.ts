@@ -169,7 +169,7 @@ export interface Department {
 
 export const DEPARTMENTS: Department[] = [
   { find: /^dairy/i, term: "dairy & eggs" },
-  { find: /^(bakery|bread)/i, term: "bakery" },
+  { find: /bak(ery|ed goods)|bread/i, term: "bakery" },
 ];
 
 /** The department's sub-collections, from the storefront's own menu and the department page. */
@@ -189,7 +189,17 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
     },
     [dep.find.source, dep.find.flags] as const
   );
-  if (!deptHref) return [];
+  if (!deptHref) {
+    // Say what the menu does have, so a renamed department can be fixed from one run's output.
+    const names = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/"]'))
+        .map((a) => `${(a.textContent || a.getAttribute("aria-label") || "").trim().slice(0, 40)} → ${new URL(a.href).pathname.split("/").pop()}`)
+        .filter((t, i, all) => t.length > 3 && all.indexOf(t) === i)
+        .slice(0, 60)
+    );
+    ctx.log(`${dep.term}: not on the storefront menu. Menu links seen: ${names.join(" | ") || "none"}`);
+    return [];
+  }
   await ctx.pause();
   const res = await page.goto(deptHref, { waitUntil: "domcontentloaded", timeout: 45000 });
   await ctx.checkBlocked(res?.status());
