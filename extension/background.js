@@ -20,6 +20,7 @@ const STORES = {
       // Whole aisles: their sub-aisles (Milk, Eggs, Cheese…) are found on the aisle page and each read page by page.
       { category: "dairy", aisle: "https://www.jewelosco.com/shop/aisles/dairy-eggs-cheese.html?loc=2346", subPrefix: "/shop/aisles/dairy-eggs-cheese/", maxPages: 30 },
       { category: "bakery", aisle: "https://www.jewelosco.com/shop/aisles/bread-bakery.html?loc=2346", subPrefix: "/shop/aisles/bread-bakery/", maxPages: 30 },
+      { category: "icecream", url: (p) => `https://www.jewelosco.com/shop/aisles/frozen-foods/ice-cream-novelties.html?sort=&page=${p}&loc=2346`, maxPages: 20, optional: true },
     ],
   },
   walmart: {
@@ -31,6 +32,7 @@ const STORES = {
       { category: "fruits", url: (p) => `https://www.walmart.com/browse/food/fresh-fruits/976759_976793_9756351?page=${p}` },
       { category: "dairy", url: (p) => `https://www.walmart.com/browse/food/dairy-eggs/976759_9176907?page=${p}`, maxPages: 25, optional: true },
       { category: "bakery", url: (p) => `https://www.walmart.com/browse/food/bakery-bread/976759_976779?page=${p}`, maxPages: 25, optional: true },
+      { category: "icecream", url: (p) => `https://www.walmart.com/browse/food/ice-cream-novelties/976759_976791_1518625?page=${p}`, maxPages: 25, optional: true },
     ],
   },
 };
@@ -97,7 +99,7 @@ async function runJob(job) {
     await api("/admin/browser/result", { method: "POST", body: JSON.stringify({ id: job.id, status: "error", error: "this extension doesn't know that store" }) });
     return;
   }
-  await log(`${store.name}: reading fruits & vegetables, dairy & eggs, bread & bakery…`);
+  await log(`${store.name}: reading fruits & vegetables, dairy & eggs, bread & bakery, ice cream…`);
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
   const items = [];
   const seen = new Set();

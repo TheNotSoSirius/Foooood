@@ -1029,3 +1029,9 @@ Claude/API use beyond the owner's).
   errors also show in Shop by Aisle. Needs a backend deploy (no migration).
 - 2026-12-22 (owner): Return in an AddField (List, At Home, Staples) or a tapped suggestion adds the item
   and closes the iPhone keyboard; on the Mac the field keeps focus. AddField does this itself, the screens don't set focus.
+- 2026-12-22 ICE CREAM prices (owner). Collector: DEPARTMENTS + { find: /ice cream/i, term "ice cream", parent: /^frozen/ }
+  (inside Frozen, only sub-collections named "…ice cream…"; never the whole Frozen department). Extension 1.3.0:
+  Jewel /shop/aisles/frozen-foods/ice-cream-novelties.html, Walmart browse 976759_976791_1518625 (both optional).
+  Server: category "icecream" → term "ice cream" → section "icecream"; naming examples. App: Shopping tab "Ice Cream".
+  NOTE: another Claude session is committing to WorkingBranch in parallel (List price fixes, keyboard, Kitchen
+  categories): always re-stage files before editing; don't assume the workspace copy is current.

@@ -148,7 +148,7 @@ export interface BrowserItem {
   /** As the site shows it: "$1.00 / Lb", "$1.54/lb", "15.6 ¢/oz", "($1.33 / Count)". */
   unit_price_text?: string | null;
   size_text?: string | null;
-  category?: "vegetables" | "fruits" | "dairy" | "bakery" | null;
+  category?: "vegetables" | "fruits" | "dairy" | "bakery" | "icecream" | null;
   in_stock?: boolean | null;
   url?: string | null;
   /** The product's photo on the store's site (https). */
@@ -235,6 +235,7 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
       it.category === "fruits" ? "fresh fruits"
       : it.category === "dairy" ? "dairy & eggs"
       : it.category === "bakery" ? "bakery"
+      : it.category === "icecream" ? "ice cream"
       : "fresh vegetables"
     );
     stmts.push(

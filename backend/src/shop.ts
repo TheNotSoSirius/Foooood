@@ -76,6 +76,7 @@ export const sectionOf = (term: string) =>
   : term === "fresh herbs" ? "herbs"
   : term === "dairy & eggs" ? "dairy" // whole departments since 2026-12-22
   : term === "bakery" ? "bakery"
+  : term === "ice cream" ? "icecream"
   : "other";
 
 export interface CatalogItem {
@@ -96,7 +97,7 @@ export interface CatalogItem {
 export const imageOf = (options: Candidate[]) =>
   options.filter((o) => o.image_url).sort((a, b) => a.name.length - b.name.length)[0]?.image_url ?? null;
 
-const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 2, dairy: 3, bakery: 4, produce: 5, other: 6 };
+const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 2, dairy: 3, bakery: 4, icecream: 5, produce: 6, other: 7 };
 
 /** Comparable cost of one option: price per unit of `basis` when it has one, else its price per piece. */
 const costIn = (c: Candidate, basis: string | null) =>

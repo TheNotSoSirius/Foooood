@@ -165,11 +165,14 @@ export interface Section {
 export interface Department {
   find: RegExp;
   term: string;
+  /** Found inside another department (Ice Cream inside Frozen): only its sub-collections whose names match `find`. */
+  parent?: RegExp;
 }
 
 export const DEPARTMENTS: Department[] = [
   { find: /^dairy/i, term: "dairy & eggs" },
   { find: /bak(ery|ed goods)|bread/i, term: "bakery" },
+  { find: /ice cream/i, term: "ice cream", parent: /^frozen/i }, // owner, 2026-12-22
 ];
 
 /** The department's sub-collections, from the storefront's own menu and the department page. */
@@ -187,7 +190,7 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
       );
       return a ? a.href : null;
     },
-    [dep.find.source, dep.find.flags] as const
+    [(dep.parent ?? dep.find).source, (dep.parent ?? dep.find).flags] as const
   );
   if (!deptHref) {
     // Say what the menu does have, so a renamed department can be fixed from one run's output.
@@ -211,10 +214,21 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
   }
   await ctx.checkBlocked();
   const deptSlug = new URL(deptHref).pathname.split("/").pop() ?? "";
-  const subs = await page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/n-"]')).map((a) => new URL(a.href).pathname.split("/").pop() ?? "")
+  const subs = await page.evaluate(
+    ([src, flags]) => {
+      const only = src ? new RegExp(src, flags) : null;
+      return Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/n-"]'))
+        .filter((a) => !only || only.test((a.textContent || a.getAttribute("aria-label") || "").trim()))
+        .map((a) => new URL(a.href).pathname.split("/").pop() ?? "");
+    },
+    [dep.parent ? dep.find.source : "", dep.find.flags] as const
   );
   const slugs = [...new Set(subs.filter((s) => s && s !== deptSlug))];
+  // Inside a parent department, nothing matching means it isn't there (never read the whole parent).
+  if (dep.parent && !slugs.length) {
+    ctx.log(`${dep.term}: no matching collection inside the department`);
+    return [];
+  }
   // No sub-collections listed: read the department page itself as one section.
   return (slugs.length ? slugs : [deptSlug]).map((slug) => ({ slug, term: dep.term }));
 }

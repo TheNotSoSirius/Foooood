@@ -146,7 +146,8 @@ const TOOL = {
                 "'roma tomato' vs 'grape tomato', 'baby spinach', 'green bell pepper', 'honeycrisp apple', 'russet potato'. " +
                 "Packaged food: the generic food ('basmati rice', 'toor dal', 'paneer', 'greek yogurt'). " +
                 "Dairy and bakery: 'whole milk', '2% milk', 'large egg', 'unsalted butter', 'cheddar cheese', 'sour cream', " +
-                "'whole wheat bread', 'white bread', 'naan', 'flour tortilla', 'hamburger bun', 'bagel', 'croissant'. " +
+                "'whole wheat bread', 'white bread', 'naan', 'flour tortilla', 'hamburger bun', 'bagel', 'croissant', " +
+                "'vanilla ice cream', 'chocolate ice cream', 'kulfi', 'ice cream bar', 'frozen yogurt'. " +
                 "Salad kits, cut fruit, dips: what it is ('caesar salad kit', 'cut watermelon').",
             },
             group: {
@@ -158,7 +159,8 @@ const TOOL = {
                 "'sweet potato' → 'sweet potato'; 'green bell pepper' → 'bell pepper'; 'jalapeño pepper' → 'chili pepper'; " +
                 "'basmati rice' → 'rice'; 'toor dal' → 'dal'; 'whole milk', '2% milk' → 'milk'; 'large egg' → 'egg'; " +
                 "'cheddar cheese' → 'cheese'; 'greek yogurt' → 'yogurt'; 'whole wheat bread' → 'bread'; " +
-                "'flour tortilla' → 'tortilla'. When the item is already basic, the same as item.",
+                "'flour tortilla' → 'tortilla'; 'vanilla ice cream', 'mango ice cream' → 'ice cream'. " +
+                "When the item is already basic, the same as item.",
             },
             organic: { type: "boolean", description: "True if the product is organic." },
           },

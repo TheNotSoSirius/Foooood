@@ -54,7 +54,7 @@ struct CatalogItem: Decodable, Hashable, Identifiable, Sendable {
 
 enum CatalogSection: String, CaseIterable, Identifiable {
     case produce = "Produce", vegetables = "Vegetables", fruits = "Fruits", herbs = "Herbs"
-    case dairy = "Dairy & Eggs", bakery = "Bakery", all = "Everything"
+    case dairy = "Dairy & Eggs", bakery = "Bakery", iceCream = "Ice Cream", all = "Everything"
     var id: String { rawValue }
 
     func contains(_ section: String) -> Bool {
@@ -65,6 +65,7 @@ enum CatalogSection: String, CaseIterable, Identifiable {
         case .herbs: return section == "herbs"
         case .dairy: return section == "dairy"
         case .bakery: return section == "bakery"
+        case .iceCream: return section == "icecream"
         case .all: return true
         }
     }
@@ -394,7 +395,7 @@ struct CatalogView: View {
 
     private func sections(_ items: [CatalogItem]) -> [CardGroup] {
         let order: [(String, String)] = [("vegetables", "Vegetables"), ("fruits", "Fruits"), ("herbs", "Herbs"),
-                                         ("dairy", "Dairy & Eggs"), ("bakery", "Bakery"),
+                                         ("dairy", "Dairy & Eggs"), ("bakery", "Bakery"), ("icecream", "Ice Cream"),
                                          ("produce", "Produce Deals"), ("other", "Pantry & More")]
         return order.compactMap { key, title in
             let part = items.filter { $0.section == key }
