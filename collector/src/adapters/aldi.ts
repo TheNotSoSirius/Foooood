@@ -152,6 +152,20 @@ export function resultsFor(bodies: unknown[], term: string): ResultItem[] {
   return out;
 }
 
+/** Menu collections that show on every page, never part of a department. */
+const MENU_SLUG = /shop-by-diet|aldi-brands/i;
+
+/** Open a page; a dropped connection (Wi-Fi blip, timeout) gets one more try after a short wait. */
+async function openPage(page: Page, url: string) {
+  try {
+    return await openPage(page, url);
+  } catch (e) {
+    if (!/net::ERR_|Timeout/.test((e as Error).message)) throw e;
+    await page.waitForTimeout(20000);
+    return await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+  }
+}
+
 /** A store section read in full ("Fresh Vegetables"): its page slug and the term its prices are filed under. */
 export interface Section {
   slug: string;
@@ -185,7 +199,7 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
   let deptHref: string | null = null;
   for (const url of [site, ...alsoTry]) {
     await ctx.pause();
-    const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+    const res = await openPage(page, url);
     await ctx.checkBlocked(res?.status());
     await page.waitForSelector('a[href*="/collections/"]', { timeout: 20000 }).catch(() => null);
     for (let i = 0; i < 6 && !deptHref; i++) {
@@ -234,7 +248,7 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
     return [];
   }
   await ctx.pause();
-  const res = await page.goto(deptHref, { waitUntil: "domcontentloaded", timeout: 45000 });
+  const res = await openPage(page, deptHref);
   await ctx.checkBlocked(res?.status());
   await page.waitForSelector('a[href*="/collections/"]', { timeout: 20000 }).catch(() => null);
   // The sub-collections show as rows down the page: scroll a few times so all of their links are there.
@@ -248,12 +262,13 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
     ([src, flags]) => {
       const only = src ? new RegExp(src, flags) : null;
       return Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/n-"]'))
+        .filter((a) => !a.closest("header, nav")) // the site menu (Shop By Diet, ALDI Brands) is on every page
         .filter((a) => !only || only.test((a.textContent || a.getAttribute("aria-label") || "").trim()))
         .map((a) => new URL(a.href).pathname.split("/").pop() ?? "");
     },
     [dep.parent ? dep.find.source : "", dep.find.flags] as const
   );
-  const slugs = [...new Set(subs.filter((s) => s && s !== deptSlug))];
+  const slugs = [...new Set(subs.filter((s) => s && s !== deptSlug && !MENU_SLUG.test(s)))];
   // Inside a parent department, nothing matching means it isn't there (never read the whole parent).
   if (dep.parent && !slugs.length) {
     ctx.log(`${dep.term}: no matching collection inside the department`);
@@ -352,7 +367,7 @@ async function readSection(page: Page, ctx: AdapterContext, url: string, shops: 
   page.on("response", onResponse);
   try {
     await ctx.pause();
-    const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+    const res = await openPage(page, url);
     await ctx.checkBlocked(res?.status());
     await page.waitForResponse((r) => isGraphql(r) && /operationName=(Items|CollectionProducts)/.test(r.url()), { timeout: 20000 }).catch(() => null);
     let idle = 0;
@@ -423,7 +438,7 @@ export async function collectSections(
 export async function collectInstacart(ctx: AdapterContext, site: string, label: string, storeId: string): Promise<ResultItem[]> {
   {
     const { page } = ctx;
-    const first = await page.goto(site, { waitUntil: "domcontentloaded", timeout: 45000 });
+    const first = await openPage(page, site);
     await ctx.checkBlocked(first?.status());
     const all: ResultItem[] = [];
     const locations = new Set<string>();
