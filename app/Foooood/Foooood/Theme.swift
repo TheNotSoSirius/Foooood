@@ -8,6 +8,9 @@
 //
 
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 enum Theme {
     static let saffron = Color.accentColor
@@ -192,18 +195,11 @@ struct AddField: View {
                     .textInputAutocapitalization(.never)
                     #endif
                     .macSuggestions(suggestions)
-                    .onSubmit {
-                        submit()
-                        #if os(iOS)
-                        focus.wrappedValue = false // Return adds the item and closes the keyboard (owner, 2026-12-22)
-                        #else
-                        focus.wrappedValue = true // Mac: ready for the next item
-                        #endif
-                    }
+                    .onSubmit(submit)
             }
             #if os(iOS)
             if !suggestions.isEmpty {
-                // Tap one to add it straight away; the keyboard stays for the next one.
+                // Tap one to add it straight away.
                 SuggestionChips(suggestions: suggestions) { picked in
                     text = picked
                     submit()
@@ -217,7 +213,22 @@ struct AddField: View {
     private func submit() {
         if suggest != nil { Autocomplete.recordUse(text) }
         onSubmit()
+        #if os(iOS)
+        // Any added item (Return or a tapped suggestion) closes the keyboard (owner, 2026-12-22).
+        closeKeyboard()
+        // Again once the list has redrawn, in case the update gave the field its focus back.
+        Task { closeKeyboard() }
+        #else
+        focus.wrappedValue = true // Mac: ready for the next item
+        #endif
     }
+
+    #if os(iOS)
+    private func closeKeyboard() {
+        focus.wrappedValue = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+    #endif
 }
 
 /// The top of a screen that stays put while the rest scrolls (owner's ask, 2026-12-22): the masthead, the add field

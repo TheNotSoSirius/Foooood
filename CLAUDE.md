@@ -1027,5 +1027,5 @@ Claude/API use beyond the owner's).
   only real Claude calls (household.ts askClaudeFor, passed as cfg.allow); past the cap, known prices and sections still
   come back (capped: true). App: ListPrices (ShoppingPrices.swift) reuses the last prices for 10 minutes, and price
   errors also show in Shop by Aisle. Needs a backend deploy (no migration).
-- 2026-12-22 (owner): Return in an AddField (List, At Home, Staples) adds the item and closes the iPhone keyboard; tapping
-  a suggestion keeps it open; on the Mac the field keeps focus. AddField does this itself, the screens don't set focus.
+- 2026-12-22 (owner): Return in an AddField (List, At Home, Staples) or a tapped suggestion adds the item
+  and closes the iPhone keyboard; on the Mac the field keeps focus. AddField does this itself, the screens don't set focus.
