@@ -24,23 +24,32 @@ struct InventoryView: View {
     /// Bumped when the used/tossed log changes, so This Month redraws.
     @State private var logVersion = 0
     @State private var confirmClear = false
-    /// Group by store section, like the List's Shop by Aisle; soonest to go bad first in each.
-    @AppStorage("homeByCategory") private var byCategory = false
+    /// By use-by date, by category, or a card per category; soonest to go bad first in each.
+    @AppStorage("homeLayout") private var layout = KitchenLayout.initial("homeByCategory")
+    @State private var openCategory: OpenCategory?
     @State private var confirmClearTossed = false
 
     private var sorted: [InventoryItem] { items.sorted { $0.useBy < $1.useBy } }
     private var soon: [InventoryItem] { sorted.filter(\.useSoon) }
     private var later: [InventoryItem] { sorted.filter { !$0.useSoon } }
+    private var groups: [StoreSections.Group<InventoryItem>] { StoreSections.shared.grouped(sorted, key: \.key) }
     /// Items whose shelf life is known. ContentView asks about the others, and that answer includes their section.
     private var sortable: [InventoryItem] { items.filter { $0.useWithinDays != nil } }
     /// Changes when there may be something new to sort.
-    private var categoryTaskID: [String] { byCategory ? items.map { $0.key + ($0.useWithinDays == nil ? "?" : "") }.sorted() : [] }
+    private var categoryTaskID: [String] { layout.isGrouped ? items.map { $0.key + ($0.useWithinDays == nil ? "?" : "") }.sorted() : [] }
 
     var body: some View {
         AdaptiveNavigation {
             List {
-                if byCategory {
-                    ForEach(StoreSections.shared.grouped(sorted, key: \.key)) { group in
+                if layout == .cards {
+                    if !items.isEmpty {
+                        CategoryCardGrid(groups: groups, open: $openCategory, name: \.name) { items in
+                            let soon = items.filter(\.useSoon).count
+                            return soon > 0 ? "\(soon) to use soon" : nil
+                        }
+                    }
+                } else if layout == .sections {
+                    ForEach(groups) { group in
                         CollapsibleSection(id: "home.\(group.id)", title: group.title, count: group.items.count, symbol: group.symbol) {
                             ForEach(group.items) { row($0) }
                         }
@@ -106,15 +115,13 @@ struct InventoryView: View {
             }
             .brandTitle("At Home")
             .kitchenSwitcher()
+            .categoryPage($openCategory, groups: groups) { items in ForEach(items) { row($0) } }
             .toolbar { if sectionActive {
                 #if os(macOS)
                 ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                 #endif
                 ToolbarItem(placement: .trailingActions) {
-                    Button(byCategory ? "Sort by Use-By Date" : "Sort by Category", systemImage: byCategory ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
-                        withAnimation { byCategory.toggle() }
-                    }
-                    .help("Group what's at home by category, or by what to use first")
+                    KitchenLayoutMenu(layout: $layout, listTitle: "By Use-By Date")
                 }
                 ToolbarItem(placement: .trailingActions) {
                     Menu("More", systemImage: "ellipsis.circle") {
@@ -146,7 +153,7 @@ struct InventoryView: View {
                 #endif
             }
             .task(id: categoryTaskID) {
-                guard byCategory else { return }
+                guard layout.isGrouped else { return }
                 StoreSections.shared.guess(items.filter { $0.useWithinDays == nil }.map { MatchRequestItem(key: $0.key, name: $0.name) })
                 await StoreSections.shared.load(sortable.map { MatchRequestItem(key: $0.key, name: $0.name) })
             }

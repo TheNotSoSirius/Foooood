@@ -74,11 +74,13 @@ struct StaplesView: View {
     @State private var newStaple = ""
     @FocusState private var addFieldFocused: Bool
     @State private var addedCount: Int?
-    /// Group by store section, like the List's Shop by Aisle.
-    @AppStorage("staplesByCategory") private var byCategory = false
+    /// Plain, by category, or a card per category.
+    @AppStorage("staplesLayout") private var layout = KitchenLayout.initial("staplesByCategory")
+    @State private var openCategory: OpenCategory?
 
     /// Changes when there may be something new to sort.
-    private var categoryTaskID: [String] { byCategory ? store.names : [] }
+    private var categoryTaskID: [String] { layout.isGrouped ? store.names : [] }
+    private var groups: [StoreSections.Group<String>] { StoreSections.shared.grouped(store.names, key: { ShoppingKey.make($0) }) }
 
     private enum Status {
         case atHome(InventoryItem)
@@ -127,9 +129,16 @@ struct StaplesView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                if byCategory {
+                if layout == .cards {
+                    if !store.names.isEmpty {
+                        CategoryCardGrid(groups: groups, open: $openCategory, name: \.self, note: { names in
+                            let out = names.filter { isOut(status($0)) }.count
+                            return out > 0 ? "\(out) not at home" : nil
+                        }, noteColor: Theme.saffron)
+                    }
+                } else if layout == .sections {
                     // No dragging here: the order is the store's, then your own order inside each category.
-                    ForEach(StoreSections.shared.grouped(store.names, key: { ShoppingKey.make($0) })) { group in
+                    ForEach(groups) { group in
                         CollapsibleSection(id: "staples.\(group.id)", title: group.title, count: group.items.count, symbol: group.symbol) {
                             ForEach(group.items, id: \.self) { row($0) }
                         }
@@ -197,19 +206,17 @@ struct StaplesView: View {
             }
             .brandTitle("Staples")
             .kitchenSwitcher()
+            .categoryPage($openCategory, groups: groups) { names in ForEach(names, id: \.self) { row($0) } }
             .toolbar { if sectionActive {
                 #if os(macOS)
                 ToolbarSpacer(.flexible)
                 #endif
                 ToolbarItem(placement: .trailingActions) {
-                    Button(byCategory ? "Plain List" : "Sort by Category", systemImage: byCategory ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
-                        withAnimation { byCategory.toggle() }
-                    }
-                    .help("Group your staples by category")
+                    KitchenLayoutMenu(layout: $layout)
                 }
             } }
             .task(id: categoryTaskID) {
-                guard byCategory else { return }
+                guard layout.isGrouped else { return }
                 await StoreSections.shared.load(store.names.map { MatchRequestItem(key: ShoppingKey.make($0), name: $0) })
             }
         }

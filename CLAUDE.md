@@ -1103,3 +1103,10 @@ Claude/API use beyond the owner's).
   rewritten after 7 days (was 3), product rows only when changed. PENDING: migration 0029 drops 2 price indexes (5 → 3 rows per
   price); it's a write itself, so apply after 6 PM: `npx wrangler d1 migrations apply foooood --remote`.
   LESSON: /health only tests reading; check with the real app or `wrangler tail`.
+- 2026-12-23 KITCHEN CARDS (owner's ask). List, At Home and Staples each have a Layout menu in the bar (KitchenCards.swift):
+  plain list / by category / Category Cards (one card per store section: icon, count, first items, "N to use soon" or "N not at home").
+  Tapping a card opens that category's page with the same rows (swipes, prices, edit sheet); it goes back when nothing is left.
+  Kept per device in @AppStorage listLayout / homeLayout / staplesLayout (first value comes from the old listByAisle / homeByCategory /
+  staplesByCategory). GOTCHAS: several NavigationLinks inside one List row all open on one tap (use Buttons); after
+  navigationDestination(item:), a NavigationLink(value:) page goes UNDERNEATH it (use NavigationLink { destination } there).
+  Safe testing: a copy of the app with another bundle id, an in-memory store and a dead server URL never touches household data.
