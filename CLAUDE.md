@@ -1035,3 +1035,24 @@ Claude/API use beyond the owner's).
   Server: category "icecream" → term "ice cream" → section "icecream"; naming examples. App: Shopping tab "Ice Cream".
   NOTE: another Claude session is committing to WorkingBranch in parallel (List price fixes, keyboard, Kitchen
   categories): always re-stage files before editing; don't assume the workspace copy is current.
+- 2026-12-22 ALDI DEPARTMENT DISCOVERY (after dairy/bakery/ice cream found nothing on Aldi).
+  * Aldi's storefront has only 5 /collections/ links in its top rows; the departments ("Dairy & Eggs",
+    "Bakery & Bread", "Frozen Foods") are in the LEFT SIDE LIST, whose links are not /collections/ hrefs.
+    departmentSections() now matches ANY a[href] by its text (< 40 chars, not a recipe link), else clicks a
+    button with that name and takes the page it opens; tries the storefront (scrolling) then the first produce
+    section page. Bakery regex anchored /^(bakery|bread|baked goods)/i ("Garlic Bread" products are links too).
+  * Sub-collections: skip links inside header/nav and MENU_SLUG /shop-by-diet|aldi-brands/ (on every page).
+    Seen 9:00 PM: dairy 11 (milk, cheese, eggs, yogurt, butter, plant-based milk, half-half, cottage cheese,
+    sour cream/cream cheese, cream, coffee creamer); bakery 9 (bread, buns-rolls, cookies-brownies, bagels,
+    cakes-pies, breakfast pastries, more desserts, tortillas-flatbreads, frozen baked goods). Ice cream untested
+    (that run lost the Mac's internet).
+  * openPage(page,url): goto, and on net::ERR_/Timeout wait 20 s and try once more (a dropped connection, never a
+    block; a site check still stops the store). Used for every goto in aldi.ts.
+  * Collector logs to collector/last-run.log (read it via device_bash instead of asking for screenshots).
+  * GOTCHA: no named helper functions/const arrows inside page.evaluate(): tsx/esbuild keepNames wraps them in
+    __name(), which doesn't exist in the page ("ReferenceError: __name is not defined"). Inline the code.
+  * GOTCHA: when bulk-replacing calls with a wrapper, don't replace the call inside the wrapper (openPage
+    recursed: "Maximum call stack size exceeded").
+- 2026-12-22 smaller: shelf.ts answerKey matches singular/plural (eggs vs egg; the bug burned 20/20 shelf calls);
+  AddToListSheet Select All / Deselect All; Mac: a bare Divider() in an .overlay draws VERTICALLY — use
+  Rectangle().fill(.separator).frame(height: 1) (TonightView, Theme frozen headers).
