@@ -158,7 +158,7 @@ const MENU_SLUG = /shop-by-diet|aldi-brands/i;
 /** Open a page; a dropped connection (Wi-Fi blip, timeout) gets one more try after a short wait. */
 async function openPage(page: Page, url: string) {
   try {
-    return await openPage(page, url);
+    return await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
   } catch (e) {
     if (!/net::ERR_|Timeout/.test((e as Error).message)) throw e;
     await page.waitForTimeout(20000);
