@@ -5,6 +5,7 @@
 //   npm start -- --term "toor dal"  only one term (handy while building an adapter)
 //   npm start -- --reread         read flyers again even if an earlier run already read them
 
+import { appendFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { adapters } from "./adapters/index";
 import { getJobs, postResults, readFlyer, readTiles } from "./api";
@@ -28,7 +29,18 @@ const HEADED = flag("--headed"); // watch the browser while building an adapter
 const REREAD = flag("--reread");
 
 const stamp = () => new Date().toLocaleString("en-US", { timeZone: "America/Chicago" });
-const log = (msg: string) => console.log(`[${stamp()}] ${msg}`);
+// Also kept in collector/last-run.log (git-ignored), so a run can be looked at afterwards.
+const LOG_FILE = new URL("../last-run.log", import.meta.url);
+try {
+  writeFileSync(LOG_FILE, "");
+} catch {}
+const log = (msg: string) => {
+  const line = `[${stamp()}] ${msg}`;
+  console.log(line);
+  try {
+    appendFileSync(LOG_FILE, line + "\n");
+  } catch {}
+};
 
 async function main() {
   log(`Foooood collector starting${DRY_RUN ? " (dry run: nothing will be sent)" : ""}`);
