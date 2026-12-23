@@ -18,6 +18,7 @@ struct TonightView: View {
     private var prefs: PreferencesStore { .shared }
     @Environment(\.modelContext) private var context
     @State private var showingPreferences = false
+    @State private var showingHousehold = false
     @State private var phase: LoadPhase<[FeedVideo]>
     @State private var showingFavorites = false
     @State private var warnings: [String] = []
@@ -85,9 +86,6 @@ struct TonightView: View {
                     #if os(macOS)
                     ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                     #endif
-                    // Today's date, just left of Search (owner's ask, 2026-12-22; it used to head the page).
-                    ToolbarItem(placement: .trailingActions) { TodayLabel(highlight: isNewTop3) }
-                        .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .trailingActions) {
                         // Opens recipe Search here in Tonight (YouTube search, with your saved recipes until you type).
                         Button("Search", systemImage: "magnifyingglass") { showingSearch = true }
@@ -116,6 +114,7 @@ struct TonightView: View {
                         Menu("More", systemImage: "ellipsis.circle") {
                             Button("Favorites", systemImage: "star") { showingFavorites = true }
                             Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
+                            Button("Household", systemImage: "house.and.flag") { showingHousehold = true }
                         }
                     }
                 } }
@@ -148,6 +147,9 @@ struct TonightView: View {
                 }
                 .sheet(isPresented: $showingPreferences) {
                     PreferencesView()
+                }
+                .sheet(isPresented: $showingHousehold) {
+                    HouseholdSheet()
                 }
                 .sheet(isPresented: $showingWeek) {
                     WeekPlanView(api: api)

@@ -19,6 +19,7 @@ const API = "https://api.anthropic.com/v1/messages";
 // A week: Patel ~6 pieces + Jewel ~30 tile batches (a dry run reads them again).
 const DEFAULT_DAILY_CAP = 100;
 const MAX_IMAGE_BYTES = 4_500_000; // base64 length; Claude's limit is 5 MB per image
+const MAX_PDF_BYTES = 12_000_000; // base64 length of one PDF page (Woodman's print-quality pages pass 5 MB); Claude takes 32 MB
 const MAX_ITEMS_PER_PIECE = 80;
 
 export const PER = ["lb", "kg", "each", "bunch", "pack"] as const;
@@ -116,7 +117,7 @@ export async function readFlyerPiece(
     body.media_type === "image/png" || body.media_type === "image/jpeg" || body.media_type === "application/pdf" ? body.media_type : null;
   if (!mediaType) throw new FlyerError(400, "media_type must be image/jpeg, image/png or application/pdf");
   if (typeof body.data !== "string" || body.data.length < 100) throw new FlyerError(400, "data must be the base64 image or PDF page");
-  if (body.data.length > MAX_IMAGE_BYTES) throw new FlyerError(413, "image piece too large (slice it smaller)");
+  if (body.data.length > (mediaType === "application/pdf" ? MAX_PDF_BYTES : MAX_IMAGE_BYTES)) throw new FlyerError(413, "image piece too large (slice it smaller)");
   const store = await db.prepare("SELECT id FROM stores WHERE id = ?1").bind(String(body.store_id ?? "")).first();
   if (!store) throw new FlyerError(400, "unknown store_id");
   if (!cfg.key) throw new FlyerError(503, "Claude isn't configured (ANTHROPIC_API_KEY)");

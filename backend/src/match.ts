@@ -77,21 +77,28 @@ export function mentions(term: string, ...texts: (string | null | undefined)[]):
 }
 
 /** True when every meaningful word of the query (or one of its spellings) appears in the video's title or description. */
-export function matchesQuery(query: string, title: string, description?: string | null): boolean {
+export const matchesQuery = (query: string, title: string, description?: string | null): boolean => queryMatcher(query)(title, description);
+
+/** matchesQuery for many titles: the patterns are built once (a shopping list is checked against 10,000+ products). */
+export function queryMatcher(query: string): (title: string, description?: string | null) => boolean {
   const words = query.toLowerCase().split(/\s+/).filter((w) => w.length >= 2 && !IGNORED.has(w));
-  if (!words.length) return true;
-  const text = haystack(title, description);
-  return words.every((w) =>
-    variantsOf(w).some((v) => {
+  if (!words.length) return () => true;
+  const tests = words.map((w) =>
+    variantsOf(w).map((v): ((text: string) => boolean) => {
       // Whole words for Latin text; Devanagari has no \b in JS regexes, so substring there.
-      if (/[ऀ-ॿ]/.test(v)) return text.includes(v);
+      if (/[ऀ-ॿ]/.test(v)) return (text) => text.includes(v);
       // Plurals count too: "cucumber" finds "Cucumbers", "tomato" finds "Tomatoes", "strawberry" finds
       // "Strawberries" (y → ies, 2026-12-22: strawberries had no price on the list), "leaf" finds "Leaves".
       const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const forms = [`${esc(v)}(s|es)?`];
       if (/[^aeiou]y$/.test(v)) forms.push(`${esc(v.slice(0, -1))}ies`);
       if (/f$/.test(v)) forms.push(`${esc(v.slice(0, -1))}ves`);
-      return new RegExp(`(^|[^a-z])(${forms.join("|")})([^a-z]|$)`).test(text);
+      const re = new RegExp(`(^|[^a-z])(${forms.join("|")})([^a-z]|$)`);
+      return (text) => re.test(text);
     })
   );
+  return (title, description) => {
+    const text = haystack(title, description);
+    return tests.every((spellings) => spellings.some((t) => t(text)));
+  };
 }

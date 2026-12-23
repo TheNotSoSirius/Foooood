@@ -60,6 +60,10 @@ struct FooooodApp: App {
                 }
                 .keyboardShortcut("n")
             }
+            #if os(macOS)
+            // Foooood ▸ Household…, right below Settings… (owner, 2026-12-23).
+            CommandGroup(after: .appSettings) { HouseholdCommand() }
+            #endif
             CommandMenu("Go") {
                 Button("Tonight") { router.tab = .tonight }.keyboardShortcut("1")
                 Button("Kitchen") { router.openKitchen(.list) }.keyboardShortcut("2")
@@ -88,6 +92,30 @@ struct FooooodApp: App {
                 .environment(favorites)
                 .environment(router)
         }
+
+        // Foooood ▸ Household…
+        Window("Household", id: HouseholdCommand.windowID) {
+            NavigationStack { HouseholdView() }
+                .frame(minWidth: 460, minHeight: 560)
+                .environment(prefs)
+                .environment(favorites)
+                .environment(router)
+        }
+        .defaultSize(width: 520, height: 640)
+        .defaultLaunchBehavior(.suppressed) // only when asked for, never at launch
+        .restorationBehavior(.disabled)
+        .commandsRemoved() // its one menu item is the one below Settings…
         #endif
     }
 }
+
+#if os(macOS)
+private struct HouseholdCommand: View {
+    static let windowID = "household"
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Household…", systemImage: "house.and.flag") { openWindow(id: Self.windowID) }
+    }
+}
+#endif

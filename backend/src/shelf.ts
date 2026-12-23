@@ -6,6 +6,7 @@
 
 import { callTool, FlyerError } from "./flyer";
 import { addQuota, quotaToday } from "./quota";
+import { isWriteLimit } from "./writes";
 import { cleanKey } from "./shop";
 
 const MAX_ITEMS = 60;
@@ -102,8 +103,9 @@ export async function shelfLife(
       capped = true;
     } else if (cfg.allow && !(await cfg.allow())) {
       capped = true;
+    } else if (!(await countShelf(db))) {
+      capped = true;
     } else {
-      await addQuota(db, "shelf");
       try {
         const input = await callTool(cfg, SYSTEM, TOOL, [
           { type: "text", text: missing.map((k) => `${k} (listed as "${wanted.get(k)}")`).join("\n") },
@@ -143,4 +145,15 @@ export async function shelfLife(
     }
   }
   return { items: keys.filter((k) => known.has(k)).map((k) => known.get(k)!), capped };
+}
+
+/** Count a Claude call; false when the database can't be written today (the answer couldn't be kept either). */
+async function countShelf(db: D1Database): Promise<boolean> {
+  try {
+    await addQuota(db, "shelf");
+    return true;
+  } catch (e) {
+    if (isWriteLimit(e)) return false;
+    throw e;
+  }
 }

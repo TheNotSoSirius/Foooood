@@ -18,6 +18,7 @@
 // Devices send X-Foooood-Device: <64-hex key>; the server keeps only SHA-256 of it. The household's sync key moves
 // between devices sealed end to end (X25519 + AES-GCM on the devices): the server only passes the box along.
 
+import { isWriteLimit, WRITE_LIMIT_MESSAGE } from "./writes";
 import { ptDay } from "./quota";
 import { releaseHouseholdChannels } from "./scope";
 
@@ -106,13 +107,18 @@ export async function useHouseholdCap(db: D1Database, householdId: string, kind:
     .bind(day, householdId, kind)
     .first<{ count: number }>();
   if ((row?.count ?? 0) >= cap) throw new HouseholdError(429, `Your household's daily limit for this is used up (${cap} a day). It resets at midnight Pacific time.`, "household_limit");
-  await db
-    .prepare(
-      `INSERT INTO household_quota (day, household_id, kind, count) VALUES (?1, ?2, ?3, 1)
-       ON CONFLICT(day, household_id, kind) DO UPDATE SET count = count + 1`
-    )
-    .bind(day, householdId, kind)
-    .run();
+  try {
+    await db
+      .prepare(
+        `INSERT INTO household_quota (day, household_id, kind, count) VALUES (?1, ?2, ?3, 1)
+         ON CONFLICT(day, household_id, kind) DO UPDATE SET count = count + 1`
+      )
+      .bind(day, householdId, kind)
+      .run();
+  } catch (e) {
+    if (!isWriteLimit(e)) throw e;
+    throw new HouseholdError(503, WRITE_LIMIT_MESSAGE(), "write_limit");
+  }
 }
 
 /** Asked right before a Claude call: counts it against the household's cap, or says no when the day is used up. */

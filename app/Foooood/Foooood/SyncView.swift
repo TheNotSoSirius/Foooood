@@ -170,7 +170,27 @@ struct SyncView: View {
 
 // MARK: - Household (Phase 5, step 1, 2026-12-22)
 
-/// Preferences › Household: join one (with an invite, or as another device of a household), or manage yours:
+/// Household as a sheet (from Tonight's ⋯ menu).
+struct HouseholdSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            HouseholdView()
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+        }
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 560)
+        #endif
+    }
+}
+
+/// ⋯ › Household on Tonight, and Foooood ▸ Household… in the Mac's menu bar: join one (with an invite, or as another device of a household), or manage yours:
 /// devices, adding a device, inviting households (owner), leaving and deleting.
 struct HouseholdView: View {
     @State private var store = HouseholdStore.shared
@@ -640,7 +660,7 @@ struct WelcomeFlow: View {
                 Section {
                     Text(mode == 0
                          ? "Enter the invite code you were sent, a name for your household, and your home address."
-                         : "On a device already in your household, open Preferences › Household › Add a Device, then enter the 6-digit code it shows.")
+                         : "On a device already in your household, go to Tonight, open the ⋯ menu › Household › Add a Device, then enter the 6-digit code it shows.")
                         .foregroundStyle(.secondary)
                 }
                 JoinHouseholdSections(startMode: mode, showsPicker: false)

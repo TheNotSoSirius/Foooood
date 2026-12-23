@@ -54,7 +54,9 @@ struct CatalogItem: Decodable, Hashable, Identifiable, Sendable {
 
 enum CatalogSection: String, CaseIterable, Identifiable {
     case produce = "Produce", vegetables = "Vegetables", fruits = "Fruits", herbs = "Herbs"
-    case dairy = "Dairy & Eggs", bakery = "Bakery", iceCream = "Ice Cream", all = "Everything"
+    case dairy = "Dairy & Eggs", bakery = "Bakery", iceCream = "Ice Cream"
+    case pantry = "Pantry", breakfast = "Breakfast", deli = "Deli", frozen = "Frozen", snacks = "Snacks", drinks = "Drinks"
+    case all = "Everything"
     var id: String { rawValue }
 
     func contains(_ section: String) -> Bool {
@@ -66,6 +68,12 @@ enum CatalogSection: String, CaseIterable, Identifiable {
         case .dairy: return section == "dairy"
         case .bakery: return section == "bakery"
         case .iceCream: return section == "icecream"
+        case .pantry: return section == "pantry" || section == "other"
+        case .breakfast: return section == "breakfast"
+        case .deli: return section == "deli"
+        case .frozen: return section == "frozen"
+        case .snacks: return section == "snacks"
+        case .drinks: return section == "drinks"
         case .all: return true
         }
     }
@@ -137,6 +145,7 @@ struct CatalogView: View {
     @Query(filter: #Predicate<ShoppingItem> { !$0.bought }) private var listItems: [ShoppingItem]
     @State private var phase: LoadPhase<CatalogResponse> = .idle
     @State private var query = ""
+    @AppStorage(CollapsedSections.storageKey) private var collapsed = CollapsedSections()
     @AppStorage("catalogSection") private var section: CatalogSection = .produce
     @AppStorage("catalogSort") private var sort: CatalogSort = .name
     @State private var storeFilter: String?
@@ -231,6 +240,20 @@ struct CatalogView: View {
         return []
     }
 
+    /// The section's name in the top bar: short on iPhone, so the store menu keeps its place beside it.
+    private var barTitle: String {
+        #if os(macOS)
+        section.rawValue
+        #else
+        switch section {
+        case .vegetables: "Veggies"
+        case .dairy: "Dairy"
+        case .all: "All"
+        default: section.rawValue
+        }
+        #endif
+    }
+
     /// "Produce ▾": which kinds of items to show.
     private var typeMenu: some View {
         Menu {
@@ -239,16 +262,39 @@ struct CatalogView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            menuLabel(section.rawValue)
+            menuLabel(barTitle)
         }
         .menuIndicator(.hidden) // menuLabel draws the one chevron (the system's own made two)
         .help("Which items to show")
         .accessibilityLabel("Show \(section.rawValue)")
     }
 
-    /// "All stores ▾" / "Woodman's ▾": one store, or every store.
+    private var storeName: String? {
+        storeFilter.flatMap { id in stores.first { $0.storeId == id }?.name }
+    }
+
+    /// A search without results, or a section whose prices haven't arrived (nobody searched, so don't say so).
+    @ViewBuilder private var emptyMessage: some View {
+        if !query.isEmpty {
+            ContentUnavailableView.search(text: query)
+        } else {
+            let what = section == .all ? "Prices" : "\(section.rawValue) Prices"
+            ContentUnavailableView {
+                Label(storeName.map { "No \(what) at \($0) Yet" } ?? "No \(what) Yet", systemImage: "cart")
+            } description: {
+                Text("They appear once the stores have been read and every product is checked to be meat-free.")
+            } actions: {
+                if storeFilter != nil {
+                    Button("Show All Stores") { storeFilter = nil }
+                }
+            }
+        }
+    }
+
+    /// "All stores ▾" / "Woodman's ▾": one store, or every store. On iPhone a storefront icon (filled in the store's
+    /// color when one is picked): with the name in it the bar overflowed, and iOS hid this menu inside ⋯.
     private var storeMenu: some View {
-        let name = storeFilter.flatMap { id in stores.first { $0.storeId == id }?.name } ?? "All stores"
+        let name = storeName ?? "All stores"
         return Menu {
             Picker("Store", selection: $storeFilter) {
                 Text("All stores").tag(String?.none)
@@ -258,12 +304,17 @@ struct CatalogView: View {
             }
             .pickerStyle(.inline)
         } label: {
+            #if os(macOS)
             HStack(spacing: 5) {
                 if let id = storeFilter {
                     Circle().fill(StoreBadge.color(id)).frame(width: 8, height: 8)
                 }
                 menuLabel(name)
             }
+            #else
+            Image(systemName: storeFilter == nil ? "storefront" : "storefront.fill")
+                .foregroundStyle(storeFilter.map { StoreBadge.color($0) } ?? .primary)
+            #endif
         }
         .menuIndicator(.hidden) // menuLabel draws the one chevron (the system's own made two)
         .help("Show one store's prices")
@@ -273,6 +324,9 @@ struct CatalogView: View {
     private func menuLabel(_ title: String) -> some View {
         HStack(spacing: 4) {
             Text(title).fontWeight(.semibold).lineLimit(1)
+                #if os(iOS)
+                .font(.subheadline)
+                #endif
             Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
         }
         .fixedSize()
@@ -324,22 +378,26 @@ struct CatalogView: View {
             let shown = visible(response.items)
             if response.items.isEmpty {
                 ContentUnavailableView("No Prices Yet", systemImage: "cart",
-                                       description: Text("Prices appear after the collector's daily run, or tap Update Prices for Jewel and Walmart produce."))
+                                       description: Text("Prices appear after the collector's daily run, or tap Update Prices for Jewel and Walmart."))
             } else {
-                ScrollView {
+                ScrollViewReader { scroller in ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
                         if let unnamed = response.unnamed, unnamed > 0 {
                             sortingNote(unnamed)
                         }
                         if shown.isEmpty {
                             // Nothing matches: say so, and keep the filters above usable.
-                            ContentUnavailableView.search(text: query.isEmpty ? section.rawValue : query)
+                            emptyMessage
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
                         }
-                        ForEach(sections(shown)) { group in
+                        let groups = sections(shown)
+                        // Folding only helps between categories: a search, or one category picked in the menu, is always open.
+                        let canFold = query.isEmpty && groups.count > 1
+                        ForEach(groups) { group in
+                            let isOpen = !canFold || !collapsed.contains(group.foldID)
                             Section {
-                                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                                if isOpen { LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                                     ForEach(group.items) { item in
                                         NavigationLink(value: item) {
                                             ItemCard(item: item, listed: onList.contains(ShoppingKey.make(item.item))) { add(item) }
@@ -351,14 +409,34 @@ struct CatalogView: View {
                                         }
                                     }
                                 }
-                                .padding(.horizontal, horizontalPadding)
+                                .padding(.horizontal, horizontalPadding) }
                             } header: {
-                                sectionHeader(group.title, count: group.items.count)
+                                if canFold {
+                                    Button {
+                                        guard isOpen else {
+                                            withAnimation { collapsed.toggle(group.foldID) }
+                                            return
+                                        }
+                                        // Folding from halfway down: go back to where the category starts first, while
+                                        // its cards are still there, or the page lands in the middle of the next one.
+                                        scroller.scrollTo(group.id, anchor: .top)
+                                        Task { @MainActor in
+                                            withAnimation { collapsed.toggle(group.foldID) }
+                                        }
+                                    } label: {
+                                        sectionHeader(group.title, count: group.items.count, isOpen: isOpen)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+                                } else {
+                                    sectionHeader(group.title, count: group.items.count)
+                                }
                             }
                         }
                     }
                     .padding(.bottom, 24)
-                }
+                } }
             }
         }
     }
@@ -376,27 +454,40 @@ struct CatalogView: View {
     }
 
     /// "VEGETABLES  120" pinned while its cards scroll by.
-    private func sectionHeader(_ title: String, count: Int) -> some View {
+    /// `isOpen`: nil when the category can't be folded (no arrow).
+    private func sectionHeader(_ title: String, count: Int, isOpen: Bool? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title).dishTitle(.title2)
             Text("\(count)").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.saffron)
             Spacer()
+            if let isOpen {
+                Image(systemName: "chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 0 : -90))
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
         .background(.bar)
+        .contentShape(.rect)
     }
 
     private struct CardGroup: Identifiable {
         let title: String
         let items: [CatalogItem]
         var id: String { title }
+        /// Its key in the closed sections kept on this device (shared with Kitchen's).
+        var foldID: String { "shop.\(title)" }
     }
 
     private func sections(_ items: [CatalogItem]) -> [CardGroup] {
         let order: [(String, String)] = [("vegetables", "Vegetables"), ("fruits", "Fruits"), ("herbs", "Herbs"),
                                          ("dairy", "Dairy & Eggs"), ("bakery", "Bakery"), ("icecream", "Ice Cream"),
-                                         ("produce", "Produce Deals"), ("other", "Pantry & More")]
+                                         ("produce", "Produce Deals"), ("pantry", "Pantry"),
+                                         ("breakfast", "Breakfast"), ("deli", "Deli"), ("frozen", "Frozen"),
+                                         ("snacks", "Snacks & Candy"), ("drinks", "Drinks"), ("other", "More")]
         return order.compactMap { key, title in
             let part = items.filter { $0.section == key }
             return part.isEmpty ? nil : CardGroup(title: title, items: part)

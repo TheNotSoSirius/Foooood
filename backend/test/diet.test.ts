@@ -1,5 +1,5 @@
 // Diet filter tests: real titles from the owner's channels (Dec 2026) plus tricky cases.
-import { nonVegMatch } from "../src/diet";
+import { isNonVegProduct, nonVegMatch } from "../src/diet";
 
 let failures = 0;
 const check = (title: string, expectNonVeg: boolean, description = "") => {
@@ -68,6 +68,33 @@ check(
   false,
   "Palak paneer with fresh spinach.\n\nMore recipes:\nChicken biryani: https://youtu.be/abc\nFish curry - www.example.com/fish"
 );
+
+// --- Store products (every food department, 2026-12-23): meat and fish in any aisle is never kept
+const MEAT = [
+  "Ball Park Hot Dogs, 8 ct", "Classic Hot-Dogs", "State Fair Corn Dogs", "Oscar Mayer Wieners", "Beef Franks", "Nathan's Famous Skinless Franks",
+  "Smithfield Ham Steak", "Hard Salami Slices", "Genoa Salame & Capocollo", "Prosciutto di Parma", "Boar's Head Mortadella", "Braunschweiger", "Pâté de Campagne",
+  "Red Baron Pepperoni Pizza", "Digiorno Three Meat Pizza", "Hot Pockets Ham & Cheese", "Buffalo Style Wings", "Crispy Tenders", "White Castle Cheeseburgers",
+  "Frozen Hamburgers 12 ct", "Philly Cheesesteak Sandwich", "Kirkwood Chicken Nuggets", "Angus Patties", "Stouffer's Meatloaf",
+  "SPAM Classic", "Hormel Corned Hash", "Slim Jim Original", "Jack Link's Jerky", "Chicharrones", "Vienna Sausage", "Starkist Tuna", "King Oscar Sardines",
+  "Gorton's Beer Battered Cod", "Wild Alaskan Pollock Fillets", "Crab Rangoon", "Herring in Wine Sauce", "Clamato Juice", "Kettle & Fire Bone Broth", "Chicken Broth 32 oz",
+  "Brookdale Chili with Beans", "Beef Ravioli", "New England Clam Chowder", "Pork Rinds", "Turkey Gravy", "Anchovy Paste", "Rotisserie Seasoned Deli", "Italian Charcuterie Tray", "Pollo Asado Burrito",
+];
+const VEG = [
+  "Brownberry Hot Dog Buns", "Hamburger Buns 8 ct", "Hamburger Dill Pickle Chips", "Hot Dog Relish", "Frank's RedHot Sauce", "Franks Red Hot Sauce", "Eggland's Best Eggs",
+  "Amul Paneer 200 g", "Vegetable Broth 32 oz", "Black Bean Burgers", "Amy's Vegetarian Chili with Beans", "Mild Chili Beans", "Green Giant Frozen Peas", "Cheese Ravioli", "Margherita Pizza", "Kettle Cooked Potato Chips",
+  "Champagne Mangoes", "Shampignon Mushrooms", "Graham Crackers", "Coconut Milk", "Toor Dal 4 lb", "Tomato Soup", "Vanilla Drumstick Cones", "Haldiram's Samosa", "Tender Coconut Water",
+  "Basmati Rice", "Peanut Butter", "Codfather Potato Seasoning", "Hammond's Candy Canes", "Meatless Lasagna", "Sourdough Bread", "Kidney Beans",
+];
+for (const n of MEAT) {
+  const hit = isNonVegProduct(n);
+  console.log(`${hit ? "PASS" : "FAIL"}  meat product hidden: ${n}`);
+  if (!hit) failures++;
+}
+for (const n of VEG) {
+  const hit = isNonVegProduct(n);
+  console.log(`${hit ? "FAIL" : "PASS"}  veg product kept: ${n}`);
+  if (hit) failures++;
+}
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
 process.exit(failures ? 1 : 0);

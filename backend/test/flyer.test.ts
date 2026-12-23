@@ -34,7 +34,7 @@ ok(u({ price: 2.49, per: "pack" }).unit_basis === "each", "pack without a size â
 // ---- D1 stand-in
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -248,6 +248,8 @@ const main = async () => {
   r = await call("POST", "/admin/collect/flyer/read", { store_id: "woodmans", media_type: "application/pdf", data: IMG });
   const sent = claudeRequests[nReq]?.body.messages[0].content;
   ok(r.status === 200 && sent?.[0].type === "document" && sent[0].source.media_type === "application/pdf" && /page/.test(sent[1].text), "PDF page sent to Claude as a document");
+  ok((await call("POST", "/admin/collect/flyer/read", { store_id: "woodmans", media_type: "application/pdf", data: "A".repeat(5_300_000) })).status === 200, "print-quality PDF page over 5 MB is read");
+  ok((await call("POST", "/admin/collect/flyer/read", { store_id: "woodmans", media_type: "application/pdf", data: "A".repeat(12_100_000) })).status === 413, "PDF page over 12 MB refused");
   const names = (r.body.items ?? []).map((i: any) => i.name);
   ok(names.length === 2 && names.includes("Bagged Navel Oranges") && names.includes("Food Club Large Eggs"), `meat, fish and non-food dropped; eggs kept (${names.join(", ")})`);
   ok(r.body.items.find((i: any) => i.name === "Food Club Large Eggs")?.note === "limit 2", "deal condition kept");

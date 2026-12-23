@@ -11,7 +11,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -123,6 +123,25 @@ const main = async () => {
   }
   const st2 = Object.fromEntries((await call("GET", "/v1/price-refresh")).body.stores.map((s: any) => [s.store_id, s]));
   ok(st2.walmart.left_today === 2, `wrong-store stops leave both tries (${st2.walmart.left_today})`);
+
+  // whole stores: each finished section is saved right away; a later stop keeps them and is still reported
+  raw.exec("DELETE FROM price_refreshes");
+  await call("POST", "/v1/price-refresh", null, { stores: ["jewel"] });
+  const big = (await call("GET", "/admin/browser/next", "tok")).body.job;
+  const soup = { store_product_id: "s1", name: "Tomato Soup 10 oz", price: 1.99, category: "pantry" };
+  r = await call("POST", "/admin/browser/result", "tok", { id: big.id, status: "partial", pages: 3, items: [soup, { store_product_id: "s2", name: "Ball Park Hot Dogs", price: 5, category: "deli" }, { store_product_id: "s3", name: "Frozen Peas 12 oz", price: 1.49, category: "frozen" }] });
+  ok(r.body.status === "partial" && r.body.accepted === 2 && termOf("s1") === "pantry" && termOf("s3") === "frozen", `finished section saved under its own section (${JSON.stringify(r.body)})`);
+  ok(!raw.prepare("SELECT 1 FROM products WHERE store_product_id = 's2'").get(), "hot dogs never saved");
+  ok((raw.prepare("SELECT status FROM price_refreshes WHERE id=?").get(big.id) as any).status === "running", "still running after a section");
+  r = await call("POST", "/admin/browser/result", "tok", { id: big.id, status: "blocked", error: "robot check" });
+  ok(r.body.status === "blocked" && r.body.accepted === 2 && termOf("s1") === "pantry", "robot check later → reported, finished sections kept");
+  await call("POST", "/v1/price-refresh", null, { stores: ["jewel"] });
+  const again = (await call("GET", "/admin/browser/next", "tok")).body.job;
+  await call("POST", "/admin/browser/result", "tok", { id: again.id, status: "partial", items: [soup] });
+  const obs = () => (raw.prepare("SELECT COUNT(*) n FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id='s1'").get() as any).n;
+  ok(obs() === 1, "same price again → not written twice");
+  r = await call("POST", "/admin/browser/result", "tok", { id: again.id, status: "ok", items: [{ ...soup, price: 1.79 }] });
+  ok(obs() === 2 && r.body.status === "ok" && r.body.accepted === 2, "a changed price is written");
 
   // nobody picks up: queued request lapses after 30 min and doesn't count
   raw.exec("DELETE FROM price_refreshes");

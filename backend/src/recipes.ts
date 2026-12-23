@@ -10,6 +10,7 @@
 import { cleanIngredient } from "./ingclean";
 import { ClaudeError, DEFAULT_MODEL, Extraction, extractRecipe } from "./claude";
 import { addQuota, quotaToday } from "./quota";
+import { isWriteLimit } from "./writes";
 import { ApiVideo, DAY, ensureVideos, isoAgo, isVegRow, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 
 export const EXTRACT_PER_REQUEST = 20;  // keeps a request under Cloudflare's 50 outbound calls
@@ -84,21 +85,27 @@ export async function extractVideos(
     while (!stop && next < batch.length) {
       const v = batch[next++];
       try {
+        await addQuota(db, "claude"); // counted first: a read that can't be counted or saved mustn't be paid for
+      } catch (e) {
+        if (!isWriteLimit(e)) throw e;
+        stop = "the database's daily write limit is reached";
+        return;
+      }
+      try {
         const x = await extractRecipe(
           { title: v.title, channel: v.channel_title, description: v.description },
           cfg.key,
           cfg.model || DEFAULT_MODEL,
           db
         );
-        await addQuota(db, "claude");
         read++;
         statuses.set(v.id, await storeExtraction(db, v.id, x, cfg.model || DEFAULT_MODEL));
       } catch (e) {
         if (e instanceof ClaudeError && e.stopAll) {
           stop = e.message;
+          await addQuota(db, "claude", -1); // nothing was read
           return;
         }
-        await addQuota(db, "claude");
         await db
           .prepare(
             "UPDATE videos SET extraction_status = 'failed', extraction_attempts = extraction_attempts + 1 WHERE id = ?1"

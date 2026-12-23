@@ -15,6 +15,7 @@ const ok = (cond: unknown, msg: string) => {
 const posted: any[] = [];
 let authOk = true;
 let rejectResults = false;
+let deferred = 0;
 const UNSENT = mkdtempSync(join(tmpdir(), "foooood-unsent-"));
 const server = createServer((req, res) => {
   if (req.headers.authorization !== "Bearer test-token") authOk = false;
@@ -41,7 +42,7 @@ const server = createServer((req, res) => {
         return;
       }
       posted.push(r);
-      res.end(JSON.stringify({ store_id: r.store_id, status: r.status, accepted: 0, rejected: [] }));
+      res.end(JSON.stringify({ store_id: r.store_id, status: r.status, accepted: 0, rejected: [], deferred }));
     });
     return;
   }
@@ -54,7 +55,7 @@ const run = (extra: string[]) =>
     const port = (server.address() as any).port;
     execFile(
       "npx", ["tsx", "src/index.ts", ...extra],
-      { env: { ...process.env, FOOOOOD_API: `http://127.0.0.1:${port}`, FOOOOOD_ADMIN_TOKEN: "test-token", FOOOOOD_UNSENT_DIR: UNSENT } },
+      { env: { ...process.env, FOOOOOD_API: `http://127.0.0.1:${port}`, FOOOOOD_ADMIN_TOKEN: "test-token", FOOOOOD_UNSENT_DIR: UNSENT, FOOOOOD_LOG: join(tmpdir(), "foooood-test-run.log") } },
       (err, stdout, stderr) => resolve({ code: err ? (err as any).code ?? 1 : 0, out: stdout + stderr })
     );
   });
@@ -66,6 +67,16 @@ server.listen(0, async () => {
   ok(authOk, "admin token sent on every call");
   ok(/adapter not built yet/.test(r.out), "log explains why");
 
+  // Prices that didn't fit in the database's daily budget stay on the Mac and go again next run.
+  posted.length = 0;
+  deferred = 5;
+  r = await run(["--store", "target"]);
+  ok(readdirSync(UNSENT).length === 1 && /5 price\(s\) didn't fit/.test(r.out), "deferred prices kept for the next run");
+  deferred = 0;
+  posted.length = 0;
+  r = await run(["--store", "target"]);
+  ok(readdirSync(UNSENT).length === 0 && posted.length === 2, "sent again next run, then forgotten");
+
   posted.length = 0;
   r = await run(["--dry-run", "--store", "target"]);
   ok(r.code === 0 && posted.length === 0 && /dry run/.test(r.out), "dry run sends nothing");
@@ -74,7 +85,7 @@ server.listen(0, async () => {
   // The watch command talks to the backend with the same token.
   const port = (server.address() as any).port;
   const w = await new Promise<string>((resolve) =>
-    execFile("npx", ["tsx", "src/watch.ts"], { env: { ...process.env, FOOOOOD_API: `http://127.0.0.1:${port}`, FOOOOOD_ADMIN_TOKEN: "test-token", FOOOOOD_UNSENT_DIR: UNSENT } },
+    execFile("npx", ["tsx", "src/watch.ts"], { env: { ...process.env, FOOOOOD_API: `http://127.0.0.1:${port}`, FOOOOOD_ADMIN_TOKEN: "test-token", FOOOOOD_UNSENT_DIR: UNSENT, FOOOOOD_LOG: join(tmpdir(), "foooood-test-run.log") } },
       (_e, out, err) => resolve(out + err))
   );
   ok(/Watch list \(2\)/.test(w) && /basmati rice/.test(w), `npm run watch lists the terms (${w.trim().split("\n")[0]})`);

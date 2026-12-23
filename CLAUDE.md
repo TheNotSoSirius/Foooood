@@ -1056,3 +1056,57 @@ Claude/API use beyond the owner's).
 - 2026-12-22 smaller: shelf.ts answerKey matches singular/plural (eggs vs egg; the bug burned 20/20 shelf calls);
   AddToListSheet Select All / Deselect All; Mac: a bare Divider() in an .overlay draws VERTICALLY — use
   Rectangle().fill(.separator).frame(height: 1) (TonightView, Theme frozen headers).
+- 2026-12-23 LIVE PRICES FOR EVERY FOOD DEPARTMENT (owner: "live pricing for all stores for everything"). Never meat, seafood,
+  alcohol or non-food departments.
+  * NO MEAT has 4 layers: collections never opened (SKIP_SLUG in aldi.ts, SKIP_AISLE in the extension); names dropped before
+    saving (PRODUCT_MEAT_RE in diet.ts, stricter: hot dogs, franks, wings, salami, canned chili…); names checked again in
+    allCandidates() before showing; and Claude's naming call now also answers `meat` (migration 0028 item_names.meat_checked,
+    group "non veg" = hidden). Packaged food (pantry, frozen, deli, snacks, drinks, breakfast, other) stays HIDDEN until
+    meat_checked = 1. CATALOG_DAILY_CAP 80 → 160 for the first whole-store load.
+  * Short Aldi/Woodman's sections: products also arrive in GraphQL "Placements" responses, which were ignored (84 of 84
+    vegetables with them, 37 without). Placements also carry ads: only ids in the section's CollectionProducts list count.
+  * collectAll(): department links read once from the storefront (storeDepartments); MORE_DEPARTMENTS = frozen, pantry (Aldi
+    one, Woodman's six), breakfast, snacks, drinks, deli. Aldi reads all daily; Woodman's reads the everyday ones daily and each
+    other one every 3rd day (everyDays; `npm start -- --everything` reads all). One failed page costs only its section.
+  * Collector sends each store as soon as it's done, keeps the Mac awake (caffeinate), parts of 1,000 items. Tests write to
+    FOOOOOD_LOG, not last-run.log. The same price seen again within 3 days isn't written again (REPEAT_DAYS, collect.ts).
+  * Extension 1.4.0 (still ONLY on a tap; a robot check still stops the store): each tap reads the everyday sections plus one of
+    3 `rounds` of other departments (Jewel aisles, ≤4 pages per sub-aisle; Walmart ≤15 pages), so 3 taps cover all. Each finished
+    section is sent as status "partial" and kept if a later page stops the run. New aisles NOT yet verified live.
+  * Shopping tab sections added: Pantry, Breakfast, Deli, Frozen, Snacks, Drinks. Patel (weekly flyer) and Costco (receipts)
+    have no online price list to read.
+  * Known: Patel's page now has svg icons among the flyer images → "couldn't load flyer image footer-logo.svg".
+  * iPhone Shopping bar: the store menu is a storefront icon (filled in the store's color when one is picked) and section names
+    are short (Veggies, Dairy, All): anything wider overflows and iOS hides the store menu inside ⋯. Empty sections say
+    "No Pantry Prices Yet", not "No Results".
+- 2026-12-23 (owner): today's date removed from the top bar everywhere (TodayLabel is gone). Working dates (use-by, ads, week plan) stay.
+- 2026-12-23 (owner): Household is out of Preferences. It opens from Tonight's ⋯ menu, right below Preferences (HouseholdSheet), and on the Mac from Foooood ▸ Household… below Settings… (its own window).
+- 2026-12-23 (owner): Shopping categories fold when their heading is tapped (same @AppStorage "collapsedSections" as Kitchen, ids "shop.<title>"). While searching, or with one category picked, everything is open and has no arrow.
+- 2026-12-23 STOPPING POINT (10:51 am, Mac going to sleep). Deployed: backend + migration 0028. (Committed later that day.)
+  Sent today: Aldi 2,478 prices (all departments), Woodman's 4,461 (produce, dairy, bakery; old code) + 37 ad deals, Jewel 341 ad deals
+  + 5,174 from Update Prices (finished sections; deli may be missing). Walmart's Update Prices was still queued.
+  To look at next: one Aldi frozen collection returned no products; Woodman's flyer page 7 (5 MB) is too large to read; new Mac
+  build not opened yet (Household… in the menu bar, Shopping folding); Walmart's new departments untested live.
+- 2026-12-23 (2:30 pm) after the stopping point: Jewel's Update Prices timed out in deli because the Mac slept (5,389 prices kept);
+  Walmart failed on its first page. Fixes: extension 1.4.1 (RELOAD at chrome://extensions): the new tab's own about:blank
+  "complete" counted as the store's page; now only http(s) pages count. Worker reads PDF flyer pages up to 12 MB base64 (images
+  still 4.5 MB; deployed, version 6fbc168a), and the collector skips a page refused with 413 instead of losing the flyer. Aldi's "Frozen
+  Broths & Juice Concentrate" is genuinely empty at Bloomingdale: an empty list from the store (listedEmpty) is no longer an
+  error unless the whole department is empty. Meat check at 1:31 pm: 4,976 of 7,485 names done.
+- 2026-12-23 DATABASE WRITE LIMIT (D1 free plan: 100,000 rows written a day, resets midnight UTC = 6 PM Chicago, 7 PM in summer).
+  Today's first whole-store load used it all: every request that wrote anything failed (even reads: device last_seen). Fixes
+  (deployed, version fe955d54), all in backend/src/writes.ts: price loads stop at 70,000 counted rows, product naming at 85,000
+  (quota_log kind db_writes, UTC day; shown on the Usage screen); collector prices that don't fit stay in unsent/ and go next run
+  (`deferred`); an Update Prices that runs out ends with "tap again after 6 PM", and a tap with < 5,000 left is refused.
+  `tolerant` DB for GETs + match/plan/shelf-life: skips writes at the limit, but counters still fail, so no uncounted Claude call
+  (recipes now count BEFORE calling Claude). Saves answer 503 write_limit with a plain message. Cheaper: unchanged prices are
+  rewritten after 7 days (was 3), product rows only when changed. PENDING: migration 0029 drops 2 price indexes (5 → 3 rows per
+  price); it's a write itself, so apply after 6 PM: `npx wrangler d1 migrations apply foooood --remote`.
+  LESSON: /health only tests reading; check with the real app or `wrangler tail`.
+- 2026-12-23 KITCHEN CARDS (owner's ask). List, At Home and Staples each have a Layout menu in the bar (KitchenCards.swift):
+  plain list / by category / Category Cards (one card per store section: icon, count, first items, "N to use soon" or "N not at home").
+  Tapping a card opens that category's page with the same rows (swipes, prices, edit sheet); it goes back when nothing is left.
+  Kept per device in @AppStorage listLayout / homeLayout / staplesLayout (first value comes from the old listByAisle / homeByCategory /
+  staplesByCategory). GOTCHAS: several NavigationLinks inside one List row all open on one tap (use Buttons); after
+  navigationDestination(item:), a NavigationLink(value:) page goes UNDERNEATH it (use NavigationLink { destination } there).
+  Safe testing: a copy of the app with another bundle id, an in-memory store and a dead server URL never touches household data.

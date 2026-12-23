@@ -1,8 +1,9 @@
 // Foooood Price Reader. Runs ONLY when the owner taps "Update Prices" in the Foooood app:
 // the app queues a request on our server; this extension asks the server once a minute whether there is one
 // (the server is ours, the stores are not contacted), and when there is, reads that store's fruits & vegetables,
-// dairy & eggs and bread & bakery pages (dairy and bakery since 2026-12-22) in a background tab of this browser,
-// one page at a time, and sends the prices back.
+// dairy & eggs, bread & bakery and ice cream pages in a background tab of this browser, one page at a time, and sends
+// the prices back section by section. Since 2026-12-23 each tap also reads one group of the other food departments
+// (`rounds`: three taps cover them all), so a tap stays a tap's worth of pages. Never meat, seafood or alcohol.
 // It stops a store at any robot check, CAPTCHA, sign-in page or wrong store. It never retries or works around one.
 
 const API = "https://foooood-api.smitthakkar.workers.dev";
@@ -22,6 +23,23 @@ const STORES = {
       { category: "bakery", aisle: "https://www.jewelosco.com/shop/aisles/bread-bakery.html?loc=2346", subPrefix: "/shop/aisles/bread-bakery/", maxPages: 30 },
       { category: "icecream", url: (p) => `https://www.jewelosco.com/shop/aisles/frozen-foods/ice-cream-novelties.html?sort=&page=${p}&loc=2346`, maxPages: 20, optional: true },
     ],
+    rounds: [
+      [
+        { category: "frozen", aisle: "https://www.jewelosco.com/shop/aisles/frozen-foods.html?loc=2346", subPrefix: "/shop/aisles/frozen-foods/", maxPages: 4 },
+        { category: "breakfast", aisle: "https://www.jewelosco.com/shop/aisles/breakfast-cereal.html?loc=2346", subPrefix: "/shop/aisles/breakfast-cereal/", maxPages: 4 },
+        { category: "deli", aisle: "https://www.jewelosco.com/shop/aisles/deli.html?loc=2346", subPrefix: "/shop/aisles/deli/", maxPages: 4 },
+      ],
+      [
+        { category: "pantry", aisle: "https://www.jewelosco.com/shop/aisles/canned-goods-soups.html?loc=2346", subPrefix: "/shop/aisles/canned-goods-soups/", maxPages: 4 },
+        { category: "pantry", aisle: "https://www.jewelosco.com/shop/aisles/condiments-spice-bake.html?loc=2346", subPrefix: "/shop/aisles/condiments-spice-bake/", maxPages: 4 },
+        { category: "pantry", aisle: "https://www.jewelosco.com/shop/aisles/international-cuisine.html?loc=2346", subPrefix: "/shop/aisles/international-cuisine/", maxPages: 4 },
+      ],
+      [
+        { category: "pantry", aisle: "https://www.jewelosco.com/shop/aisles/grains-pasta-sides.html?loc=2346", subPrefix: "/shop/aisles/grains-pasta-sides/", maxPages: 4 },
+        { category: "snacks", aisle: "https://www.jewelosco.com/shop/aisles/cookies-snacks-candy.html?loc=2346", subPrefix: "/shop/aisles/cookies-snacks-candy/", maxPages: 4 },
+        { category: "drinks", aisle: "https://www.jewelosco.com/shop/aisles/beverages.html?loc=2346", subPrefix: "/shop/aisles/beverages/", maxPages: 4 },
+      ],
+    ],
   },
   walmart: {
     name: "Walmart",
@@ -34,8 +52,26 @@ const STORES = {
       { category: "bakery", url: (p) => `https://www.walmart.com/browse/food/bakery-bread/976759_976779?page=${p}`, maxPages: 25, optional: true },
       { category: "icecream", url: (p) => `https://www.walmart.com/browse/food/ice-cream-novelties/976759_976791_1518625?page=${p}`, maxPages: 25, optional: true },
     ],
+    rounds: [
+      [
+        { category: "frozen", url: (p) => `https://www.walmart.com/browse/food/frozen-foods/976759_976791?page=${p}`, maxPages: 15, optional: true },
+        { category: "breakfast", url: (p) => `https://www.walmart.com/browse/food/breakfast-cereal/976759_976783?page=${p}`, maxPages: 15, optional: true },
+      ],
+      [
+        { category: "pantry", url: (p) => `https://www.walmart.com/browse/food/pantry/976759_976794?page=${p}`, maxPages: 15, optional: true },
+      ],
+      [
+        { category: "snacks", url: (p) => `https://www.walmart.com/browse/food/snacks-cookies-chips/976759_976787?page=${p}`, maxPages: 15, optional: true },
+        { category: "snacks", url: (p) => `https://www.walmart.com/browse/food/candy/976759_1096070?page=${p}`, maxPages: 15, optional: true },
+        { category: "drinks", url: (p) => `https://www.walmart.com/browse/food/beverages/976759_976782?page=${p}`, maxPages: 15, optional: true },
+      ],
+    ],
   },
 };
+
+// Sub-aisles never opened: meat and fish (the owner's hard rule), catering, alcohol. The server also drops meat by name.
+const SKIP_AISLE = /meat|seafood|poultry|chicken|beef|pork|turkey|sausage|bacon|jerky|sushi|catering|wine|beer|spirits|liquor|(^|-)(ham|fish|tuna|ice)(-|$)/i;
+const skipAisle = (url) => SKIP_AISLE.test(new URL(url).pathname.split("/").pop().replace(".html", "")) && !/meatless|plant-based|ice-cream/i.test(url);
 
 // ---------------------------------------------------------------- log + settings
 
@@ -99,16 +135,28 @@ async function runJob(job) {
     await api("/admin/browser/result", { method: "POST", body: JSON.stringify({ id: job.id, status: "error", error: "this extension doesn't know that store" }) });
     return;
   }
-  await log(`${store.name}: reading fruits & vegetables, dairy & eggs, bread & bakery, ice cream…`);
+  // Everyday sections, plus this tap's group of the other departments (the next group next time).
+  const roundKey = `round_${job.store_id}`;
+  const round = ((await chrome.storage.local.get(roundKey))[roundKey] || 0) % store.rounds.length;
+  const wanted = [...store.sections, ...store.rounds[round]];
+  await log(`${store.name}: reading ${[...new Set(wanted.map((s) => s.category))].join(", ")}…`);
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
-  const items = [];
+  let items = []; // read but not yet sent
+  let saved = 0;
+  // A finished section is sent right away, so a stop later on doesn't throw it out.
+  const send = async () => {
+    if (!items.length) return;
+    const res = await api("/admin/browser/result", { method: "POST", body: JSON.stringify({ id: job.id, status: "partial", pages, items }) });
+    saved = res.accepted;
+    items = [];
+  };
   const seen = new Set();
   let pages = 0;
   let stop = null; // { status, error }
   try {
     // An aisle section becomes one section per sub-aisle found on its page (or the aisle itself if none are).
     const sections = [];
-    for (const section of store.sections) {
+    for (const section of wanted) {
       if (!section.aisle) {
         sections.push(section);
         continue;
@@ -124,7 +172,7 @@ async function runJob(job) {
         await log(`${store.name}: ${section.category}: skipped (${found.message})`);
         continue;
       }
-      const subs = found.links.length ? found.links : [section.aisle.split("?")[0]];
+      const subs = (found.links.length ? found.links : [section.aisle.split("?")[0]]).filter((u) => !skipAisle(u));
       await log(`${store.name}: ${section.category}: ${subs.length} sub-aisle(s)`);
       for (const sub of subs) {
         const base = sub.split("?")[0];
@@ -158,7 +206,9 @@ async function runJob(job) {
         await sleep(PAGE_PAUSE_MS);
       }
       if (stop) break;
+      await send();
     }
+    if (!stop) await chrome.storage.local.set({ [roundKey]: round + 1 });
   } catch (e) {
     stop = { status: "error", error: String(e.message || e).slice(0, 300) };
   } finally {
@@ -167,7 +217,7 @@ async function runJob(job) {
   const body = stop ? { id: job.id, status: stop.status, error: stop.error, pages } : { id: job.id, status: "ok", pages, items };
   try {
     const res = await api("/admin/browser/result", { method: "POST", body: JSON.stringify(body) });
-    await log(stop ? `${store.name}: stopped (${stop.status}) — ${stop.error}` : `${store.name}: saved ${res.accepted} prices from ${pages} pages`);
+    await log(stop ? `${store.name}: stopped (${stop.status}) — ${stop.error}${saved ? `; ${saved} prices from finished sections kept` : ""}` : `${store.name}: saved ${res.accepted} prices from ${pages} pages`);
   } catch (e) {
     await log(`${store.name}: couldn't send results: ${e.message}`);
   }
@@ -220,8 +270,10 @@ function loadTab(tabId, url) {
       chrome.tabs.onUpdated.removeListener(listener);
       reject(new Error("page took too long to load"));
     }, LOAD_TIMEOUT_MS);
-    const listener = (id, info) => {
-      if (id === tabId && info.status === "complete") {
+    const listener = (id, info, tab) => {
+      // The new tab's own blank page also reports "complete", sometimes after we've asked for the store's page:
+      // reading then failed with 'Cannot access contents of url "about:blank"'. Only the store's page counts.
+      if (id === tabId && info.status === "complete" && /^https?:/.test(tab?.url || "")) {
         clearTimeout(timer);
         chrome.tabs.onUpdated.removeListener(listener);
         resolve();
