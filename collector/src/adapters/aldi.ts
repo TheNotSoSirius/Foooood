@@ -171,7 +171,7 @@ export interface Department {
 
 export const DEPARTMENTS: Department[] = [
   { find: /^dairy/i, term: "dairy & eggs" },
-  { find: /bak(ery|ed goods)|bread/i, term: "bakery" },
+  { find: /^(bakery|bread|baked goods)/i, term: "bakery" }, // anchored: "Garlic Bread" products are links too
   { find: /ice cream/i, term: "ice cream", parent: /^frozen/i }, // owner, 2026-12-22
 ];
 
@@ -192,8 +192,10 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
       const found = await page.evaluate(
         ([src, flags]) => {
           const re = new RegExp(src, flags);
-          const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/"]'));
-          const hit = links.find((x) => re.test((x.textContent || x.getAttribute("aria-label") || "").trim()));
+          // Any link with the department's name (Aldi's side list: "Dairy & Eggs", "Bakery & Bread", "Frozen Foods").
+          const label = (x: Element) => (x.textContent || x.getAttribute("aria-label") || "").trim();
+          const links = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"));
+          const hit = links.find((x) => label(x).length < 40 && re.test(label(x)) && !/recipe/i.test(x.href));
           return {
             hit: hit ? hit.href : null,
             names: links.map((x) => `${(x.textContent || x.getAttribute("aria-label") || "").trim().slice(0, 30)} → ${new URL(x.href).pathname.split("/").pop()}`),
@@ -204,6 +206,18 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
       found.names.forEach((n) => seenLinks.add(n));
       deptHref = found.hit;
       if (deptHref) break;
+      // Not a link: a button in the side list. Click it, as a person would, and take the page it opens.
+      const button = page.getByRole("button", { name: want }).first();
+      if (await button.isVisible().catch(() => false)) {
+        await ctx.pause();
+        const before = page.url();
+        await button.click().catch(() => null);
+        await page.waitForURL((u) => u.toString() !== before, { timeout: 15000 }).catch(() => null);
+        if (page.url() !== before) {
+          deptHref = page.url();
+          break;
+        }
+      }
       await ctx.pause();
       await page.mouse.wheel(0, 2400);
     }
