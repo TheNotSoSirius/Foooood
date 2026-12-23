@@ -1,12 +1,23 @@
 // Tracks YouTube quota use per Pacific-time day (YouTube resets quotas at midnight PT).
 
+import { isWriteLimit } from "./writes";
+
 export type QuotaKind = "search" | "units" | "claude" | "flyer" | "match" | "shelf" | "receipt" | "catalog" | "channel_search";
 
 export function ptDay(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now);
 }
 
+/** Count a use. Fails when the database can't be written, except for YouTube reads (those cost nothing uncounted). */
 export async function addQuota(db: D1Database, kind: QuotaKind, n = 1): Promise<void> {
+  try {
+    await count(db, kind, n);
+  } catch (e) {
+    if (kind !== "units" || !isWriteLimit(e)) throw e;
+  }
+}
+
+async function count(db: D1Database, kind: QuotaKind, n: number): Promise<void> {
   await db
     .prepare(
       "INSERT INTO quota_log (day, kind, count) VALUES (?1, ?2, ?3) " +

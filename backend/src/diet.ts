@@ -70,8 +70,30 @@ export function nonVegMatch(title: string, description = ""): string | null {
 export const isNonVeg = (title: string, description?: string | null) => nonVegMatch(title, description ?? "") !== null;
 
 // Store products only (not video titles, where "ham" is Hinglish for "we"): cured meats that turn up in the dairy and
-// bakery aisles ("Ham & Cheese Croissant"), read since 2026-12-22.
-const PRODUCT_MEAT_RE = /\b(?:ham|prosciutto|pancetta|chorizo|pastrami|jerky|bratwurst|kielbasa|bologna|pepperoni)\b/i;
+// bakery aisles ("Ham & Cheese Croissant"), read since 2026-12-22. Deli, frozen, canned and snack kinds since 2026-12-23,
+// when every food department was added. Strict on purpose: hiding a veggie dog is fine, showing a hot dog is not.
+const PRODUCT_MEAT_RE = new RegExp(
+  String.raw`\b(?:` +
+    [
+      // cured, deli and canned meat
+      "hams?", "prosciutto", "pancetta", "guanciale", "chorizos?", "pastrami", "jerky", "bratwursts?", "brats?", "kielbasas?",
+      "bologna", "pepperoni", "andouille", "capicola", "capocollo", "mortadella", "soppressata", "bresaola", "liverwurst",
+      "braunschweiger", "salamis?", "cold cuts?", "charcuterie", "spam", "corned", "slim jims?", "p[aâ]t[eé]", "foie gras", "smokies",
+      // hot dogs and burgers (the buns and pickles for them are fine)
+      "hot[ -]?dogs?(?! (?:buns?|rolls?|relish))", "corn[ -]?dogs?", "franks(?! ?red)", "frankfurters?", "wieners?",
+      "(?:ham|cheese)burgers?(?! (?:buns?|rolls?|dill|pickles?|slices?|seasoning))", "cheesesteaks?", "sirloin", "ribeye", "angus", "wagyu", "meatloaf",
+      // poultry and prepared meat
+      "wings", "wingettes?", "drumettes?", "tenders", "cornish hens?", "rotisserie", "gyros?", "carnitas", "barbacoa", "al pastor", "carne", "pollo",
+      "bone broth", "chicharr[oó]n(?:es)?", "cracklins?", "oxtails?", "tripe", "gizzards?", "giblets?", "tallow", "suet",
+      // fish and seafood
+      // canned chili is beef unless it says vegetarian
+      "(?<!(?:vegetarian|vegan|veggie|meatless) )chili (?:with|no|without) beans?",
+      "cod", "halibut", "trout", "catfish", "haddock", "pollock", "herrings?", "flounder", "swai", "walleye", "perch", "mahi", "eel", "caviar", "roe",
+      "lox", "surimi", "krab", "crabmeat", "crawfish", "clamato", "shellfish", "kippers?", "escargots?",
+    ].join("|") +
+    String.raw`)(?![\w])`,
+  "i"
+);
 
 export function isNonVegProduct(name: string): boolean {
   return isNonVeg(name) || PRODUCT_MEAT_RE.test(name);

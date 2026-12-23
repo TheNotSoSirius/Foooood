@@ -21,6 +21,7 @@
 
 import { resolveChannels, reviewChannels } from "./channels";
 import { quotaToday } from "./quota";
+import { isWriteLimit, tolerant, WRITE_LIMIT_MESSAGE } from "./writes";
 import { FeedError, search, tonight } from "./feed";
 import { findChannels, subscribe, suggestedChannels, SuggestError, unsubscribe } from "./suggest";
 import { scopeOf } from "./scope";
@@ -197,6 +198,42 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    // Reading keeps working when the day's database writes are used up; saving says so plainly (src/writes.ts).
+    const path = new URL(request.url).pathname;
+    const reads = path.startsWith("/v1/") && (request.method === "GET" || ["/v1/match", "/v1/plan", "/v1/shelf-life"].includes(path));
+    try {
+      return await route(request, reads ? { ...env, DB: tolerant(env.DB) } : env);
+    } catch (e) {
+      if (!isWriteLimit(e)) throw e;
+      console.error("database write limit reached", request.method, path);
+      return json({ error: "write_limit", message: WRITE_LIMIT_MESSAGE() }, 503);
+    }
+  },
+
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    // "*/30 * * * *": read the recipe backlog. Daily "0 11 * * *": 30-day purge + channel refresh.
+    if (controller.cron === PUSH_CRON) {
+      ctx.waitUntil(pushMaintenance(env).then((r) => console.log("push maintenance", JSON.stringify(r))));
+    } else if (controller.cron === EXTRACT_CRON) {
+      // Read the recipe backlog; and for the Shopping tab, name new products ("Fresh Yellow Onions, 3 lb Bag" →
+      // "yellow onion"), a few hundred per run. One promise, so the run lasts until both are done.
+      ctx.waitUntil(
+        Promise.all([
+          extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))),
+          nameItems(env.DB, { ...claudeConfig(env), dailyCap: env.CATALOG_DAILY_CAP }).then((r) => console.log("name items", JSON.stringify(r))),
+        ])
+      );
+    } else {
+      ctx.waitUntil(
+        Promise.all([purge(env.DB, env.YOUTUBE_API_KEY), purgePrices(env.DB)]).then(([youtube, prices]) =>
+          console.log("purge", JSON.stringify({ youtube, prices }))
+        )
+      );
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+async function route(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/admin/")) return handleAdmin(request, env, url.pathname);
@@ -411,6 +448,7 @@ export default {
       }
     } catch (e) {
       if (e instanceof FeedError) return json({ error: e.code, message: e.message }, e.status);
+      if (isWriteLimit(e)) throw e;
       console.error("feed error", (e as Error).message);
       return json({ error: "internal_error" }, 500);
     }
@@ -469,27 +507,4 @@ export default {
       default:
         return json({ error: "not_found" }, 404);
     }
-  },
-
-  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    // "*/30 * * * *": read the recipe backlog. Daily "0 11 * * *": 30-day purge + channel refresh.
-    if (controller.cron === PUSH_CRON) {
-      ctx.waitUntil(pushMaintenance(env).then((r) => console.log("push maintenance", JSON.stringify(r))));
-    } else if (controller.cron === EXTRACT_CRON) {
-      // Read the recipe backlog; and for the Shopping tab, name new products ("Fresh Yellow Onions, 3 lb Bag" →
-      // "yellow onion"), a few hundred per run. One promise, so the run lasts until both are done.
-      ctx.waitUntil(
-        Promise.all([
-          extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))),
-          nameItems(env.DB, { ...claudeConfig(env), dailyCap: env.CATALOG_DAILY_CAP }).then((r) => console.log("name items", JSON.stringify(r))),
-        ])
-      );
-    } else {
-      ctx.waitUntil(
-        Promise.all([purge(env.DB, env.YOUTUBE_API_KEY), purgePrices(env.DB)]).then(([youtube, prices]) =>
-          console.log("purge", JSON.stringify({ youtube, prices }))
-        )
-      );
-    }
-  },
-} satisfies ExportedHandler<Env>;
+}

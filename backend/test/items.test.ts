@@ -2,7 +2,7 @@
 import Database from "better-sqlite3";
 import { readFileSync } from "node:fs";
 import { canonName, fallbackItem, nameItems } from "../src/items";
-import { groupItem, type Candidate } from "../src/shop";
+import { catalog, groupItem, pickCandidates, type Candidate } from "../src/shop";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 let failures = 0;
@@ -11,7 +11,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -78,7 +78,7 @@ const main = async () => {
     items: lines.map((l) => {
       const [id, name] = [l.split(":")[0], l.slice(l.indexOf(":") + 2)];
       const item = /spinach/i.test(name) ? "baby spinach" : /onion/i.test(name) ? "yellow onion" : "BAD NAME!!";
-      return { id, item, group: item.split(" ").pop(), organic: /organic/i.test(name) };
+      return { id, item, group: item.split(" ").pop(), organic: /organic/i.test(name), meat: false };
     }),
   });
   let r = await nameItems(DB, { key: "k", dailyCap: 5 });
@@ -104,7 +104,7 @@ const main = async () => {
   ok(calls.length === 3, "…and given up on after 3 tries");
   // Later batches see the basic items already in use, and Claude's names are saved in one spelling
   add(7, "aldi", "Brussels Sprouts 12 oz");
-  answer = (lines) => ({ items: lines.map((l) => ({ id: l.split(":")[0], item: "Brussel Sprouts", group: "Brussel Sprouts", organic: false })) });
+  answer = (lines) => ({ items: lines.map((l) => ({ id: l.split(":")[0], item: "Brussel Sprouts", group: "Brussel Sprouts", organic: false, meat: false })) });
   await nameItems(DB, { key: "k", dailyCap: 50 });
   const last = calls[calls.length - 1];
   ok(/already in use/.test(last.system) && /onion/.test(last.system), "prompt lists the basic items already in use");
@@ -113,9 +113,41 @@ const main = async () => {
     items: lines.map((l) => {
       const [id, name] = [l.split(":")[0], l.slice(l.indexOf(":") + 2)];
       const item = /spinach/i.test(name) ? "baby spinach" : /onion/i.test(name) ? "yellow onion" : "BAD NAME!!";
-      return { id, item, group: item.split(" ").pop(), organic: /organic/i.test(name) };
+      return { id, item, group: item.split(" ").pop(), organic: /organic/i.test(name), meat: false };
     }),
   });
+
+  // NO MEAT, second layer: Claude says a product contains meat though its name doesn't
+  add(8, "aldi", "Supreme Rising Crust Pizza");
+  answer = (lines) => ({ items: lines.map((l) => ({ id: l.split(":")[0], item: "pizza", group: "pizza", organic: false, meat: true })) });
+  await nameItems(DB, { key: "k", dailyCap: 50 });
+  for (const [id, name] of [[8, "x"], [1, "y"]] as const) raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, source, observed_at) VALUES (?, 'aldi', 'frozen', 4.99, 'collector', ?)").run(id, now), void name;
+  raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, updated_at) VALUES (9, 'aldi', 'p9', 'Beef Franks', ?)").run(now);
+  raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, source, observed_at) VALUES (9, 'aldi', 'deli', 4.99, 'collector', ?)").run(now);
+  const shown = JSON.stringify(await catalog(DB));
+  ok(/Yellow Onions/.test(shown) && !/Supreme Rising/.test(shown), "product Claude says has meat → never shown");
+  ok(!/Franks/.test(shown), "meat saved before the filter knew the word → never shown");
+  raw.exec("UPDATE item_names SET meat_checked = 0, grp = 'pizza', item = 'pizza' WHERE name_norm LIKE 'supreme%'");
+  ok(!/Supreme Rising/.test(JSON.stringify(await catalog(DB))), "frozen product not checked for meat yet → hidden");
+  const tries = calls.length;
+  await nameItems(DB, { key: "k", dailyCap: 50 });
+  ok(calls.length === tries + 1 && (raw.prepare("SELECT grp FROM item_names WHERE name_norm LIKE 'supreme%'").get() as any).grp === "non veg", "…and an older name gets its meat check");
+  raw.exec("UPDATE item_names SET meat_checked = 1, grp = 'pizza' WHERE name_norm LIKE 'supreme%'");
+  ok(/Supreme Rising/.test(JSON.stringify(await catalog(DB))), "checked and meat-free → shown");
+  raw.exec("DELETE FROM products WHERE id IN (8, 9)");
+  answer = (lines) => ({
+    items: lines.map((l) => {
+      const [id, name] = [l.split(":")[0], l.slice(l.indexOf(":") + 2)];
+      const item = /onion/i.test(name) ? "yellow onion" : "BAD NAME!!";
+      return { id, item, group: item.split(" ").pop(), organic: false, meat: false };
+    }),
+  });
+
+  raw.exec("DELETE FROM quota_log");
+  // With whole stores read, an item's plain products aren't crowded out by things that only mention it
+  const many = [...Array.from({ length: 300 }, (_, i) => cand("woodmans", `Brand ${i} Sour Cream & Onion Ridged Chips`, 3, null, null)), cand("woodmans", "Yellow Onions", 1, 1, "kg"), cand("aldi", "White Onion 3 lb", 2, 1.5, "kg")];
+  const picked = pickCandidates(many, (c) => (/Brand 299 /.test(c.name) ? "yes" : undefined));
+  ok(picked.length <= 31 && picked.some((c) => c.name === "Yellow Onions") && picked.some((c) => c.store_id === "aldi") && /Brand 299 /.test(picked[0].name), `plain onions from every store kept, known matches always (${picked.length})`);
 
   // A Claude row without a group (from before groups existed) → named again once
   raw.exec("UPDATE item_names SET grp = NULL WHERE name_norm = 'yellow onions 3 lb'");

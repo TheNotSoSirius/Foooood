@@ -19,9 +19,12 @@ ok(candKey("aldi", "Russet Potatoes, 5 lb!", "5 lb") === "aldi|russet potatoes 5
 
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
+// Products here count as already checked for meat (unchecked packaged food is hidden; see items.test.ts).
+raw.function("norm", (n) => String(n).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
+raw.exec("CREATE TRIGGER checked AFTER INSERT ON products BEGIN INSERT OR IGNORE INTO item_names (name_norm, item, grp, organic, decided_at, source, meat_checked) VALUES (norm(NEW.name), norm(NEW.name), NULL, 0, '2000-01-01', 'fallback', 1); END");
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
 const stmt = (sql: string, params: unknown[] = []): any => ({
   bind: (...p: unknown[]) => stmt(sql, p),
@@ -123,12 +126,12 @@ const main = async () => {
   raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, source, observed_at) VALUES (90, 'woodmans', 'fresh vegetables', 3.49, 3.99, 7.69, 'kg', 'collector', ?)").run(old);
   raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, source, observed_at) VALUES (90, 'woodmans', 'fresh vegetables', 2.99, 3.49, 6.59, 'kg', 'collector', ?)").run(now);
   // Claude named Aldi's russets and Walmart's deal the same item; Woodman's okra stays unnamed (fallback name).
-  raw.prepare("INSERT INTO item_names (name_norm, item, organic, decided_at) VALUES ('russet potatoes', 'russet potato', 0, ?), ('fresh whole russet potatoes', 'russet potato', 0, ?)").run(now, now);
+  raw.prepare("INSERT INTO item_names (name_norm, item, organic, decided_at) VALUES ('russet potatoes', 'russet potato', 0, ?), ('fresh whole russet potatoes', 'russet potato', 0, ?) ON CONFLICT(name_norm) DO UPDATE SET item = excluded.item, grp = excluded.grp, source = 'claude'").run(now, now);
   raw.exec("UPDATE products SET image_url = 'https://img/russet.jpg' WHERE id = 1");
   // Two stores' brussels sprouts, named in two spellings → one row
   raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, size_text, updated_at) VALUES (91, 'woodmans', 'w91', 'Roastable Brussel Sprouts', '1 lb', ?), (92, 'aldi', 'a92', 'Brussels Sprouts 12 oz', '12 oz', ?)").run(now, now);
   raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, unit_price, unit_basis, source, observed_at) VALUES (91, 'woodmans', 'fresh vegetables', 2.99, 6.59, 'kg', 'collector', ?), (92, 'aldi', 'fresh vegetables', 2.49, 7.32, 'kg', 'collector', ?)").run(now, now);
-  raw.prepare("INSERT INTO item_names (name_norm, item, grp, organic, decided_at) VALUES ('roastable brussel sprouts', 'brussel sprout', 'brussel sprout', 0, ?), ('brussels sprouts 12 oz', 'brussels sprouts', 'brussels sprouts', 0, ?)").run(now, now);
+  raw.prepare("INSERT INTO item_names (name_norm, item, grp, organic, decided_at) VALUES ('roastable brussel sprouts', 'brussel sprout', 'brussel sprout', 0, ?), ('brussels sprouts 12 oz', 'brussels sprouts', 'brussels sprouts', 0, ?) ON CONFLICT(name_norm) DO UPDATE SET item = excluded.item, grp = excluded.grp, source = 'claude'").run(now, now);
   const cat = await worker.fetch(new Request("https://w.test/v1/catalog"), env);
   const cj = (await cat.json()) as any;
   const potatoRow = cj.items.find((i: any) => i.item === "potato");

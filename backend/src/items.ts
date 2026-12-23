@@ -6,6 +6,7 @@
 
 import { callTool, chicagoDay, FlyerError } from "./flyer";
 import { addQuota, quotaToday } from "./quota";
+import { batchWithin, NAME_WRITES, writesToday } from "./writes";
 
 export const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -163,8 +164,15 @@ const TOOL = {
                 "When the item is already basic, the same as item.",
             },
             organic: { type: "boolean", description: "True if the product is organic." },
+            meat: {
+              type: "boolean",
+              description:
+                "True if the product is, or normally contains, meat, poultry, fish or seafood, even when the name doesn't say so " +
+                "(canned chili, supreme pizza, pizza rolls, pot stickers, worcestershire sauce, gumbo). Eggs and dairy are not meat. " +
+                "When in doubt, true: the household is strictly vegetarian.",
+            },
           },
-          required: ["id", "item", "group", "organic"],
+          required: ["id", "item", "group", "organic", "meat"],
         },
       },
     },
@@ -176,22 +184,25 @@ const SYSTEM = `You group grocery products from several stores so a shopper can 
 For each product name, give the plain item it is, and the basic item it is a kind of. Products that are the same thing to a shopper must get exactly the same item name, whatever the brand, size or packaging ("Yellow Onion - 3 Lb", "Fresh Yellow Onions, 3 lb Bag" and "Yellow Onion" are all "yellow onion", group "onion"). Use the same group for every kind of the same basic item.
 Always answer by calling name_items, with one entry per product id.`;
 
+/** The group of products Claude says contain meat or fish: never shown anywhere (allCandidates in shop.ts drops them). */
+export const MEAT_GROUP = "non veg";
+
 const ITEM_RE = /^[a-z][a-z0-9 '&-]{1,39}$/;
 
 /**
  * Name products that have no item yet: names seen in the last 30 days (collected prices) and running deals.
- * At most CALLS_PER_RUN Claude calls (150 names each), within CATALOG_DAILY_CAP calls a day.
+ * At most CALLS_PER_RUN Claude calls (60 names each), within CATALOG_DAILY_CAP calls a day.
  */
 export async function nameItems(db: D1Database, cfg: { key: string; model?: string; dailyCap?: string | number }) {
   if (!cfg.key) return { named: 0, left: 0, reason: "no ANTHROPIC_API_KEY" };
-  // Done: named by Claude (with a group), or a stopgap tried 3 times, or one tried in the last 6 hours.
+  // Done: named and checked for meat by Claude, or tried 3 times, or a stopgap tried in the last 6 hours.
   const retryAfter = new Date(Date.now() - 6 * 3600000).toISOString();
   const known = new Set(
     (
       await db
         .prepare(
           `SELECT name_norm FROM item_names
-            WHERE (source = 'claude' AND grp IS NOT NULL) OR (source = 'fallback' AND (attempts >= 3 OR decided_at > ?1))`
+            WHERE (source = 'claude' AND grp IS NOT NULL AND (meat_checked = 1 OR attempts >= 3)) OR (source = 'fallback' AND (attempts >= 3 OR decided_at > ?1))`
         )
         .bind(retryAfter)
         .all<{ name_norm: string }>()
@@ -212,18 +223,21 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
   // The basic items already in use: Claude reuses them, so batches don't drift ("onion" vs "onions" vs "onion bulb").
   const existing = (
     await db
-      .prepare("SELECT grp, COUNT(*) AS n FROM item_names WHERE source = 'claude' AND grp IS NOT NULL GROUP BY grp ORDER BY n DESC LIMIT 400")
+      .prepare("SELECT grp, COUNT(*) AS n FROM item_names WHERE source = 'claude' AND grp IS NOT NULL AND grp != 'non veg' GROUP BY grp ORDER BY n DESC LIMIT 400")
       .all<{ grp: string }>()
   ).results.map((r) => r.grp);
   const system = existing.length
     ? `${SYSTEM}\nBasic items already in use — when one fits, use it exactly as written: ${existing.join(", ")}.`
     : SYSTEM;
   const cap = Number(cfg.dailyCap ?? DEFAULT_CAP);
-  const pending = [...todo.entries()];
+  // Products never named first, then older names that only still need the meat check.
+  const named0 = new Set((await itemNames(db)).keys());
+  const pending = [...todo.entries()].sort((a, b) => Number(named0.has(a[0])) - Number(named0.has(b[0])));
   let named = 0;
   let calls = 0;
   while (pending.length && calls < CALLS_PER_RUN) {
     if ((await quotaToday(db)).catalog >= (Number.isFinite(cap) ? cap : DEFAULT_CAP)) break;
+    if ((await writesToday(db)) + PER_CALL * 4 > NAME_WRITES) break; // leave the rest of the day's writes for the app
     const batch = pending.splice(0, PER_CALL);
     await addQuota(db, "catalog");
     calls++;
@@ -239,35 +253,46 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
     const now = new Date().toISOString();
     const stmts: D1PreparedStatement[] = [];
     const answered = new Set<number>();
-    const save = (norm: string, n: ItemName, source: "claude" | "fallback") =>
+    const save = (norm: string, n: ItemName, source: "claude" | "fallback", meatChecked = false) =>
       db
         .prepare(
-          `INSERT INTO item_names (name_norm, item, grp, organic, decided_at, source, attempts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
+          `INSERT INTO item_names (name_norm, item, grp, organic, decided_at, source, attempts, meat_checked) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)
            ON CONFLICT(name_norm) DO UPDATE SET item = excluded.item, grp = excluded.grp, organic = excluded.organic,
-                  decided_at = excluded.decided_at, source = excluded.source, attempts = item_names.attempts + 1`
+                  decided_at = excluded.decided_at, source = excluded.source, attempts = item_names.attempts + 1,
+                  meat_checked = excluded.meat_checked`
         )
-        .bind(norm, n.item, n.group, n.organic ? 1 : 0, now, source);
+        .bind(norm, n.item, n.group, n.organic ? 1 : 0, now, source, meatChecked ? 1 : 0);
     for (const raw of Array.isArray(input.items) ? input.items : []) {
-      const r = raw as { id?: unknown; item?: unknown; group?: unknown; organic?: unknown };
+      const r = raw as { id?: unknown; item?: unknown; group?: unknown; organic?: unknown; meat?: unknown };
       const i = Number(r.id);
       const entry = Number.isInteger(i) ? batch[i] : undefined;
       const clean = (v: unknown) => (typeof v === "string" ? v.toLowerCase().replace(/\s+/g, " ").trim() : "");
       const rawItem = clean(r.item);
       const rawGroup = clean(r.group) || rawItem;
       // Check Claude's answer as given, then store it in the one spelling (so "BAD NAME!!" stays refused).
+      if (entry && r.meat === true && !answered.has(i)) {
+        answered.add(i);
+        stmts.push(save(entry[0], { item: MEAT_GROUP, group: MEAT_GROUP, organic: false }, "claude", true));
+        continue;
+      }
       if (!entry || !ITEM_RE.test(rawItem) || !ITEM_RE.test(rawGroup) || answered.has(i)) continue;
       const item = canonName(rawItem);
       const group = canonName(rawGroup) || item;
       answered.add(i);
-      stmts.push(save(entry[0], { item, group, organic: r.organic === true }, "claude"));
+      stmts.push(save(entry[0], { item, group, organic: r.organic === true }, "claude", r.meat === false));
     }
     // Names Claude skipped or answered badly: marked as stopgaps (shown with today's fallback rules), tried again
     // after 6 hours, at most 3 times — not sent again every run, and never kept as if Claude had named them.
     batch.forEach(([norm, name], i) => {
       if (answered.has(i)) return;
+      if (named0.has(norm)) {
+        // Claude named it before and only skipped the meat check now: keep the name, count the try.
+        stmts.push(db.prepare("UPDATE item_names SET attempts = attempts + 1 WHERE name_norm = ?1").bind(norm));
+        return;
+      }
       stmts.push(save(norm, fallbackItem(name), "fallback"));
     });
-    for (let j = 0; j < stmts.length; j += 100) await db.batch(stmts.slice(j, j + 100));
+    await batchWithin(db, stmts, Infinity);
     named += stmts.length;
   }
   return { named, left: pending.length, calls };

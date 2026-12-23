@@ -7,12 +7,14 @@
 // is kept. Items also join the collector's watch list, so the next Aldi run searches for them.
 
 import { callTool, chicagoDay, FlyerError } from "./flyer";
-import { matchesQuery } from "./match";
+import { isNonVegProduct } from "./diet";
+import { matchesQuery, queryMatcher } from "./match";
 import { addQuota, quotaToday } from "./quota";
-import { canonName, fallbackItem, itemNames, normName } from "./items";
+import { isWriteLimit } from "./writes";
+import { canonName, fallbackItem, itemNames, MEAT_GROUP, normName } from "./items";
 
 const MAX_ITEMS = 80;
-const MAX_CANDIDATES = 25; // per item, before judging
+const MAX_CANDIDATES = 30; // per item, before judging (products already judged "yes" are always kept)
 const MAX_JUDGE_PER_CALL = 150; // pairs per Claude call
 const PRICE_FRESH_DAYS = 30;
 const RECEIPT_FRESH_DAYS = 120;
@@ -77,6 +79,12 @@ export const sectionOf = (term: string) =>
   : term === "dairy & eggs" ? "dairy" // whole departments since 2026-12-22
   : term === "bakery" ? "bakery"
   : term === "ice cream" ? "icecream"
+  : term === "frozen" ? "frozen" // every food department since 2026-12-23
+  : term === "breakfast" ? "breakfast"
+  : term === "deli" ? "deli"
+  : term === "snacks & candy" ? "snacks"
+  : term === "drinks" ? "drinks"
+  : term === "pantry" ? "pantry"
   : "other";
 
 export interface CatalogItem {
@@ -97,7 +105,7 @@ export interface CatalogItem {
 export const imageOf = (options: Candidate[]) =>
   options.filter((o) => o.image_url).sort((a, b) => a.name.length - b.name.length)[0]?.image_url ?? null;
 
-const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 2, dairy: 3, bakery: 4, icecream: 5, produce: 6, other: 7 };
+const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 2, dairy: 3, bakery: 4, icecream: 5, produce: 6, pantry: 7, breakfast: 8, deli: 9, frozen: 10, snacks: 11, drinks: 12, other: 13 };
 
 /** Comparable cost of one option: price per unit of `basis` when it has one, else its price per piece. */
 const costIn = (c: Candidate, basis: string | null) =>
@@ -117,7 +125,7 @@ export function groupItem(item: string, options: Candidate[]): CatalogItem {
   const sorted = [...options].sort(better);
   const byStore = new Map<string, Candidate>();
   for (const o of sorted) if (!byStore.has(o.store_id)) byStore.set(o.store_id, o);
-  const section = [...options].map((o) => o.section ?? "other").sort((a, b) => (SECTION_RANK[a] ?? 9) - (SECTION_RANK[b] ?? 9))[0] ?? "other";
+  const section = [...options].map((o) => o.section ?? "other").sort((a, b) => (SECTION_RANK[a] ?? 99) - (SECTION_RANK[b] ?? 99))[0] ?? "other";
   return {
     item,
     section,
@@ -148,7 +156,9 @@ export async function catalog(db: D1Database) {
     c.organic = organic;
     delete c.raw_name;
     const kinds = groups.get(group) ?? new Map<string, Candidate[]>();
-    kinds.set(item, [...(kinds.get(item) ?? []), c]);
+    const same = kinds.get(item);
+    if (same) same.push(c);
+    else kinds.set(item, [c]);
     groups.set(group, kinds);
   }
   const items = [...groups.entries()]
@@ -172,17 +182,20 @@ export async function catalog(db: D1Database) {
 }
 
 /** Everything that could be bought right now: newest collected price per product, plus running deals. */
+/** Sections whose products don't hide meat; everywhere else a product waits for Claude's check. */
+const PLAIN_SECTIONS = new Set(["vegetables", "fruits", "herbs", "produce", "dairy", "bakery", "icecream"]);
+
 async function allCandidates(db: D1Database): Promise<Candidate[]> {
   const since = new Date(Date.now() - PRICE_FRESH_DAYS * 86400000).toISOString();
   const prices = await db
     .prepare(
       `SELECT o.store_id, s.name AS store_name, p.name, p.size_text, p.url, p.image_url, o.term, o.price, o.regular_price, o.unit_price, o.unit_basis,
               o.source, o.observed_at
-         FROM price_observations o
-         JOIN products p ON p.id = o.product_id
+         FROM products p
+         JOIN price_observations o
+           ON o.id = (SELECT o2.id FROM price_observations o2 WHERE o2.product_id = p.id ORDER BY o2.observed_at DESC, o2.id DESC LIMIT 1)
          JOIN stores s ON s.id = o.store_id
-        WHERE o.observed_at > CASE WHEN o.source = 'receipt' THEN ?2 ELSE ?1 END
-          AND o.observed_at = (SELECT MAX(o2.observed_at) FROM price_observations o2 WHERE o2.product_id = o.product_id)`
+        WHERE o.observed_at > CASE WHEN o.source = 'receipt' THEN ?2 ELSE ?1 END`
     )
     // What the owner paid stays useful longer (Costco runs are monthly): 120 days for receipts.
     .bind(since, new Date(Date.now() - RECEIPT_FRESH_DAYS * 86400000).toISOString())
@@ -228,7 +241,19 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
     // A deal running now beats an older shelf price for the same product, and the cheaper deal wins a tie.
     if (!seen || seen.source !== "flyer" || (c.unit_price ?? c.price) < (seen.unit_price ?? seen.price)) out.set(c.cand_key, c);
   }
-  return [...out.values()];
+  // No meat, ever (owner's hard rule): checked when saving, and again here, so nothing saved before a word was added
+  // to the filter can show in the Shopping tab, the list's prices or a plan.
+  // Claude's word counts too: products it said contain meat though the name doesn't ("Chili with Beans").
+  // Packaged food (pizza, soup, snacks…) can hide meat, so it isn't shown until Claude has checked it (every 30 minutes).
+  const meat = new Set<string>();
+  const checked = new Set<string>();
+  const rows = await db.prepare("SELECT name_norm, grp FROM item_names WHERE meat_checked = 1").all<{ name_norm: string; grp: string | null }>();
+  for (const r of rows.results) (r.grp === MEAT_GROUP ? meat : checked).add(r.name_norm);
+  return [...out.values()].filter((c) => {
+    if (isNonVegProduct(c.name)) return false;
+    const norm = normName(c.raw_name ?? c.name);
+    return !meat.has(norm) && (PLAIN_SECTIONS.has(c.section ?? "") || checked.has(norm));
+  });
 }
 
 const JUDGE_TOOL = {
@@ -277,8 +302,6 @@ export async function matchItems(
   await addWatchTerms(db, keys);
 
   const all = await allCandidates(db);
-  const byItem = new Map(keys.map((k) => [k, all.filter((c) => matchesQuery(k, c.name)).slice(0, MAX_CANDIDATES)]));
-
   // Verdicts already decided.
   const verdicts = new Map<string, "yes" | "no">();
   for (const part of chunk(keys, 50)) {
@@ -288,6 +311,13 @@ export async function matchItems(
       .all<{ item_key: string; cand_key: string; verdict: "yes" | "no" }>();
     for (const r of rows.results) verdicts.set(`${r.item_key}\n${r.cand_key}`, r.verdict);
   }
+
+  const byItem = new Map(
+    keys.map((k) => {
+      const hit = queryMatcher(k);
+      return [k, pickCandidates(all.filter((c) => hit(c.name)), (c) => verdicts.get(`${k}\n${c.cand_key}`))] as const;
+    })
+  );
 
   // Judge the rest with Claude, while today's cap allows.
   const pending: { item: string; c: Candidate }[] = [];
@@ -304,7 +334,13 @@ export async function matchItems(
       capped = true;
       break;
     }
-    await addQuota(db, "match");
+    try {
+      await addQuota(db, "match");
+    } catch (e) {
+      if (!isWriteLimit(e)) throw e;
+      capped = true; // can't be counted or kept: show name matches instead
+      break;
+    }
     const lines = batch.map((p, i) => `p${i}: list item "${p.item}" → product "${p.c.name}"${p.c.size_text ? ` (${p.c.size_text})` : ""}`);
     let input: Record<string, unknown>;
     try {
@@ -346,6 +382,31 @@ export async function matchItems(
     return { key, matches, maybe };
   });
   return { items, judged, capped };
+}
+
+/**
+ * Which of an item's name matches are worth judging. With whole stores read, "onion" is in hundreds of names (chips,
+ * soups, dips), so: everything already judged "yes", then the plainest names first ("Yellow Onions" before "Sour
+ * Cream & Onion Potato Chips"), taking turns between stores so no store is crowded out.
+ */
+export function pickCandidates(cands: Candidate[], verdictOf: (c: Candidate) => "yes" | "no" | undefined): Candidate[] {
+  const yes = cands.filter((c) => verdictOf(c) === "yes");
+  const plainness = (c: Candidate) => norm(c.raw_name ?? c.name).split(" ").filter((w) => !/^(\d.*|oz|lbs?|ct|each|ea|pack|bag|fresh|organic)$/.test(w)).length;
+  const byStore = new Map<string, Candidate[]>();
+  for (const c of cands) {
+    if (verdictOf(c) === "yes") continue;
+    const list = byStore.get(c.store_id);
+    if (list) list.push(c);
+    else byStore.set(c.store_id, [c]);
+  }
+  const queues = [...byStore.values()].map((list) =>
+    list.map((c) => ({ c, n: plainness(c) })).sort((a, b) => a.n - b.n || a.c.cand_key.localeCompare(b.c.cand_key)).map((x) => x.c)
+  );
+  const rest: Candidate[] = [];
+  for (let i = 0; rest.length < MAX_CANDIDATES && queues.some((q) => i < q.length); i++) {
+    for (const q of queues) if (i < q.length && rest.length < MAX_CANDIDATES) rest.push(q[i]);
+  }
+  return [...yes, ...rest];
 }
 
 /** The owner's "Yes" / "Not this" for one product. Overrides Claude. */
