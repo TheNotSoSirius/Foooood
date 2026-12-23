@@ -193,9 +193,12 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
         ([src, flags]) => {
           const re = new RegExp(src, flags);
           // Any link with the department's name (Aldi's side list: "Dairy & Eggs", "Bakery & Bread", "Frozen Foods").
-          const label = (x: Element) => (x.textContent || x.getAttribute("aria-label") || "").trim();
+          // (No named helper functions in here: tsx wraps them in __name(), which doesn't exist inside the page.)
           const links = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"));
-          const hit = links.find((x) => label(x).length < 40 && re.test(label(x)) && !/recipe/i.test(x.href));
+          const hit = links.find((x) => {
+            const t = (x.textContent || x.getAttribute("aria-label") || "").trim();
+            return t.length < 40 && re.test(t) && !/recipe/i.test(x.href);
+          });
           return {
             hit: hit ? hit.href : null,
             names: links.map((x) => `${(x.textContent || x.getAttribute("aria-label") || "").trim().slice(0, 30)} → ${new URL(x.href).pathname.split("/").pop()}`),
