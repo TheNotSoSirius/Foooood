@@ -322,7 +322,6 @@ struct ShoppingListView: View {
             item?.haveIt = false
         }
         newItem = ""
-        addFieldFocused = true
     }
 }
 

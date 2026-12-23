@@ -192,11 +192,18 @@ struct AddField: View {
                     .textInputAutocapitalization(.never)
                     #endif
                     .macSuggestions(suggestions)
-                    .onSubmit(submit)
+                    .onSubmit {
+                        submit()
+                        #if os(iOS)
+                        focus.wrappedValue = false // Return adds the item and closes the keyboard (owner, 2026-12-22)
+                        #else
+                        focus.wrappedValue = true // Mac: ready for the next item
+                        #endif
+                    }
             }
             #if os(iOS)
             if !suggestions.isEmpty {
-                // Tap one to add it straight away.
+                // Tap one to add it straight away; the keyboard stays for the next one.
                 SuggestionChips(suggestions: suggestions) { picked in
                     text = picked
                     submit()

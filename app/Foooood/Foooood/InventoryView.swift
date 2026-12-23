@@ -304,7 +304,6 @@ struct InventoryView: View {
         guard !text.isEmpty else { return }
         withAnimation { _ = context.addToInventory(name: text) }
         newItem = ""
-        addFieldFocused = true
         Task { await UseByReminders.requestPermissionIfNeeded() }
     }
 }

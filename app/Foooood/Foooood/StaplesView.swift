@@ -172,7 +172,6 @@ struct StaplesView: View {
                              suggest: { Autocomplete.groceries($0, exclude: Set(store.names)) }) {
                         withAnimation { store.add(newStaple) }
                         newStaple = ""
-                        addFieldFocused = true
                     }
                     .addFieldCard()
                     Group {
