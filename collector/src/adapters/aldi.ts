@@ -176,31 +176,44 @@ export const DEPARTMENTS: Department[] = [
 ];
 
 /** The department's sub-collections, from the storefront's own menu and the department page. */
-export async function departmentSections(ctx: AdapterContext, site: string, dep: Department): Promise<Section[]> {
+export async function departmentSections(ctx: AdapterContext, site: string, dep: Department, alsoTry: string[] = []): Promise<Section[]> {
   const page = ctx.page;
-  await ctx.pause();
-  const first = await page.goto(site, { waitUntil: "domcontentloaded", timeout: 45000 });
-  await ctx.checkBlocked(first?.status());
-  await page.waitForSelector('a[href*="/collections/"]', { timeout: 20000 }).catch(() => null);
-  const deptHref = await page.evaluate(
-    ([src, flags]) => {
-      const re = new RegExp(src, flags);
-      const a = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/"]')).find((x) =>
-        re.test((x.textContent || x.getAttribute("aria-label") || "").trim())
+  const want = dep.parent ?? dep.find;
+  // Where department links can be: the storefront (its rows load as you scroll), then a section page we already
+  // read (Instacart collection pages list the store's departments down the side).
+  const seenLinks = new Set<string>();
+  let deptHref: string | null = null;
+  for (const url of [site, ...alsoTry]) {
+    await ctx.pause();
+    const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+    await ctx.checkBlocked(res?.status());
+    await page.waitForSelector('a[href*="/collections/"]', { timeout: 20000 }).catch(() => null);
+    for (let i = 0; i < 6 && !deptHref; i++) {
+      const found = await page.evaluate(
+        ([src, flags]) => {
+          const re = new RegExp(src, flags);
+          const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/"]'));
+          const hit = links.find((x) => re.test((x.textContent || x.getAttribute("aria-label") || "").trim()));
+          return {
+            hit: hit ? hit.href : null,
+            names: links.map((x) => `${(x.textContent || x.getAttribute("aria-label") || "").trim().slice(0, 30)} → ${new URL(x.href).pathname.split("/").pop()}`),
+          };
+        },
+        [want.source, want.flags] as const
       );
-      return a ? a.href : null;
-    },
-    [(dep.parent ?? dep.find).source, (dep.parent ?? dep.find).flags] as const
-  );
+      found.names.forEach((n) => seenLinks.add(n));
+      deptHref = found.hit;
+      if (deptHref) break;
+      await ctx.pause();
+      await page.mouse.wheel(0, 2400);
+    }
+    await ctx.checkBlocked();
+    if (deptHref) break;
+  }
   if (!deptHref) {
-    // Say what the menu does have, so a renamed department can be fixed from one run's output.
-    const names = await page.evaluate(() =>
-      Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/"]'))
-        .map((a) => `${(a.textContent || a.getAttribute("aria-label") || "").trim().slice(0, 40)} → ${new URL(a.href).pathname.split("/").pop()}`)
-        .filter((t, i, all) => t.length > 3 && all.indexOf(t) === i)
-        .slice(0, 60)
-    );
-    ctx.log(`${dep.term}: not on the storefront menu. Menu links seen: ${names.join(" | ") || "none"}`);
+    // Say what the pages did have, so a renamed department can be fixed from one run's output.
+    const names = [...seenLinks].filter((t) => t.length > 6).slice(0, 80);
+    ctx.log(`${dep.term}: no department link found. Links seen: ${names.join(" | ") || "none"}`);
     return [];
   }
   await ctx.pause();
@@ -454,7 +467,7 @@ export async function collectAll(
     // A department that can't be found costs only that department; a check on the site still stops the store.
     let found: Section[] = [];
     try {
-      found = await departmentSections(ctx, site, dep);
+      found = await departmentSections(ctx, site, dep, sections.slice(0, 1).map((x) => `${base}/collections/${x.slug}`));
     } catch (e) {
       if (e instanceof BlockedError) throw e;
       ctx.log(`${dep.term}: couldn't open the department (${(e as Error).message})`);
