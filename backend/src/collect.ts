@@ -8,12 +8,13 @@
 //   GET /v1/stores               → each store's source and last run health
 // Flyer stores (Patel Brothers) send `deals` + `flyers` instead of term prices; see src/flyer.ts.
 
+import { isNonVegProduct } from "./diet";
 import { parseSize, unitPrice } from "./units";
 import { apiDeal, dealsForTerm, dealStatements, DealIn, FlyerIn, knownFlyers } from "./flyer";
 
 export const HISTORY_DAYS = 180;
 const PRICE_FRESH_DAYS = 30;
-const MAX_ITEMS = 2500; // whole produce sections (Woodman's ~900) plus the watch-list searches
+const MAX_ITEMS = 2500; // per call: the collector sends bigger runs (dairy, bakery) in parts of 2,000
 const MAX_TERMS = 200;
 const MAX_DEALS = 3000; // all of a store's flyers (Jewel has ~8 at a time); written 100 statements per batch
 
@@ -117,6 +118,8 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
       rejected.push(`item ${i}: needs term, store_product_id, name and a price`);
       continue;
     }
+    // Whole dairy and bakery departments carry the odd meat item ("Ham & Cheese Croissant"): never kept.
+    if (isNonVegProduct(name)) continue;
     const sizeText = str(it.size_text, 100);
     const size = parseSize(sizeText) ?? parseSize(name);
     const up = unitPrice(price, size);

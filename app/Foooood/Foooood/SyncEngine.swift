@@ -201,6 +201,8 @@ final class SyncEngine {
         let savedAt: Date?
         let cookedDates: [Date]
         let plannedFor: Date?
+        /// "lunch" or nil (dinner). Optional, so records from before 2026-12-22 still read.
+        var plannedMeal: String? = nil
     }
 
     private struct SettingRecord: Codable {
@@ -211,7 +213,7 @@ final class SyncEngine {
 
     /// Settings that follow the owner between devices (not per-device things like which list view is open).
     static let settingKeys = ["favoriteChannelIDs", "topChannelID", "topChannelName", "prefs.maxMinutes", "prefs.dislikes", "prefs.regions", "pantryKeys",
-                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory", "staples", "tossedClearedAt"]
+                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory", "staples", "tossedClearedAt", "mealNotes"]
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -243,7 +245,7 @@ final class SyncEngine {
         }
         for k in (try? context.fetch(FetchDescriptor<KeptRecipe>())) ?? [] {
             if case let (sid, r)? = record("kept", k.videoID, KeptRecord(videoID: k.videoID, snapshot: k.snapshot, snapshotAt: k.snapshotAt,
-                savedAt: k.savedAt, cookedDates: k.cookedDates.sorted(), plannedFor: k.plannedFor), keys) { out[sid] = r }
+                savedAt: k.savedAt, cookedDates: k.cookedDates.sorted(), plannedFor: k.plannedFor, plannedMeal: k.plannedMeal), keys) { out[sid] = r }
         }
         for key in settingKeys {
             guard let value = UserDefaults.standard.object(forKey: key),
@@ -278,6 +280,7 @@ final class SyncEngine {
                   let video = try? JSONDecoder().decode(FeedVideo.self, from: r.snapshot) else { return nil }
             let kept = context.kept(r.videoID) ?? { let n = KeptRecipe(video: video); context.insert(n); return n }()
             kept.snapshot = r.snapshot; kept.snapshotAt = r.snapshotAt; kept.savedAt = r.savedAt; kept.plannedFor = r.plannedFor
+            kept.plannedMeal = r.plannedMeal
             kept.cookedDates = r.cookedDates
             return r.videoID
         case "setting":

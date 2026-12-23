@@ -19,7 +19,7 @@ struct ShoppingListView: View {
     @State private var newItem = ""
     @State private var confirmClearAll = false
     /// Matching products per item key, from the server.
-    @State private var prices: [String: ItemMatches] = [:]
+    @State private var prices: [String: ItemMatches] = ListPrices.byKey
     @State private var pricesError: String?
     @State private var showPlan = false
     /// "Shopping now": group the list by store section.
@@ -28,7 +28,6 @@ struct ShoppingListView: View {
     /// Optional so previews work without it.
     private var router: AppRouter? { .shared }
     @State private var showingSpending = false
-    @State private var sectionByKey: [String: StoreSection] = SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))
     private let api = APIClient()
     @FocusState private var addFieldFocused: Bool
 
@@ -43,25 +42,20 @@ struct ShoppingListView: View {
             List {
 
                 if !toBuy.isEmpty && byAisle {
+                    if let pricesError {
+                        Label(pricesError, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     // Shopping now: the list in the order you walk the store.
-                    ForEach(aisles, id: \.0) { group in
-                        let section = group.0
-                        Section {
-                            ForEach(group.1) { toBuyRow($0) }
-                        } header: {
-                            Label {
-                                Text(section?.title ?? "Sorting…").dishTitle(.title3).foregroundStyle(.primary)
-                            } icon: {
-                                Image(systemName: section?.symbol ?? "hourglass").foregroundStyle(Theme.saffron)
-                            }
-                            .textCase(nil)
+                    ForEach(StoreSections.shared.grouped(toBuy, key: \.key)) { group in
+                        CollapsibleSection(id: "list.\(group.id)", title: group.title, count: group.items.count, symbol: group.symbol) {
+                            ForEach(group.items) { toBuyRow($0) }
                         }
                     }
                 } else if !toBuy.isEmpty {
-                    Section {
+                    CollapsibleSection(id: "list.toBuy", title: "To Buy", count: toBuy.count) {
                         ForEach(toBuy) { toBuyRow($0) }
-                    } header: {
-                        SectionHeading(title: "To Buy", count: toBuy.count)
                     } footer: {
                         if let pricesError {
                             Label(pricesError, systemImage: "exclamationmark.triangle")
@@ -72,7 +66,7 @@ struct ShoppingListView: View {
                 }
 
                 if !inCart.isEmpty {
-                    Section {
+                    CollapsibleSection(id: "list.inCart", title: "In the Cart", count: inCart.count, color: Theme.herb) {
                         ForEach(inCart) { item in
                             row(item)
                                 .swipeActions(edge: .trailing) { deleteButton(item) }
@@ -80,8 +74,6 @@ struct ShoppingListView: View {
                         Button("Clear Bought Items", role: .destructive) {
                             withAnimation { for item in inCart { context.delete(item) } }
                         }
-                    } header: {
-                        SectionHeading(title: "In the Cart", count: inCart.count, color: Theme.herb)
                     }
                 }
             }
@@ -127,7 +119,10 @@ struct ShoppingListView: View {
                 )
             }
             .task { for item in leftoverHaveIt { haveIt(item) } }
-            .task(id: toBuyKeys + [byAisle ? "aisle" : ""]) { await loadSections() }
+            .task(id: toBuyKeys + [byAisle ? "aisle" : ""]) {
+                guard byAisle else { return }
+                await StoreSections.shared.load(toBuy.map { MatchRequestItem(key: $0.key, name: $0.name) })
+            }
             .onChange(of: router?.addItemRequest) { addFieldFocused = true }
             .task(id: toBuyKeys) {
                 // Wait a moment so typing several items asks once.
@@ -135,9 +130,9 @@ struct ShoppingListView: View {
                 guard !Task.isCancelled else { return }
                 await loadPrices()
             }
-            .refreshable { await loadPrices() }
+            .refreshable { await loadPrices(force: true) }
             // New Jewel/Walmart prices from Update Prices (in the Shopping tab): reload the list's prices.
-            .onChange(of: PriceUpdater.shared.savedCount) { Task { await loadPrices() } }
+            .onChange(of: PriceUpdater.shared.savedCount) { Task { await loadPrices(force: true) } }
             .sheet(isPresented: $showPlan) {
                 NavigationStack {
                     PlanView(items: toBuy.prefix(80).map { PlanRequestItem(key: $0.key, name: $0.name, amounts: $0.amounts) })
@@ -213,27 +208,6 @@ struct ShoppingListView: View {
                 .tint(.teal)
         }
         .swipeActions(edge: .trailing) { deleteButton(item) }
-    }
-
-    /// To-buy items grouped by store section, in walking order; items not sorted yet come last.
-    private var aisles: [(StoreSection?, [ShoppingItem])] {
-        let known = sectionByKey
-        let grouped = Dictionary(grouping: toBuy) { known[$0.key] }
-        return (StoreSection.allCases.map { Optional($0) } + [nil]).compactMap { section in
-            grouped[section].map { (section, $0) }
-        }
-    }
-
-    /// Ask the server for the sections of items not sorted yet (it decides each item once, for good).
-    private func loadSections() async {
-        sectionByKey.merge(SectionMemory.all.compactMapValues(StoreSection.init(rawValue:))) { _, new in new }
-        let unknown = toBuy.filter { sectionByKey[$0.key] == nil }
-        guard byAisle, !unknown.isEmpty else { return }
-        let request = unknown.prefix(60).map { MatchRequestItem(key: $0.key, name: $0.name) }
-        guard let response = try? await api.shelfLife(Array(request)) else { return }
-        let found = Dictionary(response.items.compactMap { i in i.section.map { (i.key, $0) } }, uniquingKeysWith: { a, _ in a })
-        SectionMemory.save(found)
-        withAnimation { sectionByKey.merge(found.compactMapValues(StoreSection.init(rawValue:))) { _, new in new } }
     }
 
     private func row(_ item: ShoppingItem, prices matches: ItemMatches? = nil) -> some View {
@@ -312,12 +286,18 @@ struct ShoppingListView: View {
         }
     }
 
-    private func loadPrices() async {
-        let wanted = toBuy.map { MatchRequestItem(key: $0.key, name: $0.name) }
+    /// `force`: ask the server even if these items were just looked up (pull to refresh, new prices, Not This).
+    private func loadPrices(force: Bool = false) async {
+        let wanted = Array(toBuy.map { MatchRequestItem(key: $0.key, name: $0.name) }.prefix(80))
         guard !wanted.isEmpty else { return }
+        if !force, ListPrices.isFresh(for: wanted.map(\.key)) {
+            prices = ListPrices.byKey
+            return
+        }
         do {
-            let response = try await APIClient().match(Array(wanted.prefix(80)))
-            prices = Dictionary(response.items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+            let response = try await APIClient().match(wanted)
+            ListPrices.save(response.items, asked: wanted.map(\.key))
+            prices = ListPrices.byKey
             pricesError = nil
         } catch {
             if !error.isCancellation { pricesError = "Couldn't get prices: \(error.localizedDescription)" }
@@ -327,7 +307,7 @@ struct ShoppingListView: View {
     private func sendFeedback(itemKey: String, candKey: String, verdict: String) async {
         do {
             try await APIClient().matchFeedback(itemKey: itemKey, candKey: candKey, verdict: verdict)
-            await loadPrices()
+            await loadPrices(force: true)
         } catch {
             if !error.isCancellation { pricesError = "Couldn't save that: \(error.localizedDescription)" }
         }
@@ -342,7 +322,6 @@ struct ShoppingListView: View {
             item?.haveIt = false
         }
         newItem = ""
-        addFieldFocused = true
     }
 }
 

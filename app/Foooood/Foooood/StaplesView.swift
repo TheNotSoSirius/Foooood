@@ -74,6 +74,11 @@ struct StaplesView: View {
     @State private var newStaple = ""
     @FocusState private var addFieldFocused: Bool
     @State private var addedCount: Int?
+    /// Group by store section, like the List's Shop by Aisle.
+    @AppStorage("staplesByCategory") private var byCategory = false
+
+    /// Changes when there may be something new to sort.
+    private var categoryTaskID: [String] { byCategory ? store.names : [] }
 
     private enum Status {
         case atHome(InventoryItem)
@@ -122,15 +127,22 @@ struct StaplesView: View {
     var body: some View {
         AdaptiveNavigation {
             List {
-                Section {
-                    ForEach(store.names, id: \.self) { row($0) }
-                        .onMove { store.move(from: $0, to: $1) }
-                } header: {
-                    SectionHeading(title: "Staples", count: store.names.count)
+                if byCategory {
+                    // No dragging here: the order is the store's, then your own order inside each category.
+                    ForEach(StoreSections.shared.grouped(store.names, key: { ShoppingKey.make($0) })) { group in
+                        CollapsibleSection(id: "staples.\(group.id)", title: group.title, count: group.items.count, symbol: group.symbol) {
+                            ForEach(group.items, id: \.self) { row($0) }
+                        }
+                    }
+                } else {
+                    CollapsibleSection(id: "staples.all", title: "Staples", count: store.names.count) {
+                        ForEach(store.names, id: \.self) { row($0) }
+                            .onMove { store.move(from: $0, to: $1) }
+                    }
                 }
 
                 if !suggestions.isEmpty {
-                    Section {
+                    CollapsibleSection(id: "staples.suggestions", title: "You Buy These Often", count: suggestions.count, color: Theme.gold) {
                         ForEach(suggestions, id: \.self) { name in
                             HStack {
                                 FoodIconView(name: name)
@@ -143,8 +155,6 @@ struct StaplesView: View {
                                     .foregroundStyle(Theme.saffron)
                             }
                         }
-                    } header: {
-                        SectionHeading(title: "You Buy These Often", color: Theme.gold)
                     } footer: {
                         Text("Bought or used at least twice in the last 90 days.")
                     }
@@ -162,7 +172,6 @@ struct StaplesView: View {
                              suggest: { Autocomplete.groceries($0, exclude: Set(store.names)) }) {
                         withAnimation { store.add(newStaple) }
                         newStaple = ""
-                        addFieldFocused = true
                     }
                     .addFieldCard()
                     Group {
@@ -197,7 +206,17 @@ struct StaplesView: View {
                 ToolbarItem(placement: .trailingActions) { TodayLabel() }
                     .sharedBackgroundVisibility(.hidden)
                 #endif
+                ToolbarItem(placement: .trailingActions) {
+                    Button(byCategory ? "Plain List" : "Sort by Category", systemImage: byCategory ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
+                        withAnimation { byCategory.toggle() }
+                    }
+                    .help("Group your staples by category")
+                }
             } }
+            .task(id: categoryTaskID) {
+                guard byCategory else { return }
+                await StoreSections.shared.load(store.names.map { MatchRequestItem(key: ShoppingKey.make($0), name: $0) })
+            }
         }
     }
 

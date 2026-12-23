@@ -148,6 +148,39 @@ const main = async () => {
   r = await call("GET", "/v1/channels/find?q=a", { device: MAC });
   ok(r.status !== 429, "another household's cap is untouched");
 
+  // ---- match / shelf caps count Claude calls, not lookups: known prices keep showing past the cap
+  const ptToday = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
+  const setUsed = (kind: string, n: number) => raw.prepare(
+    "INSERT INTO household_quota (day, household_id, kind, count) VALUES (?, ?, ?, ?) ON CONFLICT(day, household_id, kind) DO UPDATE SET count = excluded.count"
+  ).run(ptToday, friend, kind, n);
+  const usedNow = (kind: string) => (raw.prepare("SELECT count FROM household_quota WHERE day = ? AND household_id = ? AND kind = ?").get(ptToday, friend, kind) as any)?.count ?? 0;
+  const seen = new Date().toISOString();
+  for (const [id, name] of [[901, "Avocado"], [902, "Hass Avocado"]] as const) {
+    raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, size_text, updated_at) VALUES (?, 'aldi', ?, ?, '1 ct', ?)").run(id, `s${id}`, name, seen);
+    raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, unit_price, unit_basis, source, observed_at) VALUES (?, 'aldi', 'x', 0.79, 0.79, 'each', 'collector', ?)").run(id, seen);
+  }
+  raw.prepare("INSERT INTO match_verdicts (item_key, cand_key, verdict, source, decided_at) VALUES ('avocado', 'aldi|avocado|1 ct', 'yes', 'claude', ?)").run(seen);
+  raw.prepare("INSERT INTO shelf_life (item_key, days, storage, tip, section, decided_at) VALUES ('avocado', 4, 'counter', NULL, 'produce', ?)").run(seen);
+  env.ANTHROPIC_API_KEY = "sk-test"; // the fake fetch answers 404: a call that's allowed is counted, then fails softly
+  const wanted = { items: [{ key: "avocado", name: "Avocado" }] };
+  setUsed("match", HOUSEHOLD_CAPS.match);
+  r = await call("POST", "/v1/match", { device: NEWBIE, body: wanted });
+  ok(r.status === 200 && r.body.items[0].matches.length === 1 && r.body.items[0].maybe.length === 1 && r.body.capped === true,
+     "past the match cap: known prices still come back, new products wait as maybe");
+  r = await call("POST", "/v1/plan", { device: NEWBIE, body: { items: [{ key: "avocado", name: "Avocado", amounts: [] }], threshold: 5 } });
+  ok(r.status === 200 && r.body.stores.length === 1, "…and Where to Buy still works");
+  ok(usedNow("match") === HOUSEHOLD_CAPS.match, "a refused Claude call isn't counted");
+  setUsed("match", 0);
+  await call("POST", "/v1/match", { device: NEWBIE, body: wanted });
+  ok(usedNow("match") === 1, "a Claude call counts once");
+  raw.prepare("INSERT INTO match_verdicts (item_key, cand_key, verdict, source, decided_at) VALUES ('avocado', 'aldi|hass avocado|1 ct', 'yes', 'claude', ?)").run(seen);
+  for (let i = 0; i < 3; i++) await call("POST", "/v1/match", { device: NEWBIE, body: wanted });
+  ok(usedNow("match") === 1, "looking up known prices is free");
+  setUsed("shelf", HOUSEHOLD_CAPS.shelf);
+  r = await call("POST", "/v1/shelf-life", { device: NEWBIE, body: { items: [{ key: "avocado", name: "Avocado" }, { key: "sourdough", name: "Sourdough" }] } });
+  ok(r.status === 200 && r.body.items.length === 1 && r.body.items[0].section === "produce" && r.body.capped === true, "past the shelf cap: known items still come back");
+  env.ANTHROPIC_API_KEY = "";
+
   // ---- pause and remove (owner), device removal, require device
   r = await call("POST", "/v1/household/invited/pause", { device: MAC, body: { household_id: friend, paused: true } });
   ok(r.status === 200 && (await call("GET", "/v1/household", { device: NEWBIE })).status === 403, "paused household is refused");

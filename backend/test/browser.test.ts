@@ -71,9 +71,15 @@ const main = async () => {
       { store_product_id: "1", name: "Bananas dup", price: 0.29 },
       { store_product_id: "2", name: "Chicken Breast", price: 5 },
       { store_product_id: "3", name: "No price" },
+      { store_product_id: "4", name: "Amul Paneer 400 g", price: 6.49, category: "dairy" },
+      { store_product_id: "5", name: "Stonefire Original Naan 2 ct", price: 3.99, category: "bakery" },
+      { store_product_id: "6", name: "Ham & Cheese Croissant", price: 4.99, category: "bakery" },
+      { store_product_id: "7", name: "Kwality Walls Kulfi Malai 6 ct", price: 5.49, category: "icecream" },
     ],
   });
-  ok(r.status === 200 && r.body.status === "ok" && r.body.accepted === 2 && r.body.skipped === 3, "2 saved; duplicate, meat and no-price skipped");
+  ok(r.status === 200 && r.body.status === "ok" && r.body.accepted === 5 && r.body.skipped === 4, `5 saved; duplicate, meat (chicken, ham croissant) and no-price skipped (${JSON.stringify(r.body)})`);
+  const termOf = (pid: string) => (raw.prepare("SELECT o.term FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id=?").get(pid) as any)?.term;
+  ok(termOf("4") === "dairy & eggs" && termOf("5") === "bakery" && termOf("7") === "ice cream", "dairy, bakery and ice cream filed under their own sections");
   const onion = raw.prepare("SELECT o.unit_price, o.unit_basis, o.term, o.regular_price FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id='184660258'").get() as any;
   ok(onion && onion.unit_basis === "kg" && Math.abs(onion.unit_price - 2.2) < 0.01 && onion.term === "fresh vegetables", "onion priced per kg ($2.20/kg)");
   ok((raw.prepare("SELECT image_url FROM products WHERE store_product_id='184660258'").get() as any).image_url === "https://images.albertsons-media.com/is/image/ABS/184660258", "product photo saved");
@@ -93,7 +99,7 @@ const main = async () => {
   // status for the app
   r = await call("GET", "/v1/price-refresh", null);
   const st = Object.fromEntries(r.body.stores.map((x: any) => [x.store_id, x]));
-  ok(st[job.store_id].last_ok_prices === 2 && st[job.store_id].left_today === 1, "status: last ok + 1 refresh left today");
+  ok(st[job.store_id].last_ok_prices === 5 && st[job.store_id].left_today === 1, "status: last ok + 1 refresh left today");
   ok(st[job2.store_id].latest.status === "blocked" && st[job2.store_id].latest.error === "Robot or human check", "status: blocked reason shown");
 
   // a store updated today isn't read again; a blocked one can be retried, up to 2 tries a day

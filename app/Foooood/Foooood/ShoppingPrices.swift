@@ -109,6 +109,25 @@ struct StoreMatch: Decodable, Hashable, Identifiable, Sendable {
     }()
 }
 
+/// The list's last prices, kept while the app runs: the List screen is rebuilt every time you come back from At Home or
+/// Staples, and used to ask the server again each time.
+enum ListPrices {
+    private(set) static var byKey: [String: ItemMatches] = [:]
+    private static var asked: Set<String> = []
+    private static var loadedAt = Date.distantPast
+
+    /// Whether these items were all looked up in the last 10 minutes.
+    static func isFresh(for keys: [String]) -> Bool {
+        loadedAt > .now.addingTimeInterval(-600) && asked.isSuperset(of: keys)
+    }
+
+    static func save(_ items: [ItemMatches], asked keys: [String]) {
+        byKey = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        asked = Set(keys)
+        loadedAt = .now
+    }
+}
+
 /// Under a list item: the cheapest matching product at each store, cheapest store first (in green).
 ///   Aldi · $3.49 · 5 lb · $1.54/kg
 ///   Jewel-Osco · $3.99 · 3 lb · $2.93/kg · ad

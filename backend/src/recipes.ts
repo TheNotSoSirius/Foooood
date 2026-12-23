@@ -7,6 +7,7 @@
 //   - If Claude can't run (no credits, daily cap reached, outage), videos are still shown, keyword-filtered,
 //     with recipe_status "unavailable", so the app keeps working.
 
+import { cleanIngredient } from "./ingclean";
 import { ClaudeError, DEFAULT_MODEL, Extraction, extractRecipe } from "./claude";
 import { addQuota, quotaToday } from "./quota";
 import { ApiVideo, DAY, ensureVideos, isoAgo, isVegRow, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
@@ -211,10 +212,8 @@ export async function loadRecipes(db: D1Database, videoIds: string[]): Promise<M
         ingredients: ings.results
           .filter((x) => x.recipe_id === r.id)
           .map((x) => ({
-            name: x.normalized_name ?? x.raw_text,
-            text: x.raw_text,
-            quantity: x.quantity,
-            unit: x.unit,
+            // Recipes read before 2026-12-22 can hold "URAD DAL | उड़द दाल 1/2 CUP": tidied on the way out.
+            ...cleanIngredient({ name: x.normalized_name ?? x.raw_text, text: x.raw_text, quantity: x.quantity, unit: x.unit }),
             optional: x.optional === 1,
           })),
         steps: r.steps_json ? (JSON.parse(r.steps_json) as string[]) : [],
