@@ -1110,3 +1110,12 @@ Claude/API use beyond the owner's).
   staplesByCategory). GOTCHAS: several NavigationLinks inside one List row all open on one tap (use Buttons); after
   navigationDestination(item:), a NavigationLink(value:) page goes UNDERNEATH it (use NavigationLink { destination } there).
   Safe testing: a copy of the app with another bundle id, an in-memory store and a dead server URL never touches household data.
+- 2026-12-23 DISTRIBUTION DECISION: Apple Developer enrolled. TestFlight (internal for the owner, external public
+  link for invited households). NOT the App Store for now: store prices collected from Aldi/Woodman's/Jewel/Walmart
+  risk guideline 5.2 (third-party content needs permission). If the App Store is wanted later: unlisted
+  distribution with prices limited to the owner's household (never hide features only during review, 2.3.1).
+  Prep: Info.plist UIBackgroundModes now just "fetch" (no push entitlement; Foooood.entitlements isn't wired via
+  CODE_SIGN_ENTITLEMENTS, so iCloud/aps in it are unused). Bundle com.smitthakkar.foooood, one multiplatform
+  target (iOS+macOS), version 1.0, bump CURRENT_PROJECT_VERSION each upload. Beta App Review needs a household
+  invite code (7 days, made on the MacBook) in Review Notes; remove the reviewer's household afterwards.
+  After the public link is approved: set AppConfig.installURL (Config.swift).
