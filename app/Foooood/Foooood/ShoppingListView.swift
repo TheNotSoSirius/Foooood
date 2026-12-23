@@ -145,11 +145,6 @@ struct ShoppingListView: View {
                 #if os(macOS)
                 ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                 #endif
-                #if os(macOS)
-                // Today's date, left of the buttons (as on Tonight). Mac only: the iPhone bar has no room.
-                ToolbarItem(placement: .trailingActions) { TodayLabel() }
-                    .sharedBackgroundVisibility(.hidden)
-                #endif
                 ToolbarItem(placement: .trailingActions) {
                     Button("Where to Buy", systemImage: "map") { showPlan = true }
                         .disabled(toBuy.isEmpty)

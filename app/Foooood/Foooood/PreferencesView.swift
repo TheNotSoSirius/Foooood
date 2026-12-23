@@ -91,15 +91,6 @@ struct PreferencesView: View {
 
                 Section {
                     NavigationLink {
-                        HouseholdView()
-                    } label: {
-                        LabeledContent {
-                            Text(HouseholdStore.shared.household?.name ?? "Not set up")
-                        } label: {
-                            Label("Household", systemImage: "house.and.flag")
-                        }
-                    }
-                    NavigationLink {
                         SyncView()
                     } label: {
                         LabeledContent {

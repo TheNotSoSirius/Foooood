@@ -110,11 +110,6 @@ struct InventoryView: View {
                 #if os(macOS)
                 ToolbarSpacer(.flexible) // pushes the buttons to the right edge, away from the logo
                 #endif
-                #if os(macOS)
-                // Today's date, left of the buttons (as on Tonight). Mac only: the iPhone bar has no room.
-                ToolbarItem(placement: .trailingActions) { TodayLabel() }
-                    .sharedBackgroundVisibility(.hidden)
-                #endif
                 ToolbarItem(placement: .trailingActions) {
                     Button(byCategory ? "Sort by Use-By Date" : "Sort by Category", systemImage: byCategory ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
                         withAnimation { byCategory.toggle() }

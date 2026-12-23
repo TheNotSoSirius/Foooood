@@ -201,11 +201,6 @@ struct StaplesView: View {
                 #if os(macOS)
                 ToolbarSpacer(.flexible)
                 #endif
-                #if os(macOS)
-                // Today's date, left of the buttons (as on Tonight). Mac only: the iPhone bar has no room.
-                ToolbarItem(placement: .trailingActions) { TodayLabel() }
-                    .sharedBackgroundVisibility(.hidden)
-                #endif
                 ToolbarItem(placement: .trailingActions) {
                     Button(byCategory ? "Plain List" : "Sort by Category", systemImage: byCategory ? "list.bullet" : "square.grid.3x1.below.line.grid.1x2") {
                         withAnimation { byCategory.toggle() }

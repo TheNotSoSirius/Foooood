@@ -88,11 +88,11 @@ final class PriceUpdater {
         loadedOnce = true
     }
 
-    /// While a read is queued or running: check every 5 s (a store takes a few minutes), for at most 30 minutes.
+    /// While a read is queued or running: check every 5 s (a store can take half an hour), for at most 2 hours.
     private func poll() {
         guard polling == nil else { return }
         polling = Task { [weak self] in
-            for _ in 0..<360 {
+            for _ in 0..<1440 {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self, !Task.isCancelled else { return }
                 if let status = try? await self.api.priceRefreshStatus() { self.apply(status) }
@@ -111,7 +111,7 @@ final class PriceUpdater {
 
     /// The button's hover text: one line per store, plus any message ("Walmart already updated today.").
     var summary: String {
-        var lines = ["Jewel & Walmart produce prices"]
+        var lines = ["Jewel & Walmart prices"]
         lines += stores.map { "\(Self.name($0.storeId)): \(Self.line($0).text)" }
         if stores.isEmpty { lines.append("Not updated yet.") }
         if let message { lines.append(message) }
