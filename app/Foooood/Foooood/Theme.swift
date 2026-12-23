@@ -243,7 +243,7 @@ struct FrozenHeader<Content: View>: View {
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.page)
-            .overlay(alignment: .bottom) { Divider() }
+            .overlay(alignment: .bottom) { Rectangle().fill(.separator).frame(height: 1) } // a bare Divider here drew a vertical line on the Mac
     }
 }
 
