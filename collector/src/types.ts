@@ -119,6 +119,8 @@ export interface AdapterContext {
   readTiles: (tiles: FlippTile[]) => Promise<TileRead>;
   /** Read flyers again even if a previous run already read them (--reread). */
   reread: boolean;
+  /** Read every department today, not only those whose turn it is (--everything). */
+  everything?: boolean;
 }
 
 /** One store's scraper. Each lives in src/adapters/<id>.ts with fixture tests. */

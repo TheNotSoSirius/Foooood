@@ -155,6 +155,15 @@ export function resultsFor(bodies: unknown[], term: string): ResultItem[] {
 /** Menu collections that show on every page, never part of a department. */
 const MENU_SLUG = /shop-by-diet|aldi-brands/i;
 
+/**
+ * Collections never opened: meat and fish (the owner's hard rule: NO MEAT, anywhere), alcohol, non-food. Product names
+ * are checked again by the server before saving and before showing (isNonVegProduct).
+ */
+const SKIP_SLUG =
+  /meat|seafood|poultry|chicken|beef|pork|turkey|sausage|bacon|hot-?dog|corn-?dog|jerky|shellfish|shrimp|salami|(^|-)(ham|fish|tuna|wings|sushi|charcuterie|wine|wines|beer|beers|liquor|spirits|alcohol|cocktails|pet|pets|flowers|catering)(-|$)/i;
+const VEG_SLUG = /meatless|meat-(alternative|substitute|free)|plant-based|vegan|vegetarian|non-?alcoholic/i;
+export const skipSlug = (slug: string) => SKIP_SLUG.test(slug) && !VEG_SLUG.test(slug);
+
 /** Open a page; a dropped connection (Wi-Fi blip, timeout) gets one more try after a short wait. */
 async function openPage(page: Page, url: string) {
   try {
@@ -181,23 +190,74 @@ export interface Department {
   term: string;
   /** Found inside another department (Ice Cream inside Frozen): only its sub-collections whose names match `find`. */
   parent?: RegExp;
+  /** Only some stores have it (Woodman's splits the pantry into several): not there is not a problem. */
+  optional?: boolean;
+  /** Read every N days instead of every run (big stores: shelf-stable prices change slowly). */
+  everyDays?: number;
 }
 
 export const DEPARTMENTS: Department[] = [
   { find: /^dairy/i, term: "dairy & eggs" },
   { find: /^(bakery|bread|baked goods)/i, term: "bakery" }, // anchored: "Garlic Bread" products are links too
-  { find: /ice cream/i, term: "ice cream", parent: /^frozen/i }, // owner, 2026-12-22
+  { find: /ice[ -]?cream|popsicle|frozen[ -](dessert|treat|novelt)/i, term: "ice cream", parent: /^frozen/i }, // owner, 2026-12-22
 ];
 
+/** Every other food department (owner, 2026-12-23: "live pricing for everything"). Never meat, seafood or alcohol. */
+export const MORE_DEPARTMENTS: Department[] = [
+  { find: /^frozen/i, term: "frozen" }, // after ice cream, whose collections are already taken
+  { find: /^pantry/i, term: "pantry", optional: true }, // Aldi
+  { find: /^dry goods/i, term: "pantry", optional: true }, // Woodman's, and the next five
+  { find: /^canned goods/i, term: "pantry", optional: true },
+  { find: /^oils/i, term: "pantry", optional: true },
+  { find: /^condiments/i, term: "pantry", optional: true },
+  { find: /^baking/i, term: "pantry", optional: true },
+  { find: /^natural & organic/i, term: "pantry", optional: true },
+  { find: /^breakfast/i, term: "breakfast" },
+  { find: /^snacks/i, term: "snacks & candy" },
+  { find: /^beverages/i, term: "drinks" },
+  { find: /^deli$/i, term: "deli" },
+  { find: /^prepared foods/i, term: "deli", optional: true },
+];
+
+/** Today's departments: those read every run, plus the everyDays ones whose turn it is. */
+export function dueDepartments(departments: Department[], day = Math.floor(Date.now() / 86400000), everything = false): Department[] {
+  let turn = 0;
+  return departments.filter((d) => {
+    if (!d.everyDays || d.everyDays <= 1) return true;
+    const mine = turn++ % d.everyDays;
+    return everything || day % d.everyDays === mine;
+  });
+}
+
+/** The store's own department links ("Dairy & Eggs" → its page), read once from the storefront. */
+export interface DeptLink {
+  text: string;
+  href: string;
+}
+export async function storeDepartments(ctx: AdapterContext, site: string): Promise<DeptLink[]> {
+  await ctx.pause();
+  const res = await openPage(ctx.page, site);
+  await ctx.checkBlocked(res?.status());
+  await ctx.page.waitForSelector('a[href*="/collections/n-"], a[href*="/pages/"]', { timeout: 20000, state: "attached" }).catch(() => null);
+  await ctx.pause();
+  await ctx.checkBlocked();
+  return ctx.page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
+      .map((a) => ({ text: (a.textContent || "").replace(/\s+/g, " ").trim(), href: a.href }))
+      .filter((l) => l.text && l.text.length < 40 && /\/(collections|pages)\/[^/]+$/.test(new URL(l.href).pathname))
+  );
+}
+
 /** The department's sub-collections, from the storefront's own menu and the department page. */
-export async function departmentSections(ctx: AdapterContext, site: string, dep: Department, alsoTry: string[] = []): Promise<Section[]> {
+export async function departmentSections(ctx: AdapterContext, site: string, dep: Department, alsoTry: string[] = [], links: DeptLink[] = []): Promise<Section[]> {
   const page = ctx.page;
   const want = dep.parent ?? dep.find;
   // Where department links can be: the storefront (its rows load as you scroll), then a section page we already
   // read (Instacart collection pages list the store's departments down the side).
   const seenLinks = new Set<string>();
-  let deptHref: string | null = null;
-  for (const url of [site, ...alsoTry]) {
+  let deptHref: string | null = links.find((l) => want.test(l.text))?.href ?? null;
+  if (!deptHref && dep.optional) return [];
+  for (const url of deptHref ? [] : [site, ...alsoTry]) {
     await ctx.pause();
     const res = await openPage(page, url);
     await ctx.checkBlocked(res?.status());
@@ -263,27 +323,42 @@ export async function departmentSections(ctx: AdapterContext, site: string, dep:
       const only = src ? new RegExp(src, flags) : null;
       return Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/collections/n-"]'))
         .filter((a) => !a.closest("header, nav")) // the site menu (Shop By Diet, ALDI Brands) is on every page
-        .filter((a) => !only || only.test((a.textContent || a.getAttribute("aria-label") || "").trim()))
+        .filter((a) => !only || only.test((a.textContent || a.getAttribute("aria-label") || "").trim()) || only.test(a.href))
         .map((a) => new URL(a.href).pathname.split("/").pop() ?? "");
     },
     [dep.parent ? dep.find.source : "", dep.find.flags] as const
   );
-  const slugs = [...new Set(subs.filter((s) => s && s !== deptSlug && !MENU_SLUG.test(s)))];
+  const slugs = [...new Set(subs.filter((s) => s && s !== deptSlug && !MENU_SLUG.test(s) && !skipSlug(s)))];
   // Inside a parent department, nothing matching means it isn't there (never read the whole parent).
   if (dep.parent && !slugs.length) {
     ctx.log(`${dep.term}: no matching collection inside the department`);
     return [];
   }
-  // No sub-collections listed: read the department page itself as one section.
+  // No sub-collections listed: read the department page itself as one section (only a collection page can be).
+  if (!slugs.length && !deptSlug.startsWith("n-")) return [];
   return (slugs.length ? slugs : [deptSlug]).map((slug) => ({ slug, term: dep.term }));
 }
 
-/** Every product in a section's responses, de-duplicated, filed under the section's term. */
-export function sectionResults(bodies: unknown[], term: string): ResultItem[] {
+/** The product ids a section says it has, from its "CollectionProducts" responses. */
+export function sectionIds(bodies: unknown[]): Set<string> {
+  const ids = new Set<string>();
+  for (const b of bodies) {
+    const s = JSON.stringify(b);
+    if (s.includes('"collectionProducts"')) for (const id of s.match(/items_\d+-\d+/g) ?? []) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Every product in a section's responses, de-duplicated, filed under the section's term. `only`: the section's own
+ * ids, because "Placements" responses also carry products advertised from other departments.
+ */
+export function sectionResults(bodies: unknown[], term: string, only?: Set<string>): ResultItem[] {
   const seen = new Set<string>();
   const out: ResultItem[] = [];
   for (const body of bodies) {
     for (const it of parseItemsResponse(body)) {
+      if (only?.size && !only.has(it.id ?? "")) continue;
       const r = toResult(it, term);
       if (!r || seen.has(r.store_product_id)) continue;
       seen.add(r.store_product_id);
@@ -306,9 +381,23 @@ export function sectionSize(bodies: unknown[], location: string | null): number 
   return best;
 }
 
+/** The page answered with its product list and the list is empty: the store has nothing there, the site isn't broken. */
+export const listedEmpty = (bodies: unknown[]) =>
+  sectionIds(bodies).size === 0 && bodies.some((b) => JSON.stringify(b).includes('"collectionProducts":{'));
+
+/** Empty sub-collections only matter when their whole department came back empty. */
+export const emptyDepartments = (empty: string[], items: ResultItem[]) =>
+  [...new Set(empty)].filter((term) => !items.some((i) => i.term === term));
+
 // ---------------------------------------------------------------- browser part
 
 const isGraphql = (res: Response) => res.url().includes("/graphql");
+
+/**
+ * The responses that carry a section's products. "Placements" was missed until 2026-12-23: it delivers more than half
+ * of a section (47 of Aldi's 84 vegetables), so sections looked cut short.
+ */
+const SECTION_OPS = /operationName=(Items|CollectionProducts|Placements)/;
 
 async function searchOnce(page: Page, ctx: AdapterContext, term: string, shops: Set<string>): Promise<unknown[]> {
   const bodies: unknown[] = [];
@@ -332,13 +421,16 @@ async function searchOnce(page: Page, ctx: AdapterContext, term: string, shops: 
     await box.waitFor({ state: "visible", timeout: 20000 });
     await box.fill("");
     await box.type(term, { delay: 60 }); // typed at a person's pace
+    // Wait for the results themselves: the page keeps polling, so "network idle" always ran out its full timeout.
+    const results = page.waitForResponse((r) => isGraphql(r) && /operationName=SearchResultsPlacements/.test(r.url()), { timeout: 20000 }).catch(() => null);
     await box.press("Enter");
-    await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => {});
+    await results;
     await ctx.checkBlocked();
     for (let i = 0; i < 2; i++) {
       await ctx.pause();
+      const more = page.waitForResponse((r) => isGraphql(r) && SECTION_OPS.test(r.url()), { timeout: 5000 }).catch(() => null);
       await page.mouse.wheel(0, 1400);
-      await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
+      await more;
     }
   } finally {
     page.off("response", onResponse);
@@ -347,11 +439,11 @@ async function searchOnce(page: Page, ctx: AdapterContext, term: string, shops: 
   return bodies;
 }
 
-const MAX_SCROLLS = 90; // ~8 products load per scroll; Woodman's 500+ vegetables need ~65
+const MAX_SCROLLS = 120; // ~8 products load per scroll; Woodman's 500+ vegetables need ~65
 
 /**
  * Read a whole section (every fruit, every vegetable): open its page and scroll down, at a person's pace, until
- * three scrolls in a row bring nothing new. Products are read from the page's own responses, like a search.
+ * every listed product is in, or four scrolls in a row bring nothing new. Products are read from the page's own responses, like a search.
  */
 async function readSection(page: Page, ctx: AdapterContext, url: string, shops: Set<string>): Promise<unknown[]> {
   const bodies: unknown[] = [];
@@ -359,7 +451,7 @@ async function readSection(page: Page, ctx: AdapterContext, url: string, shops: 
   let seen = 0;
   const onResponse = (res: Response) => {
     if (!isGraphql(res) || res.status() !== 200) return;
-    if (!/operationName=(Items|CollectionProducts)/.test(res.url())) return;
+    if (!SECTION_OPS.test(res.url())) return;
     const shop = shopIdOf(res.url());
     if (shop) shops.add(shop);
     pending.push(res.json().then((b) => void bodies.push(b), () => {}));
@@ -372,17 +464,28 @@ async function readSection(page: Page, ctx: AdapterContext, url: string, shops: 
     await page.waitForResponse((r) => isGraphql(r) && /operationName=(Items|CollectionProducts)/.test(r.url()), { timeout: 20000 }).catch(() => null);
     let idle = 0;
     const name = url.split("/").pop();
-    for (let i = 0; i < MAX_SCROLLS && idle < 3; i++) {
+    const got = new Set<string>(); // products so far
+    const listed = new Set<string>(); // what the section says it has
+    let parsed = 0; // bodies already counted
+    const count = () => {
+      for (; parsed < bodies.length; parsed++) {
+        for (const id of sectionIds([bodies[parsed]])) listed.add(id);
+        for (const it of parseItemsResponse(bodies[parsed])) if (it.id) got.add(it.id);
+      }
+      return listed.size ? [...listed].filter((id) => got.has(id)).length : got.size;
+    };
+    for (let i = 0; i < MAX_SCROLLS && idle < 4; i++) {
       await ctx.pause();
       // Wait for the next batch of products, not for the page to go quiet: these storefronts keep polling in the
       // background, so "network idle" never comes and every scroll would sit out the full timeout.
-      const batch = page.waitForResponse((r) => isGraphql(r) && /operationName=Items/.test(r.url()), { timeout: 6000 }).catch(() => null);
+      const batch = page.waitForResponse((r) => isGraphql(r) && SECTION_OPS.test(r.url()), { timeout: 6000 }).catch(() => null);
       await page.mouse.wheel(0, 2400);
       await batch;
       await Promise.allSettled(pending);
-      const now = bodies.reduce<number>((n, b) => n + parseItemsResponse(b).length, 0);
+      const now = count();
       idle = now > seen ? 0 : idle + 1;
       seen = now;
+      if (listed.size && now >= listed.size) break; // everything the section lists
       if (i % 10 === 9) {
         ctx.log(`${name}: scrolled ${i + 1}×, ${now} product(s) so far`);
         await ctx.checkBlocked();
@@ -410,9 +513,18 @@ export async function collectSections(
   const items: ResultItem[] = [];
   const shops = new Set<string>();
   const short: string[] = [];
+  const empty: string[] = []; // terms of sub-collections the store lists nothing in (Aldi's frozen broths)
   const seen = new Set<string>(); // a product in two sub-collections (Milk and Organic) is sent once
   for (const section of sections) {
-    const bodies = await readSection(ctx.page, ctx, `${base}/collections/${section.slug}`, shops);
+    let bodies: unknown[];
+    try {
+      bodies = await readSection(ctx.page, ctx, `${base}/collections/${section.slug}`, shops);
+    } catch (e) {
+      if (e instanceof BlockedError) throw e; // a check stops the store
+      ctx.log(`${section.term}: couldn't read ${section.slug} (${(e as Error).message.split("\n")[0]})`);
+      short.push(`${section.term}: ${section.slug} didn't load`);
+      continue; // a page that wouldn't load costs only its section
+    }
     const locations = new Set<string>();
     for (const b of bodies) for (const it of parseItemsResponse(b)) {
       const loc = locationOf(it.id);
@@ -420,10 +532,11 @@ export async function collectSections(
     }
     const problem = wrongStore(locations, ctx.store.store_ref, shops, label, storeId);
     if (problem) throw new Error(problem);
-    const found = sectionResults(bodies, section.term);
+    const found = sectionResults(bodies, section.term, sectionIds(bodies));
     const listed = sectionSize(bodies, ctx.store.store_ref?.split(":")[0] ?? null);
     ctx.log(`${section.term}: ${found.length} product(s)${listed ? ` of ${listed} listed` : ""}`);
-    if (!found.length) short.push(`${section.term}: no products (site may have changed)`);
+    if (!found.length && listedEmpty(bodies)) empty.push(section.term);
+    else if (!found.length) short.push(`${section.term}: no products (site may have changed)`);
     else if (listed && found.length < listed * 0.8) short.push(`${section.term}: read ${found.length} of ${listed}`);
     for (const it of found) {
       if (seen.has(it.store_product_id)) continue;
@@ -431,6 +544,7 @@ export async function collectSections(
       items.push(it);
     }
   }
+  for (const term of emptyDepartments(empty, items)) short.push(`${term}: no products listed`);
   return { items, error: short.length ? `sections incomplete (${short.join("; ")})` : undefined };
 }
 
@@ -490,24 +604,28 @@ export async function collectAll(
   sections: Section[],
   label: string,
   storeId: string,
-  departments: Department[] = DEPARTMENTS
+  departments: Department[] = [...DEPARTMENTS, ...MORE_DEPARTMENTS]
 ) {
   // Whole departments (Dairy & Eggs, Bakery): their sub-collections join the fixed produce sections.
   const notes: string[] = [];
   const all = [...sections];
-  for (const dep of departments) {
+  const links = await storeDepartments(ctx, site);
+  const collections = new Map<string, number>(); // found per term
+  for (const dep of dueDepartments(departments, undefined, ctx.everything)) {
     // A department that can't be found costs only that department; a check on the site still stops the store.
     let found: Section[] = [];
     try {
-      found = await departmentSections(ctx, site, dep, sections.slice(0, 1).map((x) => `${base}/collections/${x.slug}`));
+      found = await departmentSections(ctx, site, dep, sections.slice(0, 1).map((x) => `${base}/collections/${x.slug}`), links);
+      found = found.filter((f) => !all.some((a) => a.slug === f.slug)); // ice cream is read before the rest of Frozen
     } catch (e) {
       if (e instanceof BlockedError) throw e;
       ctx.log(`${dep.term}: couldn't open the department (${(e as Error).message})`);
     }
-    ctx.log(`${dep.term}: ${found.length} collection(s) found${found.length ? ` (${found.map((s) => s.slug).join(", ")})` : ""}`);
-    if (!found.length) notes.push(`${dep.term}: department not found on the storefront (site may have changed)`);
+    collections.set(dep.term, (collections.get(dep.term) ?? 0) + found.length);
+    if (found.length || !dep.optional) ctx.log(`${dep.term}: ${found.length} collection(s) found${found.length ? ` (${found.map((s) => s.slug).join(", ")})` : ""}`);
     all.push(...found);
   }
+  for (const [term, n] of collections) if (!n) notes.push(`${term}: department not found on the storefront (site may have changed)`);
   const produce = await collectSections(ctx, base, all, label, storeId);
   if (produce.error) notes.push(produce.error);
   // Only search for what the sections don't cover (rice, dal, paneer, spices, …).

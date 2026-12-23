@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import type { AdapterContext, AdapterOutput, DealItem, FlyerInfo, FlyerPiece, ResultItem, StoreAdapter } from "../types";
 import { BlockedError } from "../guard";
-import { collectAll, type Section } from "./aldi";
+import { collectAll, DEPARTMENTS, MORE_DEPARTMENTS, type Department, type Section } from "./aldi";
 import { mergePieces } from "./patel";
 
 export const SHOP = "https://shopwoodmans.com/store/woodmans-food-markets/storefront";
@@ -23,9 +23,11 @@ export const WOODMANS_SECTIONS: Section[] = [
   { slug: "n-fresh-fruits-93574", term: "fresh fruits" },
   { slug: "n-herbs-14804", term: "fresh herbs" },
 ];
+/** Woodman's is huge: produce, dairy, bakery and ice cream every day, each other food department every third day. */
+export const WOODMANS_DEPARTMENTS: Department[] = [...DEPARTMENTS, ...MORE_DEPARTMENTS.map((d) => ({ ...d, everyDays: 3 }))];
 export const FLYER_LINK = "http://woodmans.market/BloomingdaleFlyer";
 const MAX_PAGES = 24;
-const MAX_PAGE_B64 = 4_400_000; // the Worker refuses pieces over ~4.5 MB
+const MAX_PAGE_B64 = 11_900_000; // the Worker refuses PDF pages over 12 MB
 
 /** The Google Drive file id in a Drive address ("…/file/d/<id>/view", "…?id=<id>"). */
 export function driveFileId(url: string): string | null {
@@ -82,7 +84,15 @@ export async function readFlyer(ctx: AdapterContext): Promise<{ deals: DealItem[
       ctx.log(`weekly flyer page ${i + 1}: too large to read (${Math.round(data.length / 1e6)} MB), skipped`);
       continue;
     }
-    const piece = await ctx.readFlyer({ media_type: "application/pdf", data });
+    let piece: FlyerPiece;
+    try {
+      piece = await ctx.readFlyer({ media_type: "application/pdf", data });
+    } catch (e) {
+      // A page the Worker finds too large costs only that page; anything else (daily cap, Claude down) stops the flyer.
+      if (!/HTTP 413|too large/i.test((e as Error).message)) throw e;
+      ctx.log(`weekly flyer page ${i + 1}: refused as too large, skipped`);
+      continue;
+    }
     ctx.log(`weekly flyer page ${i + 1}: ${piece.items.length} deal(s)`);
     pieces.push(piece);
   }
@@ -99,7 +109,7 @@ export const woodmansAdapter: StoreAdapter = {
   async collect(ctx): Promise<AdapterOutput> {
     if (!ctx.store.store_ref) throw new Error('set the store first: npm run set-store -- woodmans 130842:360246 "Woodman\'s Bloomingdale (in store)"');
     // All fruits, vegetables and herbs, then the watch-list searches, then the weekly flyer.
-    const shop = await collectAll(ctx, SHOP, BASE, WOODMANS_SECTIONS, "Woodman's", "woodmans");
+    const shop = await collectAll(ctx, SHOP, BASE, WOODMANS_SECTIONS, "Woodman's", "woodmans", WOODMANS_DEPARTMENTS);
     const items: ResultItem[] = shop.items;
     const problems = shop.error ? [shop.error] : [];
     try {

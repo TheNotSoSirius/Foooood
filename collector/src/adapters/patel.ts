@@ -30,6 +30,7 @@ export function flyersFromHtml(html: string, storeName: string): { region: strin
     if (!names.some((n) => n.includes(want))) continue;
     const region = /<div class="hide">([^<]+)<\/div>/.exec(chunk);
     const images = [...new Set([...chunk.matchAll(/<img\b[^>]*?\ssrc="([^"]+)"/g)].map((m) => decode(m[1])))].filter((u) =>
+      !/\.svg(\?|$)/i.test(u) && // site icons (footer logo), never a flyer
       /^https:\/\//.test(u)
     );
     return { region: region ? decode(region[1]) : null, images };

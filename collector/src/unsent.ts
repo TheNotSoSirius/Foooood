@@ -2,7 +2,7 @@
 // so a failed send never throws away a run's work (flyer reads cost Claude credits).
 //   ~/Library/Application Support/Foooood/unsent/<store>-<time>.json   (FOOOOOD_UNSENT_DIR overrides, for tests)
 
-import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { StoreResult } from "./types";
@@ -17,6 +17,18 @@ export function keep(result: StoreResult): string {
   const file = join(unsentDir(), `${result.store_id}-${Date.now()}.json`);
   writeFileSync(file, JSON.stringify(result));
   return file;
+}
+
+/**
+ * After a send: done with the file, or, when some prices didn't fit in the day's database budget, keep the prices for
+ * the next run (the saved ones are skipped there as unchanged; deals and flyers are already in). Its age still counts
+ * from the original run, so a leftover never outlives MAX_AGE_DAYS.
+ */
+export function settle(file: string, result: StoreResult, deferred = 0) {
+  if (!deferred) return forget(file);
+  const { mtime } = statSync(file);
+  writeFileSync(file, JSON.stringify({ ...result, deals: undefined, flyers: undefined }));
+  utimesSync(file, mtime, mtime);
 }
 
 export const forget = (file: string) => {

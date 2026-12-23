@@ -24,8 +24,8 @@ export const updateWatch = (change: { add?: string[]; remove?: string[] }) =>
 export const updateStore = (change: { id: string; store_ref?: string; location_label?: string; enabled?: boolean }) =>
   call<Record<string, unknown>>("POST", "/admin/stores", change);
 
-type ResultReply = { store_id: string; status: string; accepted: number; deals?: number; rejected: string[] };
-const RESULT_PART = 2000; // the Worker takes up to 2,500 items per call; dairy and bakery make a run bigger than that
+type ResultReply = { store_id: string; status: string; accepted: number; deals?: number; rejected: string[]; /** Prices that didn't fit in today's database budget. */ deferred?: number };
+const RESULT_PART = 1000; // the Worker takes up to 2,500 items per call; whole stores are bigger than that
 
 /** Send a store's results; a big run goes in parts (deals and flyers with the first part), replies added up. */
 export async function postResults(result: StoreResult): Promise<ResultReply> {
@@ -40,7 +40,7 @@ export async function postResults(result: StoreResult): Promise<ResultReply> {
     };
     const reply = await call<ResultReply>("POST", "/admin/collect/results", part);
     total = total
-      ? { ...reply, accepted: total.accepted + reply.accepted, deals: (total.deals ?? 0) + (reply.deals ?? 0), rejected: [...total.rejected, ...reply.rejected] }
+      ? { ...reply, accepted: total.accepted + reply.accepted, deals: (total.deals ?? 0) + (reply.deals ?? 0), rejected: [...total.rejected, ...reply.rejected], deferred: (total.deferred ?? 0) + (reply.deferred ?? 0) }
       : reply;
   }
   return total!;

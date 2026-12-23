@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Foooood Price Reader",
-  "version": "1.3.0",
-  "description": "When you tap Update Prices in Foooood, reads Jewel-Osco's and Walmart's fruits & vegetables, dairy & eggs, bread & bakery and ice cream prices in this browser and saves them to your Foooood server.",
+  "version": "1.4.1",
+  "description": "When you tap Update Prices in Foooood, reads Jewel-Osco's and Walmart's food prices (no meat departments) in this browser and saves them to your Foooood server.",
   "permissions": ["alarms", "storage", "tabs", "scripting"],
   "host_permissions": [
     "https://www.jewelosco.com/*",

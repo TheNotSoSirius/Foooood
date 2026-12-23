@@ -1,7 +1,7 @@
 // Woodman's: flyer link → Drive file → PDF pages → Claude per page → merged deals; shop prices kept if the flyer fails.
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { driveFileId, flyerKey, readFlyer, splitPdf } from "../src/adapters/woodmans";
-import { collectSections, sectionResults, sectionSize, termsLeft, wrongStore } from "../src/adapters/aldi";
+import { driveFileId, flyerKey, readFlyer, splitPdf, WOODMANS_DEPARTMENTS } from "../src/adapters/woodmans";
+import { collectSections, departmentSections, dueDepartments, emptyDepartments, listedEmpty, MORE_DEPARTMENTS, sectionIds, skipSlug, sectionResults, sectionSize, termsLeft, wrongStore } from "../src/adapters/aldi";
 import { BlockedError } from "../src/guard";
 import type { AdapterContext, FlyerPiece } from "../src/types";
 
@@ -88,7 +88,7 @@ function fakeShop(batches: unknown[][], listed: number, loc = "130842", shop = "
     goto: async (url: string) => {
       visited.push(url);
       next = 0;
-      const ids = Array.from({ length: listed }, (_, i) => `items_${loc}-${i}`);
+      const ids = Array.from({ length: listed }, (_, i) => `items_${loc}-${i + 1}`);
       respond("CollectionProducts", { data: { collectionProducts: { itemIds: ids } } });
       return { status: () => 200 };
     },
@@ -131,6 +131,20 @@ const main = async () => {
   ok(o.deals.length === 2 && o.deals.every((d: any) => d.valid_to === "2026-12-23"), `2 deals, dated (${o.deals.length})`);
   ok(o.flyers.length === 1 && o.flyers[0].url === flyerKey(ID, three) && o.flyers[0].region === "Bloomingdale", "flyer remembered by Drive id + hash");
   ok(f.asked[1] === `https://drive.google.com/uc?export=download&id=${ID}`, "PDF downloaded from Drive by id");
+
+  // A page refused as too large costs that page only
+  const reads: FlyerPiece[] = [
+    { is_price_flyer: true, valid_from: "2026-12-17", valid_to: "2026-12-23", items: [item("Navel Oranges", 2.99)] },
+    { is_price_flyer: true, valid_from: "2026-12-17", valid_to: "2026-12-23", items: [item("Broccoli Crowns", 0.99)] },
+  ];
+  f = fakeCtx({ finalUrl: `https://drive.google.com/file/d/${ID}/view`, pdf: three });
+  let nth = 0;
+  f.ctx.readFlyer = async () => {
+    if (nth++ === 1) throw new Error("/admin/collect/flyer/read: HTTP 413 image piece too large (slice it smaller)");
+    return reads.shift()!;
+  };
+  out = await flyerRun(f.ctx);
+  ok(!(out as any).error && (out as any).deals.length === 2, "a page refused as too large is skipped, the others kept");
 
   // Already read → no Claude calls
   f = fakeCtx({ finalUrl: `https://drive.google.com/file/d/${ID}/view`, pdf: three, known: [flyerKey(ID, three)], throwOnRead: new Error("should not read") });
@@ -186,6 +200,47 @@ const main = async () => {
     wrong = (e as Error).message;
   }
   ok(/shop 4929.*360246/.test(wrong), "delivery/pickup prices in a section → stopped, nothing sent");
+
+  // Products delivered only in a "Placements" response (47 of Aldi's 84 vegetables), next to an ad from elsewhere
+  const mixed = [
+    { data: { collectionProducts: { itemIds: ["items_130842-1", "items_130842-2"] } } },
+    { data: { items: [product("130842", 1, "White Onion", "0.99")] } },
+    { data: { placements: [{ content: { items: [product("130842", 2, "Cucumber", "0.79"), product("130842", 77, "Cola 12 pk", "6.99")] } }] } },
+  ];
+  // An empty list from the store is not a broken page; a missing list still is
+  const none = [{ data: { collectionProducts: { collection: { name: "Frozen Broths & Juice Concentrate" }, itemIds: [] } } }];
+  ok(listedEmpty(none) && !listedEmpty([]) && !listedEmpty([{ data: {} }]) && !listedEmpty(mixed), "empty product list told apart from no answer");
+  const pizza = [{ term: "frozen" }] as any;
+  ok(emptyDepartments(["frozen"], pizza).length === 0 && emptyDepartments(["frozen", "deli"], pizza).join() === "deli", "an empty sub-collection is fine; a whole empty department is reported");
+  const both = sectionResults(mixed, "fresh vegetables", sectionIds(mixed));
+  ok(both.map((i) => i.name).join(",") === "White Onion,Cucumber", `Placements products counted, ads from other departments left out (${both.map((i) => i.name)})`);
+
+  // One page that won't load costs its section only; a robot check still stops the store
+  const flaky = fakeShop(veg, 3);
+  const open = flaky.page.goto;
+  flaky.page.goto = async (url: string) => { if (url.endsWith("/bad")) throw new Error("page crashed"); return open(url); };
+  sec = await collectSections(ctxFor(flaky.page), "https://x", [{ slug: "bad", term: "pantry" }, { slug: "x", term: "fresh vegetables" }], "Woodman's", "woodmans");
+  ok(sec.items.length === 3 && /pantry: bad didn't load/.test(sec.error ?? ""), "a page that won't load → noted, other sections kept");
+  flaky.page.goto = async () => { throw new BlockedError("press-and-hold"); };
+  ok(await collectSections(ctxFor(flaky.page), "https://x", [{ slug: "x", term: "pantry" }], "W", "woodmans").then(() => false, (e) => e instanceof BlockedError), "robot check in a section stops the store");
+
+  // NO MEAT: those collections are never opened, whatever department they're in
+  for (const s of ["n-deli-meat-1", "n-lunch-meat-2", "n-frozen-chicken-3", "n-frozen-seafood-4", "n-hot-dogs-5", "n-canned-tuna-6", "n-ham-7", "n-meat-snacks-jerky-8", "n-breakfast-sausage-9", "n-frozen-fish-10", "n-wine-11"]) ok(skipSlug(s), `never opened: ${s}`);
+  for (const s of ["n-meatless-1", "n-plant-based-meat-2", "n-graham-crackers-3", "n-hummus-4", "n-frozen-vegetables-5", "n-cheese-60117", "n-shampoo-ginger-ale-6"]) ok(!skipSlug(s), `opened: ${s}`);
+  ok(!MORE_DEPARTMENTS.some((d) => ["Meat & Seafood", "Alcohol", "Beer & Cider", "Wine", "Liquor", "Hard Beverages", "Pets", "Household"].some((n) => d.find.test(n))), "no meat, alcohol or non-food department is on the list");
+
+  // Department links: a sub-collection list without its meat
+  const deptPage = { goto: async () => ({ status: () => 200 }), waitForSelector: async () => null, mouse: { wheel: async () => {} }, evaluate: async () => ["n-deli-cheese-1", "n-deli-meat-2", "n-hummus-3", "n-deli-8054"] };
+  const links = [{ text: "Deli", href: "https://x/store/w/collections/n-deli-8054" }];
+  const deli = await departmentSections(ctxFor(deptPage), "https://x", { find: /^deli$/i, term: "deli" }, [], links);
+  ok(deli.map((d) => d.slug).join(",") === "n-deli-cheese-1,n-hummus-3", `deli without its meat (${deli.map((d) => d.slug)})`);
+  ok((await departmentSections(ctxFor(deptPage), "https://x", { find: /^canned goods/i, term: "pantry", optional: true }, [], links)).length === 0, "optional department a store doesn't have → skipped, no searching");
+
+  // Woodman's: everyday departments every run; each other one exactly once in three days
+  const days = [0, 1, 2].map((d) => dueDepartments(WOODMANS_DEPARTMENTS, d).map((x) => String(x.find)));
+  ok(days.every((d) => d.some((f) => /dairy/.test(f)) && d.some((f) => /bakery/.test(f))), "dairy and bakery every day");
+  ok(MORE_DEPARTMENTS.every((m) => days.filter((d) => d.includes(String(m.find))).length === 1), "every other department once in 3 days");
+  ok(dueDepartments(WOODMANS_DEPARTMENTS, 0, true).length === WOODMANS_DEPARTMENTS.length, "--everything reads them all");
 
   console.log(failures ? `\n${failures} FAILED` : "\nall passed");
   process.exit(failures ? 1 : 0);
