@@ -1183,3 +1183,9 @@ Claude/API use beyond the owner's).
     migration that drops price_observations, recipe_ingredients and ingredients (and the fallback in recipes.ts, purge.ts).
   * Woodman's first whole-store read: 30,181 prices read, 11,407 saved, 16,033 wait in unsent/ (over the app's own 70,000-row daily
     limit; it resets at 6 PM, so Friday's 5 AM run sends more). 2,741 weren't accepted; reasons not checked yet.
+- 2026-12-23 SYNC PING-PONG FIXED (app only; every device needs the new build): spendLog was sent every few seconds while two devices were
+  open. JSONEncoder orders fields differently on each app start, and each device re-encoded the log after merging it. SyncedLog.swift
+  now merges and encodes both logs (spendLog, pantryLog): sorted keys, ties settled by id, and a copy with the same entries is kept
+  byte for byte. RULE: any setting stored as encoded Data that syncs must use SyncedLog.encode. One updated device is enough to stop it.
+  * Known, not fixed: the spending log is merged as a union, so an estimate removed on one device (unchecking an item, or a receipt replacing
+    it) can come back from the other one and be counted twice.

@@ -363,21 +363,13 @@ enum SettingValue {
         switch key {
         case "spendLog":
             guard let remoteData = remote as? Data else { return remote }
-            let a = (local.flatMap { try? JSONDecoder().decode([SpendLog.Entry].self, from: $0) }) ?? []
-            let b = (try? JSONDecoder().decode([SpendLog.Entry].self, from: remoteData)) ?? []
-            var byID: [UUID: SpendLog.Entry] = [:]
-            for e in a + b { byID[e.id] = e }
-            return (try? JSONEncoder().encode(byID.values.sorted { $0.date < $1.date })) ?? remoteData
+            return SyncedLog.merge(local: local, remote: remoteData, id: { (e: SpendLog.Entry) in e.id.uuidString }, date: \.date)
         case "pantryLog":
             guard let remoteData = remote as? Data else { return remote }
-            let a = (local.flatMap { try? JSONDecoder().decode([PantryLog.Entry].self, from: $0) }) ?? []
-            let b = (try? JSONDecoder().decode([PantryLog.Entry].self, from: remoteData)) ?? []
-            var seen = Set<String>()
             let cleared = PantryLog.tossedClearedAt
-            let merged = (a + b).filter { seen.insert("\($0.date.timeIntervalSince1970)|\($0.key)|\($0.outcome.rawValue)").inserted }
-                .filter { PantryLog.keep($0, clearedAt: cleared) }
-                .sorted { $0.date < $1.date }
-            return (try? JSONEncoder().encode(merged)) ?? remoteData
+            return SyncedLog.merge(local: local, remote: remoteData,
+                                   id: { (e: PantryLog.Entry) in "\(e.date.timeIntervalSince1970)|\(e.key)|\(e.outcome.rawValue)" },
+                                   date: \.date, keep: { PantryLog.keep($0, clearedAt: cleared) })
         case "tossedClearedAt":
             // The later Clear Tossed wins.
             let mine = UserDefaults.standard.double(forKey: key)

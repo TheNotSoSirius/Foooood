@@ -41,7 +41,7 @@ enum SpendLog {
     private static func store(_ all: [Entry]) {
         // About a year of shopping is plenty.
         let kept = all.filter { $0.date > .now.addingTimeInterval(-400 * 86_400) }
-        if let data = try? JSONEncoder().encode(kept) { UserDefaults.standard.set(data, forKey: defaultsKey) }
+        if let data = SyncedLog.encode(kept) { UserDefaults.standard.set(data, forKey: defaultsKey) }
     }
 
     /// Checked off on the list: the cheapest matching product's price, if we know one.

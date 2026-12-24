@@ -271,7 +271,7 @@ enum PantryLog {
     /// Clear the tossed list (used-up counts stay).
     static func clearTossed() {
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: tossedClearedKey)
-        if let data = try? JSONEncoder().encode(entries) { UserDefaults.standard.set(data, forKey: defaultsKey) }
+        if let data = SyncedLog.encode(entries) { UserDefaults.standard.set(data, forKey: defaultsKey) }
     }
 
     static func record(_ item: InventoryItem, _ outcome: Outcome) {
@@ -279,7 +279,7 @@ enum PantryLog {
         all.append(Entry(date: .now, key: item.key, name: item.name, outcome: outcome))
         // (entries already leaves out what Clear Tossed removed)
         if all.count > 600 { all.removeFirst(all.count - 600) }
-        if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: defaultsKey) }
+        if let data = SyncedLog.encode(all) { UserDefaults.standard.set(data, forKey: defaultsKey) }
     }
 
     struct Month {
