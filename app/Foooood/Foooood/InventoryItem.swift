@@ -87,6 +87,13 @@ extension ModelContext {
         return ((try? fetchCount(descriptor)) ?? 0) > 0
     }
 
+    /// Whether this was already added from the same shopping trip (bought within 3 days, however it's named).
+    func hasInventory(like key: String, boughtNear date: Date) -> Bool {
+        let from = date.addingTimeInterval(-3 * 86_400), to = date.addingTimeInterval(3 * 86_400)
+        let near = (try? fetch(FetchDescriptor<InventoryItem>(predicate: #Predicate { $0.boughtAt > from && $0.boughtAt < to }))) ?? []
+        return near.contains { IngredientMatch.same($0.key, key) }
+    }
+
     /// Undo for a shopping-list item unchecked by mistake: removes today's newest row for that item.
     func removeInventoryBoughtToday(key: String) {
         let start = Calendar.current.startOfDay(for: .now)

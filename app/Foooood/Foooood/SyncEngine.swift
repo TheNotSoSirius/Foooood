@@ -94,55 +94,57 @@ final class SyncEngine {
 
     private func run(_ context: ModelContext, _ keys: SyncKeys) async throws {
         if !dedupedThisLaunch { Self.fixDuplicateIDs(context); dedupedThisLaunch = true }
+        // The user's own edits are stored before anything else, so undoing a failed sync can't undo them.
+        if context.hasChanges { try context.save() }
         var state = SyncState.load()
-        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
 
         // 1. What changed here since the last sync (each change keeps the time it was first noticed).
         // A device joining for the first time: its settings count as the oldest, so the ones already synced
         // (favorites, preferences) win over its defaults. Its list, At Home and recipes are simply combined.
+        let here = try Self.snapshot(context, keys)
+        if Self.storeWasLost(state, here) { state = SyncState() }
         let joining = state.cursor == 0 && state.synced.isEmpty
-        var local = Self.snapshot(context, keys)
-        for (sid, record) in local where state.synced[sid]?.hash != record.hash && state.dirtyAt[sid] == nil {
-            state.dirtyAt[sid] = joining && record.kind == "setting" ? 1_600_000_000_000 : now
-        }
-        for sid in state.synced.keys where local[sid] == nil && state.dirtyAt[sid] == nil {
-            state.dirtyAt[sid] = now
-        }
+        Self.noteChanges(&state, here, joining: joining)
+        // Kept even if the server can't be reached: an edit made offline on Monday must not be dated Thursday.
+        try state.save()
 
         // 2. Fetch what the other device sent. A local change that's newer wins over it.
         var appliedSettings = false
         var more = true
         while more {
             let page = try await api.syncPull(token: keys.token, since: state.cursor)
+            // Anything edited here while waiting counts as a change too, so it isn't overwritten below.
+            if !page.records.isEmpty { try Self.noteChanges(&state, Self.snapshot(context, keys), joining: joining) }
             for remote in page.records {
                 if let dirty = state.dirtyAt[remote.id], dirty > remote.updatedAt { continue }
                 if remote.deleted {
-                    if let known = state.synced[remote.id] { Self.delete(kind: known.kind, localID: known.localID, context) }
+                    if let known = state.synced[remote.id] { try Self.delete(kind: known.kind, localID: known.localID, context) }
                     state.synced[remote.id] = nil
-                    state.dirtyAt[remote.id] = nil
+                    state.settle(remote.id)
                     continue
                 }
                 guard let payload = remote.payload, let json = keys.open(payload),
-                      let localID = Self.apply(kind: remote.kind, json: json, context) else { continue }
+                      let localID = try Self.apply(kind: remote.kind, json: json, context) else { continue }
                 if remote.kind == "setting" { appliedSettings = true }
                 state.synced[remote.id] = .init(kind: remote.kind, localID: localID, hash: SyncKeys.hash(json))
-                state.dirtyAt[remote.id] = nil
+                state.settle(remote.id)
             }
             state.cursor = page.seq
             more = page.more
         }
         Self.mergeDuplicateListItems(context)
-        if context.hasChanges { try? context.save() }
+        do {
+            if context.hasChanges { try context.save() }
+        } catch {
+            context.rollback() // not stored: the next sync fetches these again
+            throw error
+        }
+        try state.save()
         if appliedSettings { NotificationCenter.default.post(name: .fooooodSettingsSynced, object: nil) }
 
         // 3. Send this device's changes (a merge may have changed something again, so look once more).
-        local = Self.snapshot(context, keys)
-        for (sid, record) in local where state.synced[sid]?.hash != record.hash && state.dirtyAt[sid] == nil {
-            state.dirtyAt[sid] = now
-        }
-        for sid in state.synced.keys where local[sid] == nil && state.dirtyAt[sid] == nil {
-            state.dirtyAt[sid] = now
-        }
+        let local = try Self.snapshot(context, keys)
+        Self.noteChanges(&state, local, joining: false)
         let pending = state.dirtyAt.sorted { $0.value < $1.value }
         for batch in stride(from: 0, to: pending.count, by: 400).map({ Array(pending[$0..<min($0 + 400, pending.count)]) }) {
             var changes: [SyncChange] = []
@@ -161,11 +163,28 @@ final class SyncEngine {
                 } else {
                     state.synced[sid] = nil
                 }
-                state.dirtyAt[sid] = nil
+                state.settle(sid)
             }
-            state.save()
+            try state.save()
         }
-        state.save()
+        try state.save()
+    }
+
+    /// The list, At Home and saved recipes all gone at once: this device lost its data, nobody cleared it (that's one
+    /// screen at a time). It starts over and fetches everything again instead of deleting it for the whole household.
+    private static func storeWasLost(_ state: SyncState, _ local: [String: LocalRecord]) -> Bool {
+        guard !local.values.contains(where: { $0.kind != "setting" }) else { return false }
+        let gone = state.synced.filter { $0.value.kind != "setting" && state.dirtyAt[$0.key] == nil }
+        return gone.count >= 5 && Set(gone.values.map(\.kind)).count >= 2
+    }
+
+    /// Marks what changed here since the last sync, with the time it was noticed (again, if it was edited since).
+    private static func noteChanges(_ state: inout SyncState, _ local: [String: LocalRecord], joining: Bool) {
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        for (sid, record) in local where state.synced[sid]?.hash != record.hash {
+            state.mark(sid, hash: record.hash, at: joining && record.kind == "setting" ? 1_600_000_000_000 : now)
+        }
+        for sid in state.synced.keys where local[sid] == nil { state.mark(sid, hash: "deleted", at: now) }
     }
 
     // MARK: Records
@@ -212,8 +231,8 @@ final class SyncEngine {
     }
 
     /// Settings that follow the owner between devices (not per-device things like which list view is open).
-    static let settingKeys = ["favoriteChannelIDs", "topChannelID", "topChannelName", "prefs.maxMinutes", "prefs.dislikes", "prefs.regions", "pantryKeys",
-                              "shelfLifeDays", "storeSections", "spendLog", "pantryLog", "extraStopThreshold", "pickHistory", "staples", "tossedClearedAt", "mealNotes"]
+    static let settingKeys = ["favoriteChannelIDs", "topChannelID", "topChannelName", "prefs.maxMinutes", "prefs.dislikes", "prefs.regions",
+                              "shelfLifeDays", "storeSections", "spendLog", "spendRemoved", "pantryLog", "extraStopThreshold", "pickHistory", "staples", "tossedClearedAt", "mealNotes"]
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -228,41 +247,47 @@ final class SyncEngine {
         return d
     }()
 
-    private static func record(_ kind: String, _ localID: String, _ value: some Encodable, _ keys: SyncKeys) -> (String, LocalRecord)? {
-        guard let json = try? encoder.encode(value) else { return nil }
+    private static func record(_ kind: String, _ localID: String, _ value: some Encodable, _ keys: SyncKeys) throws -> (String, LocalRecord) {
+        let json = try encoder.encode(value)
         return (keys.serverID(kind, localID), LocalRecord(kind: kind, localID: localID, json: json, hash: SyncKeys.hash(json)))
     }
 
-    static func snapshot(_ context: ModelContext, _ keys: SyncKeys) -> [String: LocalRecord] {
+    /// Everything here now. Throws if any of it can't be read: a record left out would look deleted, and the deletion
+    /// would go to every device.
+    static func snapshot(_ context: ModelContext, _ keys: SyncKeys) throws -> [String: LocalRecord] {
         var out: [String: LocalRecord] = [:]
-        for i in (try? context.fetch(FetchDescriptor<ShoppingItem>())) ?? [] {
-            if case let (sid, r)? = record("shopping", i.syncID, ShoppingRecord(syncID: i.syncID, key: i.key, name: i.name, amounts: i.amounts,
-                haveIt: i.haveIt, bought: i.bought, recipes: i.recipes, addedAt: i.addedAt), keys) { out[sid] = r }
+        for i in try context.fetch(FetchDescriptor<ShoppingItem>()) {
+            let (sid, r) = try record("shopping", i.syncID, ShoppingRecord(syncID: i.syncID, key: i.key, name: i.name, amounts: i.amounts,
+                haveIt: i.haveIt, bought: i.bought, recipes: i.recipes, addedAt: i.addedAt), keys)
+            out[sid] = r
         }
-        for i in (try? context.fetch(FetchDescriptor<InventoryItem>())) ?? [] {
-            if case let (sid, r)? = record("inventory", i.syncID, InventoryRecord(syncID: i.syncID, key: i.key, name: i.name, boughtAt: i.boughtAt,
-                useWithinDays: i.useWithinDays, storage: i.storage, tip: i.tip, addedAt: i.addedAt, remaining: i.remaining), keys) { out[sid] = r }
+        for i in try context.fetch(FetchDescriptor<InventoryItem>()) {
+            let (sid, r) = try record("inventory", i.syncID, InventoryRecord(syncID: i.syncID, key: i.key, name: i.name, boughtAt: i.boughtAt,
+                useWithinDays: i.useWithinDays, storage: i.storage, tip: i.tip, addedAt: i.addedAt, remaining: i.remaining), keys)
+            out[sid] = r
         }
-        for k in (try? context.fetch(FetchDescriptor<KeptRecipe>())) ?? [] {
-            if case let (sid, r)? = record("kept", k.videoID, KeptRecord(videoID: k.videoID, snapshot: k.snapshot, snapshotAt: k.snapshotAt,
-                savedAt: k.savedAt, cookedDates: k.cookedDates.sorted(), plannedFor: k.plannedFor, plannedMeal: k.plannedMeal), keys) { out[sid] = r }
+        for k in try context.fetch(FetchDescriptor<KeptRecipe>()) {
+            let (sid, r) = try record("kept", k.videoID, KeptRecord(videoID: k.videoID, snapshot: k.snapshot, snapshotAt: k.snapshotAt,
+                savedAt: k.savedAt, cookedDates: k.cookedDates.sorted(), plannedFor: k.plannedFor, plannedMeal: k.plannedMeal), keys)
+            out[sid] = r
         }
         for key in settingKeys {
-            guard let value = UserDefaults.standard.object(forKey: key),
-                  let data = try? JSONSerialization.data(withJSONObject: ["v": SettingValue.toJSON(value)], options: [.sortedKeys]),
-                  let json = String(data: data, encoding: .utf8) else { continue }
-            if case let (sid, r)? = record("setting", key, SettingRecord(key: key, json: json), keys) { out[sid] = r }
+            guard let value = UserDefaults.standard.object(forKey: key) else { continue }
+            let data = try JSONSerialization.data(withJSONObject: ["v": SettingValue.toJSON(value)], options: [.sortedKeys])
+            let json = String(decoding: data, as: UTF8.self)
+            let (sid, r) = try record("setting", key, SettingRecord(key: key, json: json), keys)
+            out[sid] = r
         }
         return out
     }
 
     /// Writes a record from the other device here. Returns its local id.
-    private static func apply(kind: String, json: Data, _ context: ModelContext) -> String? {
+    private static func apply(kind: String, json: Data, _ context: ModelContext) throws -> String? {
         switch kind {
         case "shopping":
             guard let r = try? decoder.decode(ShoppingRecord.self, from: json) else { return nil }
             let id = r.syncID
-            let item = (try? context.fetch(FetchDescriptor<ShoppingItem>(predicate: #Predicate { $0.syncID == id })))?.first
+            let item = try context.fetch(FetchDescriptor<ShoppingItem>(predicate: #Predicate { $0.syncID == id })).first
                 ?? { let n = ShoppingItem(key: r.key, name: r.name); n.syncID = id; context.insert(n); return n }()
             item.key = r.key; item.name = r.name; item.amounts = r.amounts; item.haveIt = r.haveIt
             item.bought = r.bought; item.recipes = r.recipes; item.addedAt = r.addedAt
@@ -270,7 +295,7 @@ final class SyncEngine {
         case "inventory":
             guard let r = try? decoder.decode(InventoryRecord.self, from: json) else { return nil }
             let id = r.syncID
-            let item = (try? context.fetch(FetchDescriptor<InventoryItem>(predicate: #Predicate { $0.syncID == id })))?.first
+            let item = try context.fetch(FetchDescriptor<InventoryItem>(predicate: #Predicate { $0.syncID == id })).first
                 ?? { let n = InventoryItem(key: r.key, name: r.name); n.syncID = id; context.insert(n); return n }()
             item.key = r.key; item.name = r.name; item.boughtAt = r.boughtAt; item.useWithinDays = r.useWithinDays
             item.storage = r.storage; item.tip = r.tip; item.addedAt = r.addedAt; item.remaining = r.remaining
@@ -294,12 +319,12 @@ final class SyncEngine {
         }
     }
 
-    private static func delete(kind: String, localID: String, _ context: ModelContext) {
+    private static func delete(kind: String, localID: String, _ context: ModelContext) throws {
         switch kind {
         case "shopping":
-            for i in (try? context.fetch(FetchDescriptor<ShoppingItem>(predicate: #Predicate { $0.syncID == localID }))) ?? [] { context.delete(i) }
+            for i in try context.fetch(FetchDescriptor<ShoppingItem>(predicate: #Predicate { $0.syncID == localID })) { context.delete(i) }
         case "inventory":
-            for i in (try? context.fetch(FetchDescriptor<InventoryItem>(predicate: #Predicate { $0.syncID == localID }))) ?? [] { context.delete(i) }
+            for i in try context.fetch(FetchDescriptor<InventoryItem>(predicate: #Predicate { $0.syncID == localID })) { context.delete(i) }
         case "kept":
             if let k = context.kept(localID) { context.delete(k) }
         default:
@@ -370,6 +395,8 @@ enum SettingValue {
             return SyncedLog.merge(local: local, remote: remoteData,
                                    id: { (e: PantryLog.Entry) in "\(e.date.timeIntervalSince1970)|\(e.key)|\(e.outcome.rawValue)" },
                                    date: \.date, keep: { PantryLog.keep($0, clearedAt: cleared) })
+        case "spendRemoved":
+            return SpendLog.mergeRemoved(remote as? [String: Any] ?? [:])
         case "tossedClearedAt":
             // The later Clear Tossed wins.
             let mine = UserDefaults.standard.double(forKey: key)
@@ -491,6 +518,21 @@ struct SyncState: Codable {
     var cursor = 0
     var synced: [String: Synced] = [:]
     var dirtyAt: [String: Int64] = [:]
+    /// What each unsent change looked like when it was noticed. Optional: files from before 2026-12-24 don't have it.
+    var dirtyHash: [String: String]? = nil
+
+    /// A change not sent yet: dated now, unless it's the very change already noted.
+    mutating func mark(_ id: String, hash: String, at now: Int64) {
+        if dirtyAt[id] != nil, dirtyHash?[id] == nil || dirtyHash?[id] == hash { return }
+        dirtyAt[id] = now
+        dirtyHash = (dirtyHash ?? [:]).merging([id: hash]) { $1 }
+    }
+
+    /// Sent, or replaced by a newer one.
+    mutating func settle(_ id: String) {
+        dirtyAt[id] = nil
+        dirtyHash?[id] = nil
+    }
 
     private static var url: URL {
         let folder = URL.applicationSupportDirectory.appending(path: "Foooood", directoryHint: .isDirectory)
@@ -502,8 +544,8 @@ struct SyncState: Codable {
         (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(SyncState.self, from: $0) } ?? SyncState()
     }
 
-    func save() {
-        if let data = try? JSONEncoder().encode(self) { try? data.write(to: Self.url, options: .atomic) }
+    func save() throws {
+        try JSONEncoder().encode(self).write(to: Self.url, options: .atomic)
     }
 
     static func reset() {

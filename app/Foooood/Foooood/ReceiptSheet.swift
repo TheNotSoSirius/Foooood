@@ -215,14 +215,18 @@ struct ReceiptSheet: View {
     private func save() {
         guard case .review(let receipt) = phase else { return }
         let date = min(receiptDate(receipt) ?? .now, .now)
+        let onList = (try? context.fetch(FetchDescriptor<ShoppingItem>(predicate: #Predicate { !$0.bought }))) ?? []
+        var off = Set<PersistentIdentifier>()
         for (index, item) in receipt.items.enumerated() where item.food {
-            if keepAtHome.contains(index) {
-                context.addToInventory(name: item.key, key: ShoppingKey.make(item.key), boughtAt: date)
+            let key = ShoppingKey.make(item.key)
+            // Ticked off in the store, or this receipt was read before: it's already At Home from this trip.
+            if keepAtHome.contains(index), !context.hasInventory(like: key, boughtNear: date) {
+                context.addToInventory(name: item.key, key: key, boughtAt: date)
             }
             // Bought: off the shopping list.
-            let key = ShoppingKey.make(item.key)
-            let onList = (try? context.fetch(FetchDescriptor<ShoppingItem>(predicate: #Predicate { $0.key == key && !$0.bought }))) ?? []
-            for listed in onList { context.delete(listed) }
+            for listed in onList where IngredientMatch.same(listed.key, key) && off.insert(listed.persistentModelID).inserted {
+                context.delete(listed)
+            }
         }
         SpendLog.recordReceipt(store: receipt.storeName, date: date, items: receipt.items.filter(\.food))
         Task { await UseByReminders.requestPermissionIfNeeded() }

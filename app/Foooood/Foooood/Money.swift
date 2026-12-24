@@ -29,13 +29,40 @@ enum SpendLog {
         /// Below the average store price for the same thing (estimates only).
         let saved: Double?
         let fromReceipt: Bool
+        /// The same for every line of one receipt. nil: an estimate, or a receipt read before 2026-12-24.
+        var receiptID: UUID? = nil
     }
 
     private static let defaultsKey = "spendLog"
+    private static let removedKey = "spendRemoved"
+
+    /// Entries taken out: id → when (seconds). A mark, not just a delete: the log is combined between devices, so a
+    /// deleted entry would come back from the other one and be counted twice.
+    private static var removed: [String: Int] {
+        (UserDefaults.standard.dictionary(forKey: removedKey) ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
+    }
+
+    private static func recent(_ marks: [String: Int]) -> [String: Int] {
+        let cut = Int(Date.now.timeIntervalSince1970) - 430 * 86_400 // a month longer than the entries themselves are kept
+        return marks.filter { $0.value > cut }
+    }
+
+    /// Both devices' marks.
+    static func mergeRemoved(_ remote: [String: Any]) -> [String: Int] {
+        recent(removed.merging(remote.compactMapValues { ($0 as? NSNumber)?.intValue }) { max($0, $1) })
+    }
+
+    private static func remove(_ gone: [Entry]) {
+        guard !gone.isEmpty else { return }
+        let now = Int(Date.now.timeIntervalSince1970)
+        let marks = Dictionary(gone.map { ($0.id.uuidString, now) }) { a, _ in a }
+        UserDefaults.standard.set(recent(removed.merging(marks) { max($0, $1) }), forKey: removedKey)
+    }
 
     static var entries: [Entry] {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return [] }
-        return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+        let gone = removed
+        return ((try? JSONDecoder().decode([Entry].self, from: data)) ?? []).filter { gone[$0.id.uuidString] == nil }
     }
 
     private static func store(_ all: [Entry]) {
@@ -68,21 +95,40 @@ enum SpendLog {
     /// Unchecked by mistake: drop today's estimate for it.
     static func removeEstimate(key: String) {
         let today = Calendar.current.startOfDay(for: .now)
-        var all = entries
-        if let i = all.lastIndex(where: { $0.key == key && !$0.fromReceipt && $0.date >= today }) { all.remove(at: i) }
-        store(all)
+        if let entry = entries.last(where: { $0.key == key && !$0.fromReceipt && $0.date >= today }) { remove([entry]) }
+        store(entries)
     }
 
-    /// A receipt: what was really paid. Estimates for the same items within 3 days of it are replaced.
+    /// A receipt: what was really paid. Estimates for the same items within 3 days of it are replaced, and so is the
+    /// same receipt read before.
     static func recordReceipt(store storeName: String, date: Date, items: [ReceiptResponse.Item]) {
-        let keys = Set(items.map(\.key))
-        var all = entries.filter { e in
-            !(keys.contains(e.key) && !e.fromReceipt && abs(e.date.timeIntervalSince(date)) < 3 * 86_400)
+        let id = UUID()
+        let new = items.map {
+            Entry(date: date, key: ShoppingKey.make($0.key), name: $0.name, store: storeName, amount: $0.price, saved: nil, fromReceipt: true, receiptID: id)
         }
-        for item in items {
-            all.append(Entry(date: date, key: item.key, name: item.name, store: storeName, amount: item.price, saved: nil, fromReceipt: true))
+        let old = entries
+        let replaced = old.filter { e in
+            !e.fromReceipt && abs(e.date.timeIntervalSince(date)) < 3 * 86_400 && new.contains { IngredientMatch.same($0.key, e.key) }
         }
-        store(all)
+        remove(replaced + sameReceipt(as: new, in: old))
+        store(entries + new)
+    }
+
+    /// A receipt from that store and day with mostly the same lines (another photo can be read slightly differently).
+    private static func sameReceipt(as new: [Entry], in old: [Entry]) -> [Entry] {
+        guard let first = new.first else { return [] }
+        let candidates = old.filter { $0.fromReceipt && $0.store == first.store && Calendar.current.isDate($0.date, inSameDayAs: first.date) }
+        return Dictionary(grouping: candidates, by: \.receiptID).values.filter { lines in
+            // With only a few lines, the same prices can be chance: then the items must match too.
+            let few = max(lines.count, new.count) < 5
+            var left = lines
+            let shared = new.filter { line in
+                guard let i = left.firstIndex(where: { abs($0.amount - line.amount) < 0.005 && (!few || $0.key == line.key) }) else { return false }
+                left.remove(at: i)
+                return true
+            }.count
+            return Double(shared) >= 0.7 * Double(max(lines.count, new.count))
+        }.flatMap { $0 }
     }
 
     struct Month {

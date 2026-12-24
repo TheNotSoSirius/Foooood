@@ -88,9 +88,9 @@ struct StaplesView: View {
         case out
     }
 
-    /// "baby potato" At Home counts for the staple "potato" (one name ends with the other, on a word).
+    /// "baby potato" At Home counts for the staple "potato" ("sweet potato" doesn't).
     private func matches(_ a: String, _ b: String) -> Bool {
-        a == b || a.hasSuffix(" " + b) || b.hasSuffix(" " + a)
+        IngredientMatch.same(a, b)
     }
 
     private func status(_ name: String) -> Status {

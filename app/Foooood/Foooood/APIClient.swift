@@ -168,6 +168,7 @@ struct APIClient: Sendable {
         url.append(queryItems: [URLQueryItem(name: "since", value: String(since))])
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        Self.addDevice(&request)
         let (data, response) = try await session.data(for: request)
         return try decode(data, response)
     }
@@ -177,6 +178,7 @@ struct APIClient: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        Self.addDevice(&request)
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         request.httpBody = try encoder.encode(SyncPushBody(changes: changes))

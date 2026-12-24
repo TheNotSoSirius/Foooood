@@ -1189,3 +1189,23 @@ Claude/API use beyond the owner's).
   byte for byte. RULE: any setting stored as encoded Data that syncs must use SyncedLog.encode. One updated device is enough to stop it.
   * Known, not fixed: the spending log is merged as a union, so an estimate removed on one device (unchecking an item, or a receipt replacing
     it) can come back from the other one and be counted twice.
+- 2026-12-24 REVIEW FIXES BUILT (whole-codebase review; the 8 serious findings. Not committed or deployed yet; no migration).
+  DEPLOY ORDER: put the new app on every device FIRST, then deploy the Worker. Older builds don't say which device they are when syncing, so
+  the new Worker refuses their sync ("Update Foooood on this device to keep syncing"); nothing is lost, it resumes after the update.
+  * NO MEAT: a vegetable beside a meat word no longer excuses it ("Paneer Chicken", "Veg Fish Fry" got through). Only "vegetarian/vegan/mock/
+    without X" and mince words ("soya keema") are allowed; "Veg Mutton" is now hidden. Claude's own ingredient list is checked again when a
+    recipe is saved AND when it's shown (recipeHasMeat, dropMeat). Flyers, /v1/deals and receipts use the strict product filter;
+    marshmallows, gummies, Jell-O, Worcestershire and Caesar products are hidden.
+  * units.ts: ".75 oz", "1 lb 4 oz", "8 ct 1.5 oz", "12 oz can, 6 ct", "26g Protein … 14 fl oz". A saved product whose size is now read
+    differently is corrected the next time its store is read.
+  * sync.ts: change numbers and records are saved in ONE batch (never split them: a device pulling in between missed records for good).
+    checkAccess: a household's space only for devices still in it; paused households stop syncing.
+  * SyncEngine: snapshot() THROWS when anything can't be read (a missing record means "deleted" to every device; never use try? there). A
+    device that lost everything fetches it again (storeWasLost). Unsent changes are stored before contacting the server, with their time.
+  * At home = in At Home. PantryMemory is only salt, water and ice; the old "pantryKeys" setting is no longer used. IngredientMatch.swift decides
+    if two names are the same item ("baby potato" yes, "sweet potato", "coconut milk" no): use it, never hasSuffix.
+  * Receipts: no second At Home row within 3 days, the same receipt replaces itself, estimates match by IngredientMatch. SpendLog removals are
+    marks ("spendRemoved", synced), so a removed estimate no longer comes back from the other device.
+  * Still open from the review: privacy texts, "Not This"/receipts/Update Prices/watch list shared between households, 4-digit check number,
+    REQUIRE_DEVICE isn't in wrangler.jsonc, re-sent prices stamped as new, spending log size limit (~1,970 entries stops sync).
+  * Testing app code outside the app: stub every SecItem call first, or macOS asks for the real sync key.

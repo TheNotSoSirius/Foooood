@@ -2,8 +2,8 @@
 //  AddToListSheet.swift
 //  Foooood
 //
-//  Phase 3 / S1: pick which of a recipe's ingredients go on the shopping list. Optional ingredients and ones the
-//  owner usually has at home (PantryMemory) start unticked; everything else starts ticked.
+//  Phase 3 / S1: pick which of a recipe's ingredients go on the shopping list. Optional ingredients and ones that
+//  are At Home (KitchenStock) start unticked; everything else starts ticked.
 //
 
 import SwiftData
@@ -18,15 +18,14 @@ struct AddToListSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var picked: Set<Int>
+    /// Ingredients that are At Home now (or are salt, water…).
+    @State private var atHome: Set<Int>?
 
     init(recipeTitle: String, ingredients: [Recipe.Ingredient], onAdded: @escaping (Int) -> Void = { _ in }) {
         self.recipeTitle = recipeTitle
         self.ingredients = ingredients
         self.onAdded = onAdded
-        let pantry = PantryMemory.keys
-        _picked = State(initialValue: Set(ingredients.indices.filter { i in
-            !ingredients[i].optional && !pantry.contains(ShoppingKey.make(ingredients[i].name))
-        }))
+        _picked = State(initialValue: Set(ingredients.indices.filter { !ingredients[$0].optional }))
     }
 
     var body: some View {
@@ -45,7 +44,7 @@ struct AddToListSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(ingredient.text)
                                         .foregroundStyle(.primary)
-                                    if let note = note(for: ingredient) {
+                                    if let note = note(for: index) {
                                         Text(note)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -62,6 +61,13 @@ struct AddToListSheet: View {
                 }
             }
             .navigationTitle("Add to List")
+            .onAppear {
+                guard atHome == nil else { return }
+                let stock = KitchenStock((try? context.fetch(FetchDescriptor<InventoryItem>())) ?? [])
+                let have = Set(ingredients.indices.filter { stock.isAtHome(ingredients[$0].name) })
+                atHome = have
+                picked.subtract(have)
+            }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -86,9 +92,9 @@ struct AddToListSheet: View {
         #endif
     }
 
-    private func note(for ingredient: Recipe.Ingredient) -> String? {
-        if PantryMemory.contains(ShoppingKey.make(ingredient.name)) { return "Usually at home" }
-        if ingredient.optional { return "Optional" }
+    private func note(for index: Int) -> String? {
+        if atHome?.contains(index) == true { return "At home" }
+        if ingredients[index].optional { return "Optional" }
         return nil
     }
 
@@ -97,7 +103,7 @@ struct AddToListSheet: View {
             let ingredient = ingredients[index]
             let item = context.addToShoppingList(name: ingredient.name, quantity: ingredient.quantity,
                                                  unit: ingredient.unit, recipe: recipeTitle)
-            // Ticked on purpose: needed this time, even if it's usually at home.
+            // Ticked on purpose: needed this time, even if there's some at home.
             item?.haveIt = false
         }
         onAdded(picked.count)
@@ -107,5 +113,5 @@ struct AddToListSheet: View {
 
 #Preview {
     AddToListSheet(recipeTitle: FeedVideo.sampleRecipe.title, ingredients: FeedVideo.sampleRecipe.ingredients)
-        .modelContainer(for: ShoppingItem.self, inMemory: true)
+        .modelContainer(for: [ShoppingItem.self, InventoryItem.self], inMemory: true)
 }

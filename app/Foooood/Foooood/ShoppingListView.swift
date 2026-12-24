@@ -269,9 +269,8 @@ struct ShoppingListView: View {
     }
 
     /// "Have It": off the list and into At Home (once; tap it there to set when it was bought).
-    /// Remembered, so it starts unticked next time a recipe's ingredients are added.
+    /// While it's there, it starts unticked when a recipe's ingredients are added.
     private func haveIt(_ item: ShoppingItem) {
-        PantryMemory.set(item.key, haveIt: true)
         if !context.hasInventory(key: item.key) {
             context.addToInventory(name: item.name, key: item.key)
             Task { await UseByReminders.requestPermissionIfNeeded() }

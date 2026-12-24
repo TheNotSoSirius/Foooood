@@ -39,16 +39,16 @@ struct KitchenStock {
 
     var isEmpty: Bool { homeKeys.isEmpty }
 
-    /// "baby potato" matches "potato", "fresh cilantro" matches "cilantro" (one ends with the other, on a word).
+    /// "baby potato" matches "potato", "fresh cilantro" matches "cilantro"; "coconut milk" isn't "milk" (IngredientMatch).
     private func homeItem(for ingredient: String) -> InventoryItem? {
         let key = ShoppingKey.make(ingredient)
         if let exact = homeKeys[key] { return exact }
-        return homeKeys.first { home, _ in key.hasSuffix(" " + home) || home.hasSuffix(" " + key) }?.value
+        return homeKeys.filter { IngredientMatch.same($0.key, key) }.values.min { $0.useBy < $1.useBy }
     }
 
     private func isStaple(_ ingredient: String) -> Bool {
         let key = ShoppingKey.make(ingredient)
-        return staples.contains(key) || staples.contains { key.hasSuffix(" " + $0) }
+        return staples.contains { IngredientMatch.same($0, key) }
     }
 
     /// At Home (or a staple you always have), for the house icon next to a recipe's ingredient.
@@ -324,13 +324,12 @@ enum DishIndex {
         UserDefaults.standard.set(data, forKey: defaultsKey)
     }
 
-    /// A dish that uses one of these items (whole-word match at the end, like KitchenStock).
+    /// A dish that uses one of these items (matched like KitchenStock).
     static func dish(using keys: [String]) -> String? {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
               let dishes = try? JSONDecoder().decode([Dish].self, from: data) else { return nil }
-        let wanted = Set(keys)
         return dishes.first { dish in
-            dish.keys.contains { k in wanted.contains(k) || wanted.contains { k.hasSuffix(" " + $0) } }
+            dish.keys.contains { k in keys.contains { IngredientMatch.same(k, $0) } }
         }?.title
     }
 }

@@ -4,8 +4,8 @@
 //
 //  Phase 3 / S1: the shopping list, stored on this device with SwiftData.
 //  One row per ingredient ("potato"), however many recipes need it: amounts with the same kind of unit are added up
-//  (500 g + 1 kg = 1.5 kg), others are listed side by side (2 cups + 1 tbsp). "Have it" items stay on the list but
-//  aren't bought; the app remembers them (PantryMemory) so they start as "Have it" next time.
+//  (500 g + 1 kg = 1.5 kg), others are listed side by side (2 cups + 1 tbsp). "Have It" moves an item
+//  to At Home.
 //
 
 import Foundation
@@ -94,22 +94,11 @@ enum ShoppingKey {
     }
 }
 
-/// Items the owner marked "Have it" before: they start as "Have it" when added again.
+/// What every kitchen has, so it's never bought for a recipe. Anything else is at home only while it's in At Home:
+/// until 2026-12-24 one "Have It" put an item here for good, and it stayed "at home" after it was used up.
 enum PantryMemory {
-    private static let defaultsKey = "pantryKeys"
-    private static let starters: Set<String> = ["salt", "water", "ice"]
-
-    static var keys: Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: defaultsKey) ?? Array(starters))
-    }
-
-    static func contains(_ key: String) -> Bool { keys.contains(key) }
-
-    static func set(_ key: String, haveIt: Bool) {
-        var k = keys
-        if haveIt { k.insert(key) } else { k.remove(key) }
-        UserDefaults.standard.set(Array(k).sorted(), forKey: defaultsKey)
-    }
+    static let keys: Set<String> = ["salt", "water", "ice"]
+    static func contains(_ key: String) -> Bool { keys.contains { IngredientMatch.same($0, key) } }
 }
 
 extension ModelContext {
