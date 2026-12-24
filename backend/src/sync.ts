@@ -51,24 +51,31 @@ export async function push(db: D1Database, space: string, body: { changes?: unkn
   const raw = Array.isArray(body.changes) ? (body.changes as Record<string, unknown>[]) : null;
   if (!raw || raw.length > MAX_CHANGES) throw new FlyerError(400, `changes must be a list of at most ${MAX_CHANGES}`);
   const changes = raw.map(validChange);
-  const now = new Date().toISOString();
-  const row = await db
-    .prepare(
-      `INSERT INTO sync_spaces (space, seq, records, created_at, last_seen) VALUES (?1, 0, 0, ?2, ?2)
-       ON CONFLICT(space) DO UPDATE SET last_seen = excluded.last_seen
-       RETURNING records`
-    )
-    .bind(space, now)
-    .first<{ records: number }>();
-  if ((row?.records ?? 0) + changes.length > MAX_RECORDS) throw new FlyerError(413, "too many synced records");
   if (!changes.length) return { seq: await currentSeq(db, space), accepted: 0 };
+  const now = new Date().toISOString();
 
-  // Reserve a block of change numbers in one step, so two devices pushing at once never share a number.
+  // How many of these are new records (one row read per change, instead of counting the whole space every time).
+  const keys = [...new Set(changes.map((c) => JSON.stringify([c.kind, c.id])))];
+  const known = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM json_each(?2) j
+        WHERE EXISTS (SELECT 1 FROM sync_records r WHERE r.space = ?1 AND r.kind = json_extract(j.value, '$[0]') AND r.id = json_extract(j.value, '$[1]'))`
+    )
+    .bind(space, `[${keys.join(",")}]`)
+    .first<{ n: number }>();
+  const added = keys.length - (known?.n ?? 0);
+  // One write: reserve a block of change numbers (so two devices pushing at once never share one) and count the new records.
   const reserved = await db
-    .prepare("UPDATE sync_spaces SET seq = seq + ?2 WHERE space = ?1 RETURNING seq")
-    .bind(space, changes.length)
+    .prepare(
+      `INSERT INTO sync_spaces (space, seq, records, created_at, last_seen) VALUES (?1, ?2, ?3, ?4, ?4)
+       ON CONFLICT(space) DO UPDATE SET seq = seq + excluded.seq, records = records + excluded.records, last_seen = excluded.last_seen
+         WHERE sync_spaces.records + excluded.records <= ?5
+       RETURNING seq`
+    )
+    .bind(space, changes.length, added, now, MAX_RECORDS)
     .first<{ seq: number }>();
-  const last = reserved?.seq ?? changes.length;
+  if (!reserved) throw new FlyerError(413, "too many synced records");
+  const last = reserved.seq;
   const first = last - changes.length + 1;
   const stmts = changes.map((c, i) =>
     db
@@ -82,10 +89,6 @@ export async function push(db: D1Database, space: string, body: { changes?: unkn
   );
   const results = await db.batch(stmts);
   const accepted = results.reduce((n, r) => n + (r.meta?.changes ? 1 : 0), 0);
-  await db
-    .prepare("UPDATE sync_spaces SET records = (SELECT COUNT(*) FROM sync_records WHERE space = ?1) WHERE space = ?1")
-    .bind(space)
-    .run();
   return { seq: last, accepted };
 }
 
@@ -106,7 +109,9 @@ export async function pull(db: D1Database, space: string, sinceRaw: string | nul
   const records = rows.results.slice(0, PULL_LIMIT).map((r) => ({ ...r, deleted: r.deleted === 1 }));
   const seq = records.length ? records[records.length - 1].seq : since;
   if (records.length) {
-    await db.prepare("UPDATE sync_spaces SET last_seen = ?2 WHERE space = ?1").bind(space, new Date().toISOString()).run();
+    // Once a day is enough to know a space is in use.
+    const now = new Date().toISOString();
+    await db.prepare("UPDATE sync_spaces SET last_seen = ?2 WHERE space = ?1 AND last_seen < ?3").bind(space, now, now.slice(0, 10)).run();
   }
   return { records, seq, more };
 }

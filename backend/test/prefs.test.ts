@@ -31,7 +31,7 @@ ok(parsePrefs(new URLSearchParams("max_minutes=abc")).maxMinutes === null, "bad 
 
 // ---- D1 stand-in
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql", "0031_current_price.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql", "0031_current_price.sql", "0032_recipe_ingredients_json.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -64,13 +64,9 @@ const add = (ch: string, title: string, o: { minutes?: number; region?: string |
   raw.prepare(
     `INSERT INTO recipes (video_id, title, diet, course, total_minutes, region, watch_only, steps_json) VALUES (?, ?, 'vegetarian', 'main', ?, ?, 0, '[]')`
   ).run(id, title, o.minutes ?? 40, o.region ?? null);
-  const rid = (raw.prepare("SELECT id FROM recipes WHERE video_id = ?").get(id) as any).id;
-  (o.ingredients ?? []).forEach((ing, i) => {
-    raw.prepare("INSERT OR IGNORE INTO ingredients (normalized_name) VALUES (?)").run(ing);
-    raw.prepare(
-      `INSERT INTO recipe_ingredients (recipe_id, position, ingredient_id, raw_text) VALUES (?, ?, (SELECT id FROM ingredients WHERE normalized_name = ?), ?)`
-    ).run(rid, i + 1, ing, `1 cup ${ing}`);
-  });
+  raw.prepare("UPDATE recipes SET ingredients_json = ? WHERE video_id = ?").run(
+    JSON.stringify((o.ingredients ?? []).map((name) => ({ name, text: `1 cup ${name}`, quantity: null, unit: null, optional: 0 }))), id
+  );
   return id;
 };
 const yflMushroom = add(YFL, "Mushroom Do Pyaza", { ingredients: ["mushroom", "onion"] });

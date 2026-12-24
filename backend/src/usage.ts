@@ -4,6 +4,7 @@
 
 import { HOUSEHOLD_CAPS, HouseholdError, type DeviceAuth } from "./household";
 import { ptDay, quotaToday } from "./quota";
+import { DB_READS_PER_DAY, readsToday } from "./reads";
 import { DB_WRITES_PER_DAY, writesToday } from "./writes";
 import { HOUSEHOLD_CHANNEL_LIMIT } from "./scope";
 
@@ -64,6 +65,7 @@ export async function ownerUsage(db: D1Database, auth: DeviceAuth | null, caps: 
   const meters = [
     { key: "youtube_units", label: "YouTube reads", used: q.units, limit: YOUTUBE_UNITS_PER_DAY },
     { key: "youtube_searches", label: "YouTube searches", used: q.search, limit: YOUTUBE_SEARCHES_PER_DAY },
+    { key: "db_reads", label: "Database rows read", used: await readsToday(db), limit: DB_READS_PER_DAY },
     { key: "db_writes", label: "Prices saved (database rows)", used: await writesToday(db), limit: DB_WRITES_PER_DAY },
     { key: "claude_recipes", label: "Recipe reads (Claude)", used: q.claude, limit: num(caps.recipe, 150) },
     { key: "claude_match", label: "Price matching (Claude)", used: q.match, limit: num(caps.match, 40) },

@@ -1165,4 +1165,15 @@ Claude/API use beyond the owner's).
   * Measured in Cloudflare's local database, round 1 → round 2, 6,000 products: 500 changed prices 2,017 → 1,017 rows written; new products
     42,139 → 30,139 written; saving unchanged prices 180,006 → 18,012 read; building the price list 36,004 → 6,011 read.
   * Tests that insert price_observations by hand call useNewestPrices(raw) (test/newest.ts) afterwards.
-  Next: round 3 (sync recount, ingredients with the recipe, view counts, rows read on the Usage screen).
+- 2026-12-23 USING THE DATABASE LESS, round 3 BUILT (needs migrations 0030-0032, then deploy; not live yet).
+  * Sync: a push counts only its own records (it used to recount the whole space), and makes one write to sync_spaces instead of three.
+    A pull marks the space as used once a day.
+  * recipes.ingredients_json holds a recipe's ingredients (migration 0032). recipe_ingredients and ingredients get no new rows; a recipe
+    without a list still falls back to them. Drop both, with price_observations, in a later migration once live results are compared.
+  * View counts from the feeds are saved only after moving 5% or more (uploads.ts).
+  * src/reads.ts: every request and cron run goes through counted(env.DB). Usage shows "Database rows read" out of 5,000,000 a day (our own
+    alarm line, not Cloudflare's limit; warns at 80%, Usage screen and Tonight's bar). Counts are saved per ~5,000 rows, so the number is
+    slightly low. Queries run by hand with wrangler are NOT counted: use `wrangler d1 insights`.
+  * GUARD: test/reads.test.ts fails if an everyday request reads a big table whole. Add new everyday endpoints to its list.
+  * Measured in Cloudflare's local database, round 2 → round 3: Tonight with 150 recipes 5,043 → 1,524 rows read; syncing one change
+    in a 2,000-record household 2,006 → 5 read, 5 → 3 written.
