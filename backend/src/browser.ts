@@ -9,6 +9,8 @@
 
 import { imageUrl, normTerm, PRODUCT_REWRITE_DAYS, recentPrices, unchanged } from "./collect";
 import { batchWithin, PRICE_WRITES, resetTime, writesToday } from "./writes";
+import { queueName } from "./items";
+import { priceListChanged } from "./pricelist";
 import { isNonVegProduct } from "./diet";
 import { parseSize, Size, unitPrice } from "./units";
 
@@ -230,6 +232,7 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
 
   const at = now.toISOString();
   const stmts: D1PreparedStatement[] = []; // product + price pairs
+  const saving: { name: string; isNew: boolean }[] = []; // one per pair in `stmts`
   const rewriteBefore = new Date(now.getTime() - PRODUCT_REWRITE_DAYS * 86400000).toISOString();
   const seen = new Set<string>();
   const recent = raw.length ? await recentPrices(db, job.store_id, now) : new Map();
@@ -253,6 +256,7 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
     accepted++;
     const inStock = typeof it.in_stock === "boolean" ? (it.in_stock ? 1 : 0) : null;
     if (unchanged(recent.get(pid), { name, size_text: text, image_url: imageUrl(it.image_url), term, price, regular_price: regular, in_stock: inStock })) continue;
+    saving.push({ name, isNew: recent.get(pid)?.name !== name });
     stmts.push(
       db
         .prepare(
@@ -281,7 +285,11 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
   const usable = accepted > 0;
   // The section a run stopped in isn't saved (finished sections already were, as "partial").
   const saves = body.status === "partial" || body.status === "ok";
-  const deferred = saves ? (await batchWithin(db, stmts, PRICE_WRITES)) / 2 : 0;
+  const deferred = saves ? (await batchWithin(db, stmts, PRICE_WRITES, priceListChanged(db))) / 2 : 0;
+  if (saves) {
+    const names = saving.slice(0, saving.length - deferred).filter((s) => s.isNew).map((s) => s.name);
+    await batchWithin(db, [...new Set(names)].map((n) => queueName(db, n)), PRICE_WRITES);
+  }
   accepted -= deferred;
   if (deferred) {
     // The day's budget for saving prices is used up: end the read here (the extension's next section is refused, so it

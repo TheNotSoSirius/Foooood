@@ -1119,3 +1119,21 @@ Claude/API use beyond the owner's).
   target (iOS+macOS), version 1.0, bump CURRENT_PROJECT_VERSION each upload. Beta App Review needs a household
   invite code (7 days, made on the MacBook) in Review Notes; remove the reviewer's household afterwards.
   After the public link is approved: set AppConfig.installURL (Config.swift).
+- 2026-12-23 (8:20 PM) Cloudflare upgraded to WORKERS PAID ($5/month) by the owner. The app's own daily saving limits (writes.ts) are still
+  the free-plan ones (owner: not now).
+- 2026-12-23 USING THE DATABASE LESS, round 1 BUILT (owner's ask; needs migration 0030, then deploy; not live yet). Measured that day,
+  without the 146-million-row mistake: 4.5 million rows read (price list 46%, product naming 30%) and 120,000 written (prices 82%).
+  * src/pricelist.ts: the finished price list (every product + deal with its item name, gzip) is kept in KV (binding PRICE_LIST, created by
+    the first deploy, which writes its id into wrangler.jsonc: commit that). Version = <deploy id>.<price_list.changes>.<Chicago day>.
+    RULE: anything that saves prices, deals or product names must add priceListChanged(db) to the SAME batch. The next load after a
+    change builds a new list, so nothing outdated is ever shown; KV down or empty = built from the database. The meat filter runs when
+    the list is built AND on every use. Used by /v1/catalog, /v1/match, /v1/plan.
+  * /v1/catalog sends an ETag; URLSession asks "still this version?" by itself (304, no download), so no app change was needed.
+  * name_queue: new or renamed products wait there for Claude, so the 30-minute run reads a few rows when there's nothing to do.
+    Once a day it still looks through every product for any that slipped past (queueMissingNames).
+  * Tests: test/pricelist.test.ts. Local try-out needs a wrapper entry (`export { default } from ".../src/index"`): local workerd refuses
+    index.ts's exported cron strings.
+  Next: round 2 (current price on the product row, unchanged prices rewritten every 25 days not 7, look up only the products being
+  saved, drop unneeded indexes), round 3 (sync recount, ingredients with the recipe, view counts, rows read on the Usage screen).
+  Four indexes were added to the live database by hand and are in no migration (owner: leave it): idx_products_updated_at,
+  idx_item_names_source_grp, idx_item_names_meat, idx_recipe_ing_recipe_pos.

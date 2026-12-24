@@ -42,6 +42,7 @@ import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
 import { catalog, matchItems, saveFeedback } from "./shop";
 import { nameItems } from "./items";
 import { makePlan } from "./plan";
+import { priceListState, type PriceListStore } from "./pricelist";
 import { shelfLife } from "./shelf";
 import { readReceipt } from "./receipt";
 import { pull, push, spaceOf } from "./sync";
@@ -67,7 +68,13 @@ export interface Env {
   PUSH_SECRET?: string;
   /** This Worker's address, for the hub's callback (default: the workers.dev address). */
   PUBLIC_URL?: string;
+  /** Keeps the finished price list (pricelist.ts). Unset: it's built from the database on every load. */
+  PRICE_LIST?: KVNamespace;
+  /** This deploy's id: a new deploy builds a new price list. */
+  VERSION?: WorkerVersionMetadata;
 }
+
+const priceStore = (env: Env): PriceListStore => ({ kv: env.PRICE_LIST, deploy: env.VERSION?.id });
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
   key: env.ANTHROPIC_API_KEY,
@@ -341,10 +348,10 @@ async function route(request: Request, env: Env): Promise<Response> {
       }
       try {
         if (url.pathname === "/v1/match/feedback") return json(await saveFeedback(env.DB, body));
-        if (url.pathname === "/v1/plan") return json(await makePlan(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match") }));
+        if (url.pathname === "/v1/plan") return json(await makePlan(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match"), list: priceStore(env) }));
         if (url.pathname === "/v1/shelf-life") return json(await shelfLife(env.DB, body, { ...claudeConfig(env), dailyCap: env.SHELF_DAILY_CAP, allow: askClaudeFor(env.DB, device, "shelf") }));
         if (url.pathname === "/v1/receipt") return json(await readReceipt(env.DB, body, { ...claudeConfig(env), dailyCap: env.RECEIPT_DAILY_CAP }));
-        return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match") }));
+        return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match"), list: priceStore(env) }));
       } catch (e) {
         if (e instanceof FlyerError) return json({ error: "bad_request", message: e.message }, e.status);
         throw e;
@@ -391,9 +398,15 @@ async function route(request: Request, env: Env): Promise<Response> {
       switch (url.pathname) {
         case "/v1/stores":
           return json(await storesStatus(env.DB));
-        case "/v1/catalog":
+        case "/v1/catalog": {
           // The Shopping tab: every current price at every store. Compact JSON (it's a few thousand rows).
-          return new Response(JSON.stringify(await catalog(env.DB)), { headers: { "content-type": "application/json; charset=utf-8" } });
+          // The app keeps its copy and asks "still this version?" (If-None-Match, done by URLSession): then 304, no download.
+          const etag = `"${(await priceListState(env.DB, priceStore(env))).version}"`;
+          const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-cache", etag };
+          const has = (request.headers.get("if-none-match") ?? "").split(",").map((t) => t.trim().replace(/^W\//, ""));
+          if (has.includes(etag)) return new Response(null, { status: 304, headers });
+          return new Response(JSON.stringify(await catalog(env.DB, priceStore(env))), { headers });
+        }
         case "/v1/deals":
           return json(await listDeals(env.DB, url.searchParams.get("store")));
         case "/v1/prices":

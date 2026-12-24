@@ -9,6 +9,8 @@
 // Flyer stores (Patel Brothers) send `deals` + `flyers` instead of term prices; see src/flyer.ts.
 
 import { batchWithin, PRICE_WRITES } from "./writes";
+import { queueName } from "./items";
+import { priceListChanged } from "./pricelist";
 import { isNonVegProduct } from "./diet";
 import { parseSize, unitPrice } from "./units";
 import { apiDeal, dealsForTerm, dealStatements, DealIn, FlyerIn, knownFlyers } from "./flyer";
@@ -144,6 +146,7 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
   let accepted = 0;
   const rejected: string[] = [];
   const prices: D1PreparedStatement[] = []; // product + price pairs, saved within the day's write budget
+  const saving: { name: string; isNew: boolean }[] = []; // one per pair in `prices`
   const stmts: D1PreparedStatement[] = [];
   const rewriteBefore = new Date(Date.now() - PRODUCT_REWRITE_DAYS * 86400000).toISOString();
   const recent = rawItems.length ? await recentPrices(db, store.id) : new Map<string, Seen>();
@@ -165,6 +168,7 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
     accepted++;
     const inStock = typeof it.in_stock === "boolean" ? (it.in_stock ? 1 : 0) : null;
     if (unchanged(recent.get(pid), { name, size_text: sizeText, image_url: imageUrl(it.image_url), term: normTerm(term), price, regular_price: money(it.regular_price), in_stock: inStock })) continue;
+    saving.push({ name, isNew: recent.get(pid)?.name !== name });
     prices.push(
       db
         .prepare(
@@ -192,11 +196,15 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
   }
 
   // Past the day's budget the rest is left out: the collector keeps it and sends it again on its next run.
-  const deferred = (await batchWithin(db, prices, PRICE_WRITES)) / 2;
+  const deferred = (await batchWithin(db, prices, PRICE_WRITES, priceListChanged(db))) / 2;
   accepted -= deferred;
 
   const flyerPart = dealStatements(db, store.id, runId, rawFlyers, rawDeals, now);
   stmts.push(...flyerPart.stmts);
+  if (flyerPart.accepted) stmts.push(priceListChanged(db));
+  // New names wait for Claude (naming + meat check).
+  const newNames = [...saving.slice(0, saving.length - deferred).filter((s) => s.isNew).map((s) => s.name), ...flyerPart.names];
+  await batchWithin(db, [...new Set(newNames)].map((n) => queueName(db, n)), PRICE_WRITES);
   rejected.push(...flyerPart.rejected);
 
   // Store health: "ok" also needs at least one price, otherwise a silently broken adapter looks healthy.

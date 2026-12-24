@@ -8,6 +8,7 @@
 
 import { FlyerError } from "./flyer";
 import { Candidate, matchItems } from "./shop";
+import type { PriceListStore } from "./pricelist";
 import { parseSize } from "./units";
 
 const MAX_STORES_IN_SEARCH = 8; // 2^8 subsets: instant
@@ -157,7 +158,7 @@ const storeOf = (best: Map<string, Map<string, PlanLine>>, line: PlanLine) => {
 export async function makePlan(
   db: D1Database,
   body: { items?: unknown; threshold?: unknown },
-  cfg: { key: string; model?: string; dailyCap?: string | number; allow?: () => Promise<boolean> }
+  cfg: { key: string; model?: string; dailyCap?: string | number; allow?: () => Promise<boolean>; list?: PriceListStore }
 ) {
   const threshold = typeof body.threshold === "number" && body.threshold >= 0 && body.threshold <= 100 ? body.threshold : 5;
   if (!Array.isArray(body.items) || body.items.length === 0) throw new FlyerError(400, "items are required");

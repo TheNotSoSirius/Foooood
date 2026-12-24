@@ -1,8 +1,8 @@
 // Shopping tab grouping: product names → plain items (Claude once, kept), fallback cleaning, best store per item.
 import Database from "better-sqlite3";
 import { readFileSync } from "node:fs";
-import { canonName, fallbackItem, nameItems } from "../src/items";
-import { catalog, groupItem, pickCandidates, type Candidate } from "../src/shop";
+import { canonName, fallbackItem, nameItems as nameQueued, queueMissingNames } from "../src/items";
+import { catalog, groupItem, pickCandidates, rowSection, type Candidate } from "../src/shop";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 let failures = 0;
@@ -11,7 +11,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -26,6 +26,9 @@ const stmt = (sql: string, params: unknown[] = []): any => ({
   },
 });
 const DB = { prepare: (sql: string) => stmt(sql), batch: async (x: any[]) => raw.transaction(() => x.map((s) => s._run()))() } as unknown as D1Database;
+
+// Products here are inserted by hand, so look for new names first (in the app: when they're saved, and once a day).
+const nameItems = async (db: D1Database, cfg: { key: string; dailyCap?: number }) => (await queueMissingNames(db), nameQueued(db, cfg));
 
 let calls: any[] = [];
 let answer: (lines: string[]) => any = () => ({ items: [] });
@@ -96,12 +99,14 @@ const main = async () => {
   ok(stop?.source === "fallback" && stop.attempts === 1 && calls.length === 2, "bad answer → saved as a stopgap, not as Claude's name");
   await nameItems(DB, { key: "k", dailyCap: 5 });
   ok(calls.length === 2, "…not sent again right away");
-  raw.exec("UPDATE item_names SET decided_at = '2000-01-01' WHERE name_norm = 'mystery thing'");
+  raw.exec("UPDATE name_queue SET try_after = '2000-01-01' WHERE name_norm = 'mystery thing'");
   await nameItems(DB, { key: "k", dailyCap: 5 });
   ok(calls.length === 3, "…but tried again after 6 hours");
-  raw.exec("UPDATE item_names SET decided_at = '2000-01-01', attempts = 3 WHERE name_norm = 'mystery thing'");
+  raw.exec("UPDATE item_names SET attempts = 2 WHERE name_norm = 'mystery thing'; UPDATE name_queue SET try_after = '2000-01-01' WHERE name_norm = 'mystery thing'");
   await nameItems(DB, { key: "k", dailyCap: 5 });
-  ok(calls.length === 3, "…and given up on after 3 tries");
+  ok(calls.length === 4 && !raw.prepare("SELECT 1 FROM name_queue WHERE name_norm = 'mystery thing'").get(), "…a third time, then it leaves the queue");
+  await nameItems(DB, { key: "k", dailyCap: 5 });
+  ok(calls.length === 4, "…and given up on after 3 tries");
   // Later batches see the basic items already in use, and Claude's names are saved in one spelling
   add(7, "aldi", "Brussels Sprouts 12 oz");
   answer = (lines) => ({ items: lines.map((l) => ({ id: l.split(":")[0], item: "Brussel Sprouts", group: "Brussel Sprouts", organic: false, meat: false })) });
@@ -177,6 +182,11 @@ const main = async () => {
   ok(g.stores.map((s) => s.store_id).join(",") === "woodmans,aldi,walmart", `stores by cost per kg, per-each store last (${g.stores.map((s) => s.store_id)})`);
   ok(g.stores[0].best.name === "Yellow Onion Bag 5 lb", "each store's cheapest per kg option");
   ok(g.options.length === 4 && g.section === "vegetables", "all options kept, section");
+  const from = (...parts: [string, number][]) => parts.flatMap(([section, n]) => Array.from({ length: n }, () => ({ section })));
+  ok(rowSection(from(["icecream", 60], ["vegetables", 1])) === "icecream", "one stray ice cream bar in the vegetable aisle doesn't make ice cream a vegetable");
+  ok(rowSection(from(["dairy", 397], ["snacks", 7], ["vegetables", 2])) === "dairy", "cheese stays in dairy");
+  ok(rowSection(from(["vegetables", 8], ["frozen", 20], ["produce", 2])) === "vegetables", "a real share of fresh ones keeps the row in vegetables");
+  ok(rowSection([]) === "other", "no products: other");
 
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);

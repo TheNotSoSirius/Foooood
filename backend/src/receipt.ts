@@ -6,6 +6,8 @@
 
 import { callTool, FlyerError } from "./flyer";
 import { addQuota, quotaToday } from "./quota";
+import { queueName } from "./items";
+import { priceListChanged } from "./pricelist";
 import { cleanKey } from "./shop";
 import { parseSize, unitPrice } from "./units";
 
@@ -134,7 +136,9 @@ export async function readReceipt(
       );
       saved++;
     }
-    for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+    const names = [...new Set(items.filter((i) => i.food).map((i) => i.name))];
+    for (let i = 0; i < stmts.length; i += 100) await db.batch([...stmts.slice(i, i + 100), priceListChanged(db)]);
+    if (saved) await db.batch(names.map((n) => queueName(db, n)));
   }
 
   return { store, store_name: text(input.store_name, 80) ?? store, date, total: money(input.total), items, saved };

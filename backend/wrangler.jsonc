@@ -26,6 +26,9 @@
 		// Claude calls per day for naming products in the Shopping tab (each names up to 60; new products only).
 		"CATALOG_DAILY_CAP": "160"
 	},
+	// The finished price list (src/pricelist.ts). Created by the first deploy, which adds its id here.
+	"kv_namespaces": [{ "binding": "PRICE_LIST" }],
+	"version_metadata": { "binding": "VERSION" },
 	"d1_databases": [
 		{
 			"binding": "DB",
