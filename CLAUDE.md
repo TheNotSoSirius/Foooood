@@ -1177,3 +1177,9 @@ Claude/API use beyond the owner's).
   * GUARD: test/reads.test.ts fails if an everyday request reads a big table whole. Add new everyday endpoints to its list.
   * Measured in Cloudflare's local database, round 2 → round 3: Tonight with 150 recipes 5,043 → 1,524 rows read; syncing one change
     in a 2,000-record household 2,006 → 5 read, 5 → 3 written.
+- 2026-12-23 (9:18 PM) ROUNDS 1-3 ARE LIVE: migrations 0030-0032 applied, version ed77ca03, KV id in wrangler.jsonc. Checked once on the live
+  database: all 21,894 current prices equal the old table's newest ones (0 different); Tonight and Shopping load in the app.
+  * Next: after a few days compare reads/writes with the day before (4.5 million read, 120,000 written; `wrangler d1 insights`), then a
+    migration that drops price_observations, recipe_ingredients and ingredients (and the fallback in recipes.ts, purge.ts).
+  * Woodman's first whole-store read: 30,181 prices read, 11,407 saved, 16,033 wait in unsent/ (over the app's own 70,000-row daily
+    limit; it resets at 6 PM, so Friday's 5 AM run sends more). 2,741 weren't accepted; reasons not checked yet.

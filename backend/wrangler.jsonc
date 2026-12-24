@@ -10,7 +10,11 @@
 	// Daily ingestion at 11:00 UTC (5:00 am Chicago).
 	"triggers": {
 		// Every 30 min: read new recipe videos with Claude. Daily 11:00 UTC (5 am Chicago): 30-day purge.
-		"crons": ["*/30 * * * *", "15,45 * * * *", "0 11 * * *"]
+		"crons": [
+			"*/30 * * * *",
+			"15,45 * * * *",
+			"0 11 * * *"
+		]
 	},
 	"vars": {
 		// Claude model for reading recipes, and the most videos it may read per day (cost cap).
@@ -27,8 +31,15 @@
 		"CATALOG_DAILY_CAP": "160"
 	},
 	// The finished price list (src/pricelist.ts). Created by the first deploy, which adds its id here.
-	"kv_namespaces": [{ "binding": "PRICE_LIST" }],
-	"version_metadata": { "binding": "VERSION" },
+	"kv_namespaces": [
+		{
+			"binding": "PRICE_LIST",
+			"id": "b1aa612e824f4c1cb136e66d9fb01418"
+		}
+	],
+	"version_metadata": {
+		"binding": "VERSION"
+	},
 	"d1_databases": [
 		{
 			"binding": "DB",
