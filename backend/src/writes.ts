@@ -32,29 +32,33 @@ export const isWriteLimit = (e: unknown) => /row write limit/i.test(String((e as
 export const WRITE_LIMIT_MESSAGE = () => `Foooood can't save anything new until ${resetTime()} (its database's daily limit). What's already there still works.`;
 
 /**
- * Run statements 100 at a time while the day's counted writes stay under `limit`. Statements that belong together (a
- * product and its price) must come in pairs, so a batch never splits them. `mark` is added to every batch (priceListChanged).
- * Returns how many statements were left out.
+ * Run statements about 100 at a time while the day's counted writes stay under `limit`. An entry that is a list (a product
+ * and its price history) is never split between batches. `mark` is added to every batch (priceListChanged).
+ * Returns how many entries were left out.
  */
-export async function batchWithin(db: D1Database, stmts: D1PreparedStatement[], limit: number, mark?: D1PreparedStatement): Promise<number> {
-  if (!stmts.length) return 0;
+export async function batchWithin(
+  db: D1Database, entries: (D1PreparedStatement | D1PreparedStatement[])[], limit: number, mark?: D1PreparedStatement
+): Promise<number> {
+  if (!entries.length) return 0;
   let used = await writesToday(db);
   let counted = 0;
   let done = 0;
   try {
-    while (done < stmts.length) {
-      const part = stmts.slice(done, done + 100);
+    while (done < entries.length) {
+      const part: D1PreparedStatement[] = [];
+      let next = done;
+      while (next < entries.length && part.length < 99) part.push(...[entries[next++]].flat());
       if (used + part.length * 4 > limit) break; // at most ~4 rows a statement (the row and its indexes)
       const res = await db.batch(mark ? [...part, mark] : part);
       const n = res.reduce((sum, r) => sum + (r.meta?.rows_written ?? 3), 0);
       used += n;
       counted += n;
-      done += part.length;
+      done = next;
     }
   } finally {
     await addWrites(db, counted);
   }
-  return stmts.length - done;
+  return entries.length - done;
 }
 
 /**

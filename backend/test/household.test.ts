@@ -1,6 +1,7 @@
 // Households (Phase 5, step 1): invite-only households, devices added with a code and approval, the sync key handed
 // over sealed (the server only passes the box), removal, leaving, deleting, and fixed daily caps per household.
 import Database from "better-sqlite3";
+import { useNewestPrices } from "./newest";
 import { readFileSync } from "node:fs";
 import worker from "../src/index";
 import { HOUSEHOLD_CAPS } from "../src/household";
@@ -13,7 +14,7 @@ const ok = (cond: unknown, msg: string) => {
 };
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql", "0031_current_price.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 // Products here count as already checked for meat (unchecked packaged food is hidden; see items.test.ts).
@@ -162,6 +163,7 @@ const main = async () => {
     raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, size_text, updated_at) VALUES (?, 'aldi', ?, ?, '1 ct', ?)").run(id, `s${id}`, name, seen);
     raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, unit_price, unit_basis, source, observed_at) VALUES (?, 'aldi', 'x', 0.79, 0.79, 'each', 'collector', ?)").run(id, seen);
   }
+  useNewestPrices(raw);
   raw.prepare("INSERT INTO match_verdicts (item_key, cand_key, verdict, source, decided_at) VALUES ('avocado', 'aldi|avocado|1 ct', 'yes', 'claude', ?)").run(seen);
   raw.prepare("INSERT INTO shelf_life (item_key, days, storage, tip, section, decided_at) VALUES ('avocado', 4, 'counter', NULL, 'produce', ?)").run(seen);
   env.ANTHROPIC_API_KEY = "sk-test"; // the fake fetch answers 404: a call that's allowed is counted, then fails softly

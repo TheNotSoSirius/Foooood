@@ -1152,7 +1152,17 @@ Claude/API use beyond the owner's).
     Once a day it still looks through every product for any that slipped past (queueMissingNames).
   * Tests: test/pricelist.test.ts. Local try-out needs a wrapper entry (`export { default } from ".../src/index"`): local workerd refuses
     index.ts's exported cron strings.
-  Next: round 2 (current price on the product row, unchanged prices rewritten every 25 days not 7, look up only the products being
-  saved, drop unneeded indexes), round 3 (sync recount, ingredients with the recipe, view counts, rows read on the Usage screen).
   Four indexes were added to the live database by hand and are in no migration (owner: leave it): idx_products_updated_at,
   idx_item_names_source_grp, idx_item_names_meat, idx_recipe_ing_recipe_pos.
+- 2026-12-23 USING THE DATABASE LESS, round 2 BUILT (needs migrations 0030 + 0031, then deploy; not live yet).
+  * src/prices.ts is the ONLY place that saves store prices (collector, Update Prices, receipts): a product's row carries its current price
+    (term, price, unit_price, source, price_at…); price_history gets a row only when the price itself changes. Nothing changed = nothing
+    written, except price_at every 15 days (RESEEN_DAYS; not 25 as first planned: prices show for 30 days, so a store that can't be read
+    for two weeks, or Jewel/Walmart without a tap, keeps its prices).
+  * currentPrices() looks up only the products being saved. batchWithin takes lists that are never split between batches.
+  * price_observations is no longer read or written. It stays until the live prices have been compared (old query in
+    test/prices.test.ts), then a migration 0032 can drop it. 0031 also drops three of the hand-made indexes; idx_recipe_ing_recipe_pos stays.
+  * Measured in Cloudflare's local database, round 1 → round 2, 6,000 products: 500 changed prices 2,017 → 1,017 rows written; new products
+    42,139 → 30,139 written; saving unchanged prices 180,006 → 18,012 read; building the price list 36,004 → 6,011 read.
+  * Tests that insert price_observations by hand call useNewestPrices(raw) (test/newest.ts) afterwards.
+  Next: round 3 (sync recount, ingredients with the recipe, view counts, rows read on the Usage screen).

@@ -7,7 +7,8 @@
 //   POST /admin/browser/result       ← extension: one store's prices, or why it stopped (blocked / error)
 // The extension stops a store at any robot check, CAPTCHA, sign-in page or wrong store, and never retries.
 
-import { imageUrl, normTerm, PRODUCT_REWRITE_DAYS, recentPrices, unchanged } from "./collect";
+import { imageUrl, normTerm } from "./collect";
+import { currentPrices, savePrice } from "./prices";
 import { batchWithin, PRICE_WRITES, resetTime, writesToday } from "./writes";
 import { queueName } from "./items";
 import { priceListChanged } from "./pricelist";
@@ -231,11 +232,10 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
   if (raw.length > MAX_ITEMS) throw new BrowserError(400, `too many items (max ${MAX_ITEMS})`);
 
   const at = now.toISOString();
-  const stmts: D1PreparedStatement[] = []; // product + price pairs
-  const saving: { name: string; isNew: boolean }[] = []; // one per pair in `stmts`
-  const rewriteBefore = new Date(now.getTime() - PRODUCT_REWRITE_DAYS * 86400000).toISOString();
+  const stmts: D1PreparedStatement[][] = []; // one entry per changed product
+  const saving: { name: string; isNew: boolean }[] = []; // one per entry in `stmts`
   const seen = new Set<string>();
-  const recent = raw.length ? await recentPrices(db, job.store_id, now) : new Map();
+  const saved = await currentPrices(db, job.store_id, raw.map((it) => str(it?.store_product_id, 100)).filter((x): x is string => !!x));
   const before = job.accepted ?? 0; // saved by this read's earlier sections
   let accepted = 0;
   let skipped = 0;
@@ -255,37 +255,19 @@ export async function saveResult(db: D1Database, body: BrowserResult, now = new 
     const term = normTerm(CATEGORY_TERMS[it.category ?? ""] ?? "fresh vegetables");
     accepted++;
     const inStock = typeof it.in_stock === "boolean" ? (it.in_stock ? 1 : 0) : null;
-    if (unchanged(recent.get(pid), { name, size_text: text, image_url: imageUrl(it.image_url), term, price, regular_price: regular, in_stock: inStock })) continue;
-    saving.push({ name, isNew: recent.get(pid)?.name !== name });
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, image_url, updated_at)
-           VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?9, ?8)
-           ON CONFLICT(store_id, store_product_id) DO UPDATE SET
-             name = excluded.name, size_text = excluded.size_text, size_qty = excluded.size_qty,
-             size_unit = excluded.size_unit, url = COALESCE(excluded.url, products.url),
-             image_url = COALESCE(excluded.image_url, products.image_url), updated_at = excluded.updated_at
-           WHERE products.name IS NOT excluded.name OR products.size_text IS NOT excluded.size_text
-              OR products.image_url IS NOT COALESCE(excluded.image_url, products.image_url)
-              OR products.url IS NOT COALESCE(excluded.url, products.url) OR products.updated_at < ?10`
-        )
-        .bind(job.store_id, pid, name, text, size?.qty ?? null, size?.unit ?? null, str(it.url, 500), at, imageUrl(it.image_url), rewriteBefore),
-      db
-        .prepare(
-          `INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, in_stock, source, run_id, observed_at)
-           VALUES ((SELECT id FROM products WHERE store_id = ?1 AND store_product_id = ?2), ?1, ?3, ?4, ?5, ?6, ?7, ?8, 'collector', ?9, ?10)`
-        )
-        .bind(
-          job.store_id, pid, term, price, regular, up?.unit_price ?? null, up?.unit_basis ?? null,
-          inStock, `refresh:${job.id}`, at
-        )
-    );
+    const was = saved.get(pid);
+    const entry = savePrice(db, job.store_id, was, {
+      pid, name, size_text: text, size, url: str(it.url, 500), image_url: imageUrl(it.image_url), term, price, regular_price: regular,
+      unit: up, in_stock: inStock, source: "collector", at,
+    });
+    if (!entry.length) continue; // same as last time
+    saving.push({ name, isNew: was?.name !== name });
+    stmts.push(entry);
   }
   const usable = accepted > 0;
   // The section a run stopped in isn't saved (finished sections already were, as "partial").
   const saves = body.status === "partial" || body.status === "ok";
-  const deferred = saves ? (await batchWithin(db, stmts, PRICE_WRITES, priceListChanged(db))) / 2 : 0;
+  const deferred = saves ? await batchWithin(db, stmts, PRICE_WRITES, priceListChanged(db)) : 0;
   if (saves) {
     const names = saving.slice(0, saving.length - deferred).filter((s) => s.isNew).map((s) => s.name);
     await batchWithin(db, [...new Set(names)].map((n) => queueName(db, n)), PRICE_WRITES);

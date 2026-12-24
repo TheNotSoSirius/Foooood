@@ -215,21 +215,18 @@ const PLAIN_SECTIONS = new Set(["vegetables", "fruits", "herbs", "produce", "dai
 /** Reads every product: newest collected price per product, plus running deals. Use currentProducts(). */
 async function allProducts(db: D1Database): Promise<Product[]> {
   const since = new Date(Date.now() - PRICE_FRESH_DAYS * 86400000).toISOString();
+  // One row per product: its current price is on it (prices.ts). Store names are added here, not joined for every row.
+  const stores = new Map((await db.prepare("SELECT id, name FROM stores").all<{ id: string; name: string }>()).results.map((r) => [r.id, r.name]));
   const prices = await db
     .prepare(
-      `SELECT o.store_id, s.name AS store_name, p.name, p.size_text, p.url, p.image_url, o.term, o.price, o.regular_price, o.unit_price, o.unit_basis,
-              o.source, o.observed_at
-         FROM products p
-         JOIN price_observations o
-           ON o.id = (SELECT o2.id FROM price_observations o2 WHERE o2.product_id = p.id ORDER BY o2.observed_at DESC, o2.id DESC LIMIT 1)
-         JOIN stores s ON s.id = o.store_id
-        WHERE o.observed_at > CASE WHEN o.source = 'receipt' THEN ?2 ELSE ?1 END`
+      `SELECT store_id, name, size_text, url, image_url, term, price, regular_price, unit_price, unit_basis, source, price_at AS observed_at
+         FROM products
+        WHERE price_at > CASE WHEN source = 'receipt' THEN ?2 ELSE ?1 END`
     )
     // What the owner paid stays useful longer (Costco runs are monthly): 120 days for receipts.
     .bind(since, new Date(Date.now() - RECEIPT_FRESH_DAYS * 86400000).toISOString())
     .all<{
-      store_id: string; store_name: string; name: string; size_text: string | null; url: string | null; image_url: string | null;
-      term: string; price: number;
+      store_id: string; name: string; size_text: string | null; url: string | null; image_url: string | null; term: string; price: number;
       regular_price: number | null; unit_price: number | null; unit_basis: string | null; source: string; observed_at: string;
     }>();
   const deals = await db
@@ -249,7 +246,7 @@ async function allProducts(db: D1Database): Promise<Product[]> {
   const out = new Map<string, Candidate>();
   for (const r of prices.results) {
     const c: Candidate = {
-      cand_key: candKey(r.store_id, r.name, r.size_text), store_id: r.store_id, store_name: r.store_name, name: r.name,
+      cand_key: candKey(r.store_id, r.name, r.size_text), store_id: r.store_id, store_name: stores.get(r.store_id) ?? r.store_id, name: r.name,
       size_text: r.size_text, price: r.price, unit_price: r.unit_price, unit_basis: r.unit_basis,
       source: r.source === "receipt" ? "receipt" : "shelf", quantity: 1, per: null, note: null, valid_to: null, observed_at: r.observed_at,
       section: sectionOf(r.term), regular_price: r.regular_price, url: r.url, image_url: r.image_url, raw_name: r.name,

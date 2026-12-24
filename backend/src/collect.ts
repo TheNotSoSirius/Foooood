@@ -11,6 +11,7 @@
 import { batchWithin, PRICE_WRITES } from "./writes";
 import { queueName } from "./items";
 import { priceListChanged } from "./pricelist";
+import { currentPrices, savePrice } from "./prices";
 import { isNonVegProduct } from "./diet";
 import { parseSize, unitPrice } from "./units";
 import { apiDeal, dealsForTerm, dealStatements, DealIn, FlyerIn, knownFlyers } from "./flyer";
@@ -95,41 +96,6 @@ export interface ResultsBody {
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 const money = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 10000 ? Math.round(v * 100) / 100 : null);
 
-/** A price seen again unchanged is written again only after this many days (history needs changes, not repeats). */
-const REPEAT_DAYS = 7;
-/** An unchanged product's row is refreshed only when it's this old (product naming looks at the last 30 days). */
-export const PRODUCT_REWRITE_DAYS = 20;
-
-export interface Seen {
-  name: string;
-  size_text: string | null;
-  image_url: string | null;
-  term: string;
-  price: number;
-  regular_price: number | null;
-  in_stock: number | null;
-}
-
-/** Each of a store's products with a price written in the last REPEAT_DAYS days: its newest price. */
-export async function recentPrices(db: D1Database, storeId: string, now = new Date()): Promise<Map<string, Seen>> {
-  const rows = await db
-    .prepare(
-      `SELECT p.store_product_id AS pid, p.name, p.size_text, p.image_url, o.term, o.price, o.regular_price, o.in_stock
-         FROM products p
-         JOIN price_observations o
-           ON o.id = (SELECT o2.id FROM price_observations o2 WHERE o2.product_id = p.id ORDER BY o2.observed_at DESC, o2.id DESC LIMIT 1)
-        WHERE p.store_id = ?1 AND o.source = 'collector' AND o.observed_at > ?2`
-    )
-    .bind(storeId, new Date(now.getTime() - REPEAT_DAYS * 86400000).toISOString())
-    .all<Seen & { pid: string }>();
-  return new Map(rows.results.map((r) => [r.pid, r]));
-}
-
-/** Nothing about the product or its price changed since it was last written. */
-export const unchanged = (was: Seen | undefined, is: Seen) =>
-  !!was && was.price === is.price && was.regular_price === is.regular_price && was.in_stock === is.in_stock && was.term === is.term &&
-  was.name === is.name && was.size_text === is.size_text && (is.image_url === null || was.image_url === is.image_url);
-
 export async function ingestResults(db: D1Database, body: ResultsBody) {
   const store = await db.prepare("SELECT * FROM stores WHERE id = ?1").bind(String(body?.store_id ?? "")).first<StoreRow>();
   if (!store) throw new CollectError(400, "unknown store_id");
@@ -145,11 +111,10 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
   const runId = str(body.run_id, 64);
   let accepted = 0;
   const rejected: string[] = [];
-  const prices: D1PreparedStatement[] = []; // product + price pairs, saved within the day's write budget
-  const saving: { name: string; isNew: boolean }[] = []; // one per pair in `prices`
+  const prices: D1PreparedStatement[][] = []; // one entry per changed product, saved within the day's write budget
+  const saving: { name: string; isNew: boolean }[] = []; // one per entry in `prices`
   const stmts: D1PreparedStatement[] = [];
-  const rewriteBefore = new Date(Date.now() - PRODUCT_REWRITE_DAYS * 86400000).toISOString();
-  const recent = rawItems.length ? await recentPrices(db, store.id) : new Map<string, Seen>();
+  const saved = await currentPrices(db, store.id, rawItems.map((it) => str(it?.store_product_id, 200)).filter((x): x is string => !!x));
 
   for (const [i, it] of rawItems.entries()) {
     const term = str(it?.term, 80);
@@ -167,36 +132,18 @@ export async function ingestResults(db: D1Database, body: ResultsBody) {
     const up = unitPrice(price, size);
     accepted++;
     const inStock = typeof it.in_stock === "boolean" ? (it.in_stock ? 1 : 0) : null;
-    if (unchanged(recent.get(pid), { name, size_text: sizeText, image_url: imageUrl(it.image_url), term: normTerm(term), price, regular_price: money(it.regular_price), in_stock: inStock })) continue;
-    saving.push({ name, isNew: recent.get(pid)?.name !== name });
-    prices.push(
-      db
-        .prepare(
-          `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, image_url, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10, ?9)
-           ON CONFLICT(store_id, store_product_id) DO UPDATE SET
-             name = excluded.name, brand = excluded.brand, size_text = excluded.size_text, size_qty = excluded.size_qty,
-             size_unit = excluded.size_unit, url = excluded.url, image_url = COALESCE(excluded.image_url, products.image_url),
-             updated_at = excluded.updated_at
-           WHERE products.name IS NOT excluded.name OR products.size_text IS NOT excluded.size_text
-              OR products.image_url IS NOT COALESCE(excluded.image_url, products.image_url)
-              OR products.url IS NOT COALESCE(excluded.url, products.url) OR products.updated_at < ?11`
-        )
-        .bind(store.id, pid, name, str(it.brand, 100), sizeText, size?.qty ?? null, size?.unit ?? null, str(it.url, 500), now, imageUrl(it.image_url), rewriteBefore),
-      db
-        .prepare(
-          `INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, in_stock, source, run_id, observed_at)
-           VALUES ((SELECT id FROM products WHERE store_id = ?1 AND store_product_id = ?2), ?1, ?3, ?4, ?5, ?6, ?7, ?8, 'collector', ?9, ?10)`
-        )
-        .bind(
-          store.id, pid, normTerm(term), price, money(it.regular_price), up?.unit_price ?? null, up?.unit_basis ?? null,
-          inStock, runId, now
-        )
-    );
+    const was = saved.get(pid);
+    const stmts = savePrice(db, store.id, was, {
+      pid, name, brand: str(it.brand, 100), size_text: sizeText, size, url: str(it.url, 500), image_url: imageUrl(it.image_url), term: normTerm(term),
+      price, regular_price: money(it.regular_price), unit: up, in_stock: inStock, source: "collector", at: now,
+    });
+    if (!stmts.length) continue; // same as last time
+    saving.push({ name, isNew: was?.name !== name });
+    prices.push(stmts);
   }
 
   // Past the day's budget the rest is left out: the collector keeps it and sends it again on its next run.
-  const deferred = (await batchWithin(db, prices, PRICE_WRITES, priceListChanged(db))) / 2;
+  const deferred = await batchWithin(db, prices, PRICE_WRITES, priceListChanged(db));
   accepted -= deferred;
 
   const flyerPart = dealStatements(db, store.id, runId, rawFlyers, rawDeals, now);
@@ -277,11 +224,11 @@ export async function updateStore(db: D1Database, body: { id?: unknown; store_re
 // ---------------------------------------------------------------- public read side
 
 export async function storesStatus(db: D1Database) {
-  const since = new Date(Date.now() - 7 * 86400000).toISOString();
+  const since = new Date(Date.now() - PRICE_FRESH_DAYS * 86400000).toISOString();
   const rows = await db
     .prepare(
       `SELECT s.id, s.name, s.source, s.location_label, s.enabled, s.last_run_at, s.last_ok_at, s.last_status, s.last_error,
-              (SELECT COUNT(*) FROM price_observations o WHERE o.store_id = s.id AND o.observed_at > ?1) AS prices_last_7_days,
+              (SELECT COUNT(*) FROM products p WHERE p.store_id = s.id AND p.price_at > ?1) AS current_prices,
               (SELECT COUNT(*) FROM deals d WHERE d.store_id = s.id AND d.valid_to >= ?2) AS current_deals
          FROM stores s ORDER BY s.name`
     )
@@ -294,17 +241,13 @@ export async function latestPrices(db: D1Database, rawTerm: string | null, perSt
   const term = normTerm(rawTerm ?? "");
   if (term.length < 2) throw new CollectError(400, "term is required");
   const since = new Date(Date.now() - PRICE_FRESH_DAYS * 86400000).toISOString();
-  // Newest observation per product for this term, within the freshness window.
   const rows = await db
     .prepare(
-      `SELECT o.store_id, s.name AS store_name, s.last_ok_at, p.name, p.brand, p.size_text, p.url,
-              o.price, o.regular_price, o.unit_price, o.unit_basis, o.in_stock, o.source, o.observed_at
-         FROM price_observations o
-         JOIN products p ON p.id = o.product_id
-         JOIN stores s ON s.id = o.store_id
-        WHERE o.term = ?1 AND o.observed_at > ?2
-          AND o.observed_at = (SELECT MAX(o2.observed_at) FROM price_observations o2 WHERE o2.product_id = o.product_id AND o2.term = ?1)
-        ORDER BY o.store_id, COALESCE(o.unit_price, o.price)`
+      `SELECT p.store_id, s.name AS store_name, s.last_ok_at, p.name, p.brand, p.size_text, p.url,
+              p.price, p.regular_price, p.unit_price, p.unit_basis, p.in_stock, p.source, p.price_at AS observed_at
+         FROM products p JOIN stores s ON s.id = p.store_id
+        WHERE p.term = ?1 AND p.price_at > ?2
+        ORDER BY p.store_id, COALESCE(p.unit_price, p.price)`
     )
     .bind(term, since)
     .all<Record<string, unknown> & { store_id: string; store_name: string; last_ok_at: string | null }>();
@@ -339,8 +282,9 @@ export async function latestPrices(db: D1Database, rawTerm: string | null, perSt
 /** Daily cron: drop price history older than HISTORY_DAYS. */
 export async function purgePrices(db: D1Database) {
   const cutoff = new Date(Date.now() - HISTORY_DAYS * 86400000).toISOString();
-  const [obs, runs, deals] = await db.batch([
-    db.prepare("DELETE FROM price_observations WHERE observed_at < ?1").bind(cutoff),
+  const [obs, , runs, deals] = await db.batch([
+    db.prepare("DELETE FROM price_history WHERE observed_at < ?1").bind(cutoff),
+    db.prepare("DELETE FROM price_observations WHERE observed_at < ?1").bind(cutoff), // the old table, until it's dropped
     db.prepare("DELETE FROM collect_runs WHERE started_at < ?1").bind(cutoff),
     db.prepare("DELETE FROM deals WHERE observed_at < ?1").bind(cutoff),
     db.prepare("DELETE FROM flyers WHERE read_at < ?1").bind(cutoff),

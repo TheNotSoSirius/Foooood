@@ -10,7 +10,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql", "0031_current_price.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -61,7 +61,7 @@ const main = async () => {
   ok(lastBody.messages[0].content.filter((c: any) => c.type === "image").length === 2 && /2 slices/.test(JSON.stringify(lastBody.messages[0].content)), "both slices sent, in order");
   ok(r.body.store === "costco" && r.body.date === "2026-12-12" && r.body.items.length === 3, "store, date and the 3 valid lines");
   ok(r.body.saved === 2, "food lines kept as prices (not the paper towels)");
-  const spinach = raw.prepare("SELECT o.price, o.term, o.source, o.unit_basis, o.observed_at FROM price_observations o JOIN products p ON p.id = o.product_id WHERE p.name LIKE '%Spinach%'").get() as any;
+  const spinach = raw.prepare("SELECT price, term, source, unit_basis, price_at AS observed_at FROM products WHERE name LIKE '%Spinach%'").get() as any;
   ok(spinach?.price === 4.99 && spinach.term === "spinach" && spinach.source === "receipt", "price per item (2 for $9.98 → $4.99), source receipt");
   ok(spinach?.unit_basis === "kg" && spinach.observed_at.startsWith("2026-12-12"), "unit price from the size, dated the receipt day");
 

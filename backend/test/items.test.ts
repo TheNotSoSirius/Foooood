@@ -1,5 +1,6 @@
 // Shopping tab grouping: product names → plain items (Claude once, kept), fallback cleaning, best store per item.
 import Database from "better-sqlite3";
+import { useNewestPrices } from "./newest";
 import { readFileSync } from "node:fs";
 import { canonName, fallbackItem, nameItems as nameQueued, queueMissingNames } from "../src/items";
 import { catalog, groupItem, pickCandidates, rowSection, type Candidate } from "../src/shop";
@@ -11,7 +12,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql", "0031_current_price.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -129,6 +130,7 @@ const main = async () => {
   for (const [id, name] of [[8, "x"], [1, "y"]] as const) raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, source, observed_at) VALUES (?, 'aldi', 'frozen', 4.99, 'collector', ?)").run(id, now), void name;
   raw.prepare("INSERT INTO products (id, store_id, store_product_id, name, updated_at) VALUES (9, 'aldi', 'p9', 'Beef Franks', ?)").run(now);
   raw.prepare("INSERT INTO price_observations (product_id, store_id, term, price, source, observed_at) VALUES (9, 'aldi', 'deli', 4.99, 'collector', ?)").run(now);
+  useNewestPrices(raw);
   const shown = JSON.stringify(await catalog(DB));
   ok(/Yellow Onions/.test(shown) && !/Supreme Rising/.test(shown), "product Claude says has meat → never shown");
   ok(!/Franks/.test(shown), "meat saved before the filter knew the word → never shown");

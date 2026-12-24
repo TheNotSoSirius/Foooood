@@ -65,7 +65,7 @@ const main = async () => {
   setWrites(PRICE_WRITES - 900);
   const items = [...Array(300)].map((_, i) => item(i));
   let r = await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items });
-  const saved = count("SELECT COUNT(*) n FROM price_observations");
+  const saved = count("SELECT COUNT(*) n FROM price_history");
   ok(r.status === 200 && r.body.deferred > 0 && r.body.accepted === saved && saved + r.body.deferred === 300, `over budget: ${saved} saved, ${r.body.deferred} left for the next run`);
   ok(count("SELECT COUNT(*) n FROM products") === saved, "a product and its price are never split");
   ok(count("SELECT count n FROM quota_log WHERE kind = 'db_writes'") <= PRICE_WRITES, "the counted writes stay inside the budget");
@@ -73,18 +73,13 @@ const main = async () => {
   ok(r.status === 429 && /works again after \d+ [AP]M/.test(r.body.message), "Update Prices says when it works again instead of reading for nothing");
   setWrites(0); // the next day
   r = await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items });
-  ok(r.body.deferred === 0 && r.body.accepted === 300 && count("SELECT COUNT(*) n FROM price_observations") === 300, "next run: the rest saved, the saved ones not written twice");
+  ok(r.body.deferred === 0 && r.body.accepted === 300 && count("SELECT COUNT(*) n FROM price_history") === 300, "next run: the rest saved, the saved ones not written twice");
 
-  // ---- cheaper saves
-  raw.exec("UPDATE products SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-9 days')");
-  const old = (raw.prepare("SELECT updated_at u FROM products WHERE store_product_id = 'v1'").get() as any).u;
-  await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items: [item(1, 3), { ...item(2, 3), name: "Okra renamed 1 lb" }] });
-  const row = (id: string) => raw.prepare("SELECT name, updated_at u FROM products WHERE store_product_id = ?").get(id) as any;
-  ok(row("v1").u === old && count("SELECT COUNT(*) n FROM price_observations o JOIN products p ON p.id = o.product_id WHERE p.store_product_id = 'v1'") === 2, "a new price alone doesn't rewrite the product");
-  ok(row("v2").name === "Okra renamed 1 lb" && row("v2").u > old, "a changed product is updated");
-  raw.exec("UPDATE products SET updated_at = '2020-01-01T00:00:00.000Z' WHERE store_product_id = 'v3'");
-  await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items: [item(3, 3)] });
-  ok(row("v3").u > old, "a product row older than 20 days is refreshed");
+  // ---- cheaper saves (test/prices.test.ts has the rest)
+  await call("POST", "/admin/collect/results", { store_id: "aldi", status: "ok", items: [item(1, 3), { ...item(2, 2), name: "Okra renamed 1 lb" }] });
+  const history = (id: string) => count(`SELECT COUNT(*) n FROM price_history h JOIN products p ON p.id = h.product_id WHERE p.store_product_id = '${id}'`);
+  ok(history("v1") === 2 && history("v2") === 1, "the history grows only when the price itself changes");
+  ok((raw.prepare("SELECT name FROM products WHERE store_product_id = 'v2'").get() as any).name === "Okra renamed 1 lb", "a changed product is updated");
 
   // ---- Update Prices running out part-way
   await call("POST", "/v1/price-refresh", { stores: ["jewel"] });

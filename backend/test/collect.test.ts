@@ -28,7 +28,7 @@ ok(kg("Dozen", 3.6)!.unit_price === 0.3 && kg("Dozen", 3.6)!.unit_basis === "eac
 // ---- D1 stand-in
 const raw = new Database(":memory:");
 raw.pragma("foreign_keys = ON");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql", "0031_current_price.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -91,12 +91,12 @@ const main = async () => {
     ],
   });
   ok(r.status === 200 && r.body.accepted === 2 && r.body.rejected.length === 2, `2 accepted, 2 rejected (${JSON.stringify(r.body)})`);
-  const a2 = raw.prepare("SELECT * FROM price_observations o JOIN products p ON p.id = o.product_id WHERE p.store_product_id = 'A2'").get() as any;
+  const a2 = raw.prepare("SELECT * FROM products WHERE store_product_id = 'A2'").get() as any;
   ok(a2.unit_basis === "kg" && a2.unit_price === 3.53 && a2.regular_price === 18.99 && a2.in_stock === 1, `size from name → $${a2.unit_price}/kg`);
   const aldi = raw.prepare("SELECT * FROM stores WHERE id = 'aldi'").get() as any;
   ok(aldi.last_status === "ok" && aldi.last_ok_at && !aldi.last_error, "store health updated");
 
-  // Same product again: product row reused, new observation added.
+  // Same product again: product row reused, price change kept in the history.
   await call("POST", "/admin/collect/results", {
     run_id: runId, store_id: "aldi", status: "ok",
     items: [{ term: "basmati rice", store_product_id: "A2", name: "Basmati Rice 10 lb Bag", price: 14.99 }],
@@ -108,8 +108,8 @@ const main = async () => {
     items: [{ term: "basmati rice", store_product_id: "A9", name: "Odd", price: 1, image_url: "javascript:alert(1)" }],
   });
   ok((raw.prepare("SELECT image_url FROM products WHERE store_product_id = 'A9'").get() as any).image_url === null, "non-https photo address refused");
-  raw.exec("DELETE FROM price_observations WHERE product_id = (SELECT id FROM products WHERE store_product_id = 'A9')");
-  ok((raw.prepare("SELECT COUNT(*) n FROM price_observations WHERE store_id = 'aldi'").get() as any).n === 3, "price history kept");
+  raw.exec("DELETE FROM price_history WHERE product_id = (SELECT id FROM products WHERE store_product_id = 'A9'); DELETE FROM products WHERE store_product_id = 'A9'");
+  ok((raw.prepare("SELECT COUNT(*) n FROM price_history").get() as any).n === 3, "price history kept");
 
   // Blocked store: health records it, no prices.
   r = await call("POST", "/admin/collect/results", { run_id: runId, store_id: "patel", status: "blocked", error: "CAPTCHA on search page" });
@@ -138,15 +138,15 @@ const main = async () => {
   ok(aldiItems.length === 2 && aldiItems[0].name.includes("10 lb") && aldiItems[0].price === 14.99, "cheapest per kg first, latest price used");
   ok(prices.stores[0].last_ok_at, "freshness included");
   const st = (await (await worker.fetch(new Request("https://w.test/v1/stores"), env as any)).json()) as any;
-  ok(st.stores.find((s: any) => s.id === "costco").source === "receipt" && st.stores.find((s: any) => s.id === "aldi").prices_last_7_days === 3, "stores status with sources + counts");
+  ok(st.stores.find((s: any) => s.id === "costco").source === "receipt" && st.stores.find((s: any) => s.id === "aldi").current_prices === 2, "stores status with sources + counts");
   ok((await worker.fetch(new Request("https://w.test/v1/prices"), env as any)).status === 400, "prices without term → 400");
 
   // Retention: 180 days.
-  raw.prepare("UPDATE price_observations SET observed_at = '2020-01-01T00:00:00Z' WHERE id = 1").run();
+  raw.prepare("UPDATE price_history SET observed_at = '2020-01-01T00:00:00Z' WHERE product_id = 1").run();
   let waited: Promise<unknown> | null = null;
   await worker.scheduled!({ cron: "0 11 * * *" } as any, env as any, { waitUntil: (p: Promise<unknown>) => (waited = p) } as any);
   await waited;
-  ok((raw.prepare("SELECT COUNT(*) n FROM price_observations").get() as any).n === 2, "daily cron drops prices older than 180 days");
+  ok((raw.prepare("SELECT COUNT(*) n FROM price_history").get() as any).n === 2, "daily cron drops prices older than 180 days");
 
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);
