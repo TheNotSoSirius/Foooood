@@ -197,7 +197,30 @@ const main = async () => {
   r = await call("POST", "/v1/household/devices/remove", { device: MAC, body: { device_id: phoneId } });
   ok(r.status === 200 && (await call("GET", "/v1/household", { device: PHONE })).status === 401, "a removed device loses access right away");
 
+  // ---- sync: only devices still in the household, though a removed one keeps the household's sync key
+  const token = "e".repeat(64);
+  const spaceId = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const mine = (raw.prepare("SELECT household_id AS h FROM devices WHERE revoked_at IS NULL AND is_primary = 1 ORDER BY created_at, rowid LIMIT 1").get() as any).h;
+  const before = (raw.prepare("SELECT sync_space AS s FROM households WHERE id = ?").get(mine) as any).s;
+  raw.prepare("UPDATE households SET sync_space = ? WHERE id = ?").run(spaceId, mine);
+  const sync = async (device?: string, method = "GET") => {
+    const headers: Record<string, string> = { authorization: `Bearer ${token}`, ...(device ? { "x-foooood-device": device } : {}) };
+    const body = method === "POST" ? JSON.stringify({ changes: [{ kind: "shopping", id: "f".repeat(32), updated_at: Date.now(), deleted: true }] }) : undefined;
+    const res = await worker.fetch(new Request(`https://w.test/v1/sync/${method === "POST" ? "push" : "pull?since=0"}`, { method, headers, body }), env);
+    return res.status;
+  };
+  ok((await sync(MAC)) === 200 && (await sync(MAC, "POST")) === 200, "sync: a member device reads and writes");
+  ok((await sync(PHONE)) === 401 && (await sync(PHONE, "POST")) === 401, "sync: a removed device can't, even with the sync key");
+  ok((await sync()) === 401, "sync: the key alone isn't enough for a household's lists");
+  ok((await sync(NEWBIE)) === 403, "sync: another household's device can't");
+  raw.prepare("UPDATE households SET status = 'paused' WHERE id = ?").run(mine);
+  ok((await sync(MAC)) === 403, "sync: a paused household stops");
+  raw.prepare("UPDATE households SET status = 'active' WHERE id = ?").run(mine);
+  raw.prepare("UPDATE households SET sync_space = ? WHERE id = ?").run(before, mine);
+  ok((await sync()) === 200, "sync: a space without a household is open while REQUIRE_DEVICE is off");
+
   env.REQUIRE_DEVICE = "1";
+  ok((await sync()) === 401 && (await sync(MAC)) === 200, "REQUIRE_DEVICE: no device, no sync space");
   ok((await call("GET", "/v1/stores")).status === 401, "REQUIRE_DEVICE: no device, no app calls");
   ok((await call("GET", "/v1/stores", { device: MAC })).status === 200, "REQUIRE_DEVICE: a member device is fine");
   ok((await call("GET", "/health")).status === 200, "health stays open");

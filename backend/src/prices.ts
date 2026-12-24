@@ -31,6 +31,7 @@ export interface Current {
   id: number;
   name: string;
   size_text: string | null;
+  size_qty: number | null;
   image_url: string | null;
   term: string | null;
   price: number | null;
@@ -44,7 +45,7 @@ export async function currentPrices(db: D1Database, storeId: string, pids: strin
   if (!pids.length) return new Map();
   const rows = await db
     .prepare(
-      `SELECT store_product_id AS pid, id, name, size_text, image_url, term, price, regular_price, in_stock, price_at
+      `SELECT store_product_id AS pid, id, name, size_text, size_qty, image_url, term, price, regular_price, in_stock, price_at
          FROM products WHERE store_id = ?1 AND store_product_id IN (SELECT value FROM json_each(?2))`
     )
     .bind(storeId, JSON.stringify([...new Set(pids)]))
@@ -54,8 +55,12 @@ export async function currentPrices(db: D1Database, storeId: string, pids: strin
 
 const samePrice = (was: Current, is: PriceIn) => was.price === is.price && was.regular_price === is.regular_price;
 
+/** The same text can be read as another size after a fix in units.ts: then the row is corrected (once). */
+const sameSize = (a: number | null, b: number | null) => a === b || (a !== null && b !== null && Math.abs(a - b) <= Math.abs(b) * 0.001);
+
 const unchanged = (was: Current, is: PriceIn) =>
   samePrice(was, is) && was.in_stock === is.in_stock && was.term === is.term && was.name === is.name && was.size_text === is.size_text &&
+  sameSize(was.size_qty, is.size?.qty ?? null) &&
   (is.image_url === null || was.image_url === is.image_url) &&
   (was.price_at ?? "") > new Date(Date.parse(is.at) - RESEEN_DAYS * 86400000).toISOString();
 

@@ -25,7 +25,8 @@ const UNITS: [RegExp, number, SizeUnit][] = [
   [/^(dozen|doz)$/, 12, "each"],
 ];
 
-const NUM = String.raw`(\d+(?:\.\d+)?|\d+\s*\/\s*\d+|\d+\s+\d+\s*\/\s*\d+)`;
+// "1 1/2", "1/2", "0.75" and ".75" (which was read as 75 until 2026-12-24)
+const NUM = String.raw`(\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d*\.\d+|\d+)`;
 
 function toNumber(s: string): number {
   const t = s.trim();
@@ -42,10 +43,18 @@ function unitOf(word: string): [number, SizeUnit] | null {
   return null;
 }
 
+// "26g Protein Shake": what's in it, not how much of it there is. Small gram amounts only ("2 lb protein powder" is a size).
+const NUTRIENT_RE = /^\s*(?:of\s+)?(?:\w+\s+)?(?:protein|carbs?|fib(?:er|re)|sugars?|fat|sodium|caffeine|collagen)\b/;
+const NUTRIENT_MAX_G = 60;
+// One piece's container: "6 ct, 12 oz cans", "12 oz can, 6 ct".
+const PIECES_RE = /^\s*(?:cans|bottles|cups|pouches|cartons|bars)\b/;
+const PIECE_RE = /^\s*(?:cans?|bottles?|cups?|pouch(?:es)?|bars?|each|ea)\b/;
+
 /**
- * Parse a package size. Handles "2 lb", "16 oz", "16 fl oz", "1/2 gal", "1.5 L", "12 ct", "dozen",
- * "4 x 100 g" / "4 pk 100g" multipacks, and sizes inside longer names ("Basmati Rice, 10 lb Bag").
- * Weight beats count when both appear ("12 ct, 24 oz" → 24 oz). Returns null when there's no size.
+ * Parse a package size: how much is in the whole package. Handles "2 lb", ".75 oz", "1 lb 4 oz", "16 fl oz", "1/2 gal",
+ * "12 ct", "dozen", "4 x 100 g" / "4 pk 100g" multipacks, and sizes inside longer names ("Basmati Rice, 10 lb Bag").
+ * A count next to a weight: the weight is the total ("12 ct, 24 oz") unless it's clearly one piece's (see oneOf).
+ * Returns null when there's no size.
  */
 export function parseSize(text: string | null | undefined): Size | null {
   if (!text) return null;
@@ -58,18 +67,47 @@ export function parseSize(text: string | null | undefined): Size | null {
     if (u && u[1] !== "each") return { qty: Number(multi[1]) * toNumber(multi[2]) * u[0], unit: u[1] };
   }
 
-  let best: Size | null = null;
+  let count = null as { qty: number; at: number } | null;
+  let amount = null as (Size & { at: number; end: number; pounds: boolean }) | null;
   const re = new RegExp(String.raw`${NUM}\s*(fl\.?\s*oz|fluid\s*ounces?|[a-z#]+\.?)`, "g");
   for (const m of s.matchAll(re)) {
     const u = unitOf(m[2]);
     if (!u) continue;
-    const size: Size = { qty: toNumber(m[1]) * u[0], unit: u[1] };
-    if (!(size.qty > 0)) continue;
-    if (!best || (best.unit === "each" && size.unit !== "each")) best = size;
+    const n = toNumber(m[1]);
+    const qty = n * u[0];
+    if (!(qty > 0) || !Number.isFinite(qty)) continue;
+    const end = m.index + m[0].length;
+    if (u[1] === "each") {
+      count ??= { qty, at: m.index };
+      continue;
+    }
+    if (/^m?g/.test(m[2]) && qty <= NUTRIENT_MAX_G && NUTRIENT_RE.test(s.slice(end))) continue;
+    if (!amount) amount = { qty, unit: u[1], at: m.index, end, pounds: /^(lb|pound|#)/.test(m[2]) };
+    // "1 lb 4 oz" is one size in two parts.
+    else if (amount.pounds && /^(oz|ounce)/.test(m[2]) && n < 16 && s.slice(amount.end, m.index).trim() === "") {
+      amount = { ...amount, qty: amount.qty + qty, end, pounds: false };
+    }
   }
-  if (!best && /\b(dozen|doz)\b/.test(s)) best = { qty: 12, unit: "each" };
-  if (!best && /\b(each|ea)\b/.test(s)) best = { qty: 1, unit: "each" };
-  return best;
+  if (amount) {
+    const times = count && count.qty > 1 && oneOf(s.slice(amount.end), amount, count) ? count.qty : 1;
+    return { qty: amount.qty * times, unit: amount.unit };
+  }
+  if (count) return { qty: count.qty, unit: "each" };
+  if (/\b(dozen|doz)\b/.test(s)) return { qty: 12, unit: "each" };
+  if (/\b(each|ea)\b/.test(s)) return { qty: 1, unit: "each" };
+  return null;
+}
+
+/** Is this amount one piece's, not the whole package's? Said outright, or far too little for the number of pieces. */
+function oneOf(after: string, amount: Size & { at: number }, count: { qty: number; at: number }): boolean {
+  if (PIECES_RE.test(after)) return true;
+  // "12 oz can, 6 ct" and "6 ct 12 fl oz can", but "8 ct, 16 oz can" is one can of 8 biscuits.
+  if (PIECE_RE.test(after) && (amount.at < count.at || amount.unit === "ml")) return true;
+  const each = amount.qty / count.qty;
+  // 24 ct, 16.9 fl oz: bottles. (12 ct, 36 fl oz: ice pops, the total.)
+  if (amount.unit === "ml") return each < 44;
+  // 8 ct, 1.5 oz: bars. Bigger counts can really be that light (100 tea bags, 7 oz).
+  return each < 8 && count.qty <= 12;
 }
 
 /** Price per 1 kg / 1 l / 1 each, rounded to cents. */

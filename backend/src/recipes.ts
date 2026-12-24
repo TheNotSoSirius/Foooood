@@ -11,6 +11,7 @@ import { cleanIngredient } from "./ingclean";
 import { ClaudeError, DEFAULT_MODEL, Extraction, extractRecipe } from "./claude";
 import { addQuota, quotaToday } from "./quota";
 import { isWriteLimit } from "./writes";
+import { recipeHasMeat } from "./diet";
 import { ApiVideo, DAY, ensureVideos, isoAgo, isVegRow, PLAYABLE_SQL, SearchGroup, toApi, VideoRow } from "./videos";
 
 export const EXTRACT_PER_REQUEST = 20;  // keeps a request under Cloudflare's 50 outbound calls
@@ -125,7 +126,9 @@ export async function extractVideos(
 
 /** Save one extraction. Returns the video's new extraction_status. */
 export async function storeExtraction(db: D1Database, videoId: string, x: Extraction, model: string): Promise<string> {
-  const status = x.contains_meat_or_fish ? "non_veg" : !x.is_recipe ? "not_recipe" : "done";
+  // Claude's own ingredient list is checked again: a "no meat" answer next to "chicken stock" is still meat.
+  const meat = x.contains_meat_or_fish || recipeHasMeat({ title: x.title_en, ingredients: x.ingredients });
+  const status = meat ? "non_veg" : !x.is_recipe ? "not_recipe" : "done";
   const now = new Date().toISOString();
   const setStatus = db
     .prepare(
@@ -231,6 +234,19 @@ export async function loadRecipes(db: D1Database, videoIds: string[]): Promise<M
   return out;
 }
 
+/** Saved recipes that turn out to have meat or fish (read before a stricter check): marked, and never shown. */
+export async function dropMeat(db: D1Database, recipes: Map<string, ApiRecipe>): Promise<Set<string>> {
+  const meat = new Set([...recipes].filter(([, r]) => recipeHasMeat(r)).map(([id]) => id));
+  if (meat.size) {
+    await db
+      .prepare("UPDATE videos SET extraction_status = 'non_veg' WHERE id IN (SELECT value FROM json_each(?1))")
+      .bind(JSON.stringify([...meat]))
+      .run();
+    for (const id of meat) recipes.delete(id);
+  }
+  return meat;
+}
+
 export interface Candidate {
   row: VideoRow;
   group?: SearchGroup;
@@ -261,7 +277,8 @@ export async function withRecipes(
   const picked = shown.slice(0, limit);
 
   const recipes = await loadRecipes(db, picked.map((c) => c.row.id));
-  const results = picked.map((c) => {
+  const meat = await dropMeat(db, recipes);
+  const results = picked.filter((c) => !meat.has(c.row.id)).map((c) => {
     const recipe = recipes.get(c.row.id) ?? null;
     const recipe_status: RecipeStatus = recipe ? (recipe.watch_only ? "watch_only" : "ready") : outcome.unavailable ? "unavailable" : "pending";
     return { ...toApi(c.row), ...(c.group ? { group: c.group } : {}), recipe, recipe_status };

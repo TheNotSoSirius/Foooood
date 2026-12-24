@@ -10,6 +10,7 @@ import { queueName } from "./items";
 import { priceListChanged } from "./pricelist";
 import { currentPrices, savePrice } from "./prices";
 import { cleanKey } from "./shop";
+import { isNonVegProduct } from "./diet";
 import { parseSize, unitPrice } from "./units";
 
 const MAX_IMAGES = 6;
@@ -103,6 +104,8 @@ export async function readReceipt(
     const key = cleanKey(raw?.key);
     const price = money(raw?.price);
     if (!name || !key || price === null) continue;
+    // Never shown, priced or put At Home, whoever it was bought for.
+    if (isNonVegProduct(name) || isNonVegProduct(key)) continue;
     const quantity = typeof raw.quantity === "number" && raw.quantity >= 1 && raw.quantity <= 50 ? Math.round(raw.quantity) : 1;
     items.push({ name, key, size_text: text(raw.size_text, 40), quantity, price, food: raw.food !== false });
   }

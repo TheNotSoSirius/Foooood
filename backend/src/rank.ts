@@ -12,7 +12,7 @@
 // Videos picked on previous days (sent by the app) are skipped for a week.
 
 import { channelIn } from "./scope";
-import { loadRecipes, ApiRecipe } from "./recipes";
+import { dropMeat, loadRecipes, ApiRecipe } from "./recipes";
 import { isDisliked, likesRegion, NO_PREFS, Prefs } from "./prefs";
 import { DAY, HOUR, isoAgo, isVegRow, PLAYABLE_SQL, toApi, VideoRow } from "./videos";
 
@@ -185,7 +185,8 @@ export async function topPicks(
   }
 
   const recipes = await loadRecipes(db, chosen.map((c) => c.v.id));
-  return chosen.map((c) => {
+  const meat = await dropMeat(db, recipes);
+  return chosen.filter((c) => !meat.has(c.v.id)).map((c) => {
     const recipe = recipes.get(c.v.id) ?? null;
     return {
       score: Math.round(c.score * 100) / 100,

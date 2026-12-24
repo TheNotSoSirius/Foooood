@@ -205,7 +205,7 @@ const TOOL = {
               type: "boolean",
               description:
                 "True if the product is, or normally contains, meat, poultry, fish or seafood, even when the name doesn't say so " +
-                "(canned chili, supreme pizza, pizza rolls, pot stickers, worcestershire sauce, gumbo). Eggs and dairy are not meat. " +
+                "(canned chili, supreme pizza, pizza rolls, pot stickers, worcestershire sauce, gumbo), or gelatin or lard (marshmallows, gummy candy). Eggs and dairy are not meat. " +
                 "When in doubt, true: the household is strictly vegetarian.",
             },
           },

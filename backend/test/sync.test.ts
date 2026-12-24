@@ -67,6 +67,27 @@ const main = async () => {
   ok(r.body.records.length === 500 && r.body.more === false, "500 in one page");
   r = await call("GET", "/v1/sync/pull?since=0", A);
   ok(r.body.records.length === 500 && r.body.more === true, "more than 500 → paged");
+
+  // Two devices saving at once: the first one's save is held up while the second one's goes through.
+  const C = "c".repeat(64);
+  let open!: () => void;
+  const held = new Promise<void>((r) => (open = r));
+  const slow = { prepare: (sql: string) => stmt(sql), batch: async (x: any[]) => (await held, (DB as any).batch(x)) };
+  const post = (db: any, change: unknown) =>
+    worker.fetch(new Request("https://w.test/v1/sync/push", { method: "POST", headers: { authorization: `Bearer ${C}` }, body: JSON.stringify({ changes: [change] }) }), { ...env, DB: db });
+  const first = post(slow, ch("aaaaaaaaaaaaaaaa", t0));
+  await new Promise((done) => setTimeout(done, 20));
+  await post(DB, ch("bbbbbbbbbbbbbbbb", t0));
+  r = await call("GET", "/v1/sync/pull?since=0", C);
+  open();
+  await first;
+  const late = await call("GET", `/v1/sync/pull?since=${r.body.seq}`, C);
+  ok(r.body.records.length === 1 && late.body.records.length === 1 && late.body.records[0].id === "aaaaaaaaaaaaaaaa", "a held-up save still reaches a device that pulled meanwhile");
+
+  // A push repeated in one request, and numbering inside one push
+  r = await call("POST", "/v1/sync/push", C, { changes: [ch("1111111111111111", t0), ch("2222222222222222", t0)] });
+  const nums = (raw.prepare("SELECT seq FROM sync_records WHERE id IN ('1111111111111111', '2222222222222222') ORDER BY id").all() as any[]).map((x) => x.seq).join();
+  ok(r.body.seq === 4 && nums === "3,4", `records are numbered in order (${nums})`);
   console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
   process.exit(failures ? 1 : 0);
 };

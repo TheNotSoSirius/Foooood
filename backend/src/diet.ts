@@ -31,20 +31,34 @@ const DEVANAGARI_TERMS = [
   "झींगे", "प्रॉन", "प्रॉन्स", "बकरा", "बकरे", "नॉनवेज", "नॉन-वेज", "नल्ली", "कलेजी", "सी फूड",
 ];
 
-// Phrases that contain a meat word but are vegetarian ("soya keema", "veg mutton", "meat-free").
-const VEG_QUALIFIER = String.raw`(?:soya|soy|veg|vegan|vegetarian|mock|fake|faux|plant[- ]based|jackfruit|kathal|paneer|mushroom|tofu|without|no|bina|सोया|वेज|बिना|कटहल|पनीर)`;
-
+// Phrases that contain a meat word but are vegetarian. Only these: a vegetable NEXT TO a meat word proves nothing
+// ("Paneer Chicken", "Mushroom Chicken Gravy" and "Veg Fish Fry" all got through until 2026-12-24).
+const MINCE = "keema|kheema|qeema|boti";
 const termAlternation = LATIN_TERMS.map((t) => t.replace(/[-]/g, "[- ]?")).join("|");
-const LATIN_RE = new RegExp(String.raw`\b(?:${termAlternation})\b`, "gi");
+// "goat cheese" and "oyster mushroom" aren't meat or seafood.
+const LATIN_RE = new RegExp(String.raw`\b(?!goat (?:cheese|milk)|oysters? mushrooms?)(?:${termAlternation})\b`, "gi");
 const VEG_PHRASE_RE = new RegExp(
-  String.raw`\b${VEG_QUALIFIER}\s+(?:style\s+|wala\s+|ka\s+|ki\s+|ke\s+)?(?:${termAlternation})\b`,
+  String.raw`\b(?:` +
+    [
+      // says outright that it isn't meat: "vegetarian mutton", "mock duck", "without fish"
+      String.raw`(?:vegan|vegetarian|mock|fake|faux|plant[- ]based|without|no|bina)\s+(?:style\s+)?(?!non[- ]?veg)(?:${termAlternation})`,
+      // mince and shapes made of something else: "soya keema", "veg sausage", "mushroom keema"
+      String.raw`(?:soya|soy|veg)\s+(?:style\s+|wala\s+|ka\s+|ki\s+|ke\s+)?(?:${MINCE}|sausages?|meatballs?)`,
+      String.raw`(?:paneer|mushroom|tofu|jackfruit|kathal)\s+(?:style\s+|wala\s+|ka\s+|ki\s+|ke\s+)?(?:${MINCE})`,
+    ].join("|") +
+    String.raw`)\b`,
   "gi"
 );
 const MEAT_FREE_RE = /\bmeat[- ]?(?:free|less)\b|\bno[- ]meat\b|\bfish[- ]?(?:free|less)\b/gi;
 const DEV = "\\u0900-\\u097F";
 const devTerms = DEVANAGARI_TERMS.join("|");
 const DEVANAGARI_RE = new RegExp(`(?<![${DEV}])(?:${devTerms})(?![${DEV}])`, "g");
-const DEVANAGARI_VEG_PHRASE_RE = new RegExp(`(?:सोया|वेज|कटहल|पनीर|बिना)\\s*(?:${devTerms})(?![${DEV}])`, "g");
+// (the look-behind keeps "नॉनवेज कीमा" from reading as "वेज कीमा")
+const DEVANAGARI_VEG_PHRASE_RE = new RegExp(`(?<![${DEV}])(?:(?:सोया|वेज|कटहल|पनीर)\\s*(?:कीमा|क़ीमा)|बिना\\s*(?:${devTerms}))(?![${DEV}])`, "g");
+
+// Clear in a title, but ambiguous in a description ("COD available" = cash on delivery).
+const TITLE_MEAT_RE =
+  /\b(?:cod|halibut|trout|catfish|haddock|sirloin|ribeye|prosciutto|chorizo|pastrami|carnitas|barbacoa|bone broth|hamburgers?(?! (?:buns?|rolls?|dill|pickles?|slices?|seasoning))|bratwursts?)\b/i;
 
 /** Drop description lines that are links to other videos ("Chicken biryani: https://…"), which say nothing about this one. */
 function relevantDescription(description: string): string {
@@ -63,6 +77,8 @@ export function nonVegMatch(title: string, description = ""): string | null {
   LATIN_RE.lastIndex = 0;
   const latin = LATIN_RE.exec(text);
   if (latin) return latin[0].toLowerCase();
+  const inTitle = TITLE_MEAT_RE.exec(title.replace(VEG_PHRASE_RE, " "));
+  if (inTitle) return inTitle[0].toLowerCase();
   DEVANAGARI_RE.lastIndex = 0;
   return DEVANAGARI_RE.exec(text)?.[0] ?? null;
 }
@@ -95,6 +111,18 @@ const PRODUCT_MEAT_RE = new RegExp(
   "i"
 );
 
+// Packaged food with gelatin or fish in it that the name doesn't mention. Store products only: a home-made version in a
+// recipe lists its ingredients, and those are checked.
+const HIDDEN_ANIMAL_RE = /(?<!\b(?:vegan|vegetarian|plant[- ]based)\s(?:\w+\s)?)\b(?:marshmallows?|gumm(?:y|ies|i)|jell-?o|worcestershire|caesar)\b/i;
+
+const isMeatIngredient = (name: string) => isNonVeg(name) || PRODUCT_MEAT_RE.test(name);
+
 export function isNonVegProduct(name: string): boolean {
-  return isNonVeg(name) || PRODUCT_MEAT_RE.test(name);
+  return isMeatIngredient(name) || HIDDEN_ANIMAL_RE.test(name);
+}
+
+/** A recipe Claude read: its English title and ingredients, checked again by our own words. */
+export function recipeHasMeat(r: { title: string; ingredients: { name: string; text?: string | null }[] }): boolean {
+  // The original line can be Hinglish ("ham" = "we"), so the English-only product words apply to the name alone.
+  return isNonVeg(r.title) || r.ingredients.some((i) => isMeatIngredient(i.name) || isNonVeg(i.text ?? ""));
 }

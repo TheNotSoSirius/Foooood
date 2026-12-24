@@ -46,7 +46,7 @@ import { counted, saveReads } from "./reads";
 import { priceListState, type PriceListStore } from "./pricelist";
 import { shelfLife } from "./shelf";
 import { readReceipt } from "./receipt";
-import { pull, push, spaceOf } from "./sync";
+import { checkAccess, pull, push, spaceOf } from "./sync";
 import { BrowserError, BrowserResult, nextJob, refreshStatus, requestRefresh, saveResult } from "./browser";
 
 export interface Env {
@@ -265,7 +265,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     // Households (Phase 5): who's calling, and their household's daily caps.
     let device: DeviceAuth | null = null;
     const joining = ["/v1/household/join", "/v1/household/device-request", "/v1/household/device-request/status"].includes(url.pathname);
-    if (!url.pathname.startsWith("/v1/sync/") && !joining) {
+    if (!joining) {
       try {
         device = await deviceOf(env.DB, request);
         if (!device && env.REQUIRE_DEVICE === "1" && needsDevice(url.pathname)) {
@@ -328,6 +328,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (url.pathname === "/v1/sync/push" || url.pathname === "/v1/sync/pull") {
       try {
         const space = await spaceOf(request);
+        await checkAccess(env.DB, space, device, env.REQUIRE_DEVICE === "1");
         if (url.pathname === "/v1/sync/pull" && request.method === "GET") return json(await pull(env.DB, space, url.searchParams.get("since")));
         if (url.pathname === "/v1/sync/push" && request.method === "POST") {
           let body: Record<string, unknown>;
@@ -340,6 +341,7 @@ async function route(request: Request, env: Env): Promise<Response> {
         }
         return json({ error: "method_not_allowed" }, 405);
       } catch (e) {
+        if (e instanceof HouseholdError) return json({ error: e.code, message: e.message }, e.status);
         if (e instanceof FlyerError) return json({ error: e.status === 401 ? "unauthorized" : "bad_request", message: e.message }, e.status);
         throw e;
       }

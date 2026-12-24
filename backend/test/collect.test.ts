@@ -22,6 +22,15 @@ ok(parseSize("Large Eggs, Dozen")!.qty === 12, "dozen = 12 each");
 ok(parseSize("12 ct, 24 oz")!.unit === "g", "weight wins over count");
 ok(parseSize("1 1/2 lb")!.qty > 680 && parseSize("1/2 gal")!.unit === "ml", "fractions");
 ok(parseSize("Fresh Cilantro") === null, "no size → null");
+for (const [t, qty, unit] of [
+  [".75 oz", 21.3, "g"], ["0.75 oz", 21.3, "g"], ["1 lb 4 oz", 567, "g"], ["1 lb, 16 oz", 453.6, "g"], ["12 oz can, 6 ct", 2041.2, "g"], ["6 ct, 12 oz cans", 2041.2, "g"],
+  ["8 ct 1.5 oz", 340.2, "g"], ["12 ct, 24 oz", 680.4, "g"], ["Biscuits, 8 ct, 16 oz can", 453.6, "g"], ["Tea Bags 100 ct 7 oz", 198.4, "g"],
+  ["26g Protein Shake 14 fl oz", 414, "ml"], ["2 lb Protein Powder", 907.2, "g"], ["24 ct, 16.9 fl oz", 11995, "ml"], ["Ice Pops 12 ct 36 fl oz", 1064.6, "ml"],
+  ["1/2 gal", 1892.7, "ml"], ["1 1/2 lb", 680.4, "g"], ["2 x 500 g", 1000, "g"], ["18 ct", 18, "each"], ["1 each", 1, "each"],
+] as const) {
+  const z = parseSize(t);
+  ok(z?.unit === unit && Math.abs(z.qty - qty) < qty * 0.002, `size of "${t}" = ${qty} ${unit} (read ${z?.qty.toFixed(1)} ${z?.unit})`);
+}
 ok(kg("10 lb", 19.99)!.unit_price < kg("2 lb", 4.99)!.unit_price, "10 lb bag at $19.99 is cheaper per kg than 2 lb at $4.99");
 ok(kg("Dozen", 3.6)!.unit_price === 0.3 && kg("Dozen", 3.6)!.unit_basis === "each", "eggs priced per each");
 

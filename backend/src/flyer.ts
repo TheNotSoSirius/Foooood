@@ -12,7 +12,7 @@ import { ClaudeError, DEFAULT_MODEL } from "./claude";
 import { addQuota, quotaToday } from "./quota";
 import { parseSize, unitPrice } from "./units";
 import { matchesQuery } from "./match";
-import { isNonVeg } from "./diet";
+import { isNonVegProduct } from "./diet";
 
 const API = "https://api.anthropic.com/v1/messages";
 // Flyer reads have their own daily allowance, so recipe reading can never starve the weekly flyers (or the reverse).
@@ -133,7 +133,7 @@ export async function readFlyerPiece(
   ]);
   const piece = normalizePiece(input);
   // Supermarket flyers carry meat, fish, alcohol and household goods too: none of it is kept for this household.
-  piece.items = piece.items.filter((i) => i.category !== "other" && !isNonVeg(i.name) && !AD_MEAT.test(i.name));
+  piece.items = piece.items.filter((i) => i.category !== "other" && !isNonVegProduct(i.name) && !AD_MEAT.test(i.name));
   return piece;
 }
 
@@ -246,7 +246,7 @@ export async function readFlyerTiles(
     const name = text(t?.name, 300);
     const url = typeof t?.image_url === "string" && TILE_URL.test(t.image_url) ? t.image_url : null;
     if (!id || !name || !url) throw new FlyerError(400, "each tile needs id, name and an f.wishabi.net image_url");
-    if (isNonVeg(name) || AD_MEAT.test(name)) skipped.push({ tile_id: id, reason: "meat/fish" });
+    if (isNonVegProduct(name) || AD_MEAT.test(name)) skipped.push({ tile_id: id, reason: "meat/fish" });
     else if (NON_FOOD.test(name)) skipped.push({ tile_id: id, reason: "not food" });
     else toRead.push({ id, name, price: String(t.price ?? "").slice(0, 20), image_url: url });
   }
@@ -442,7 +442,7 @@ export async function currentDeals(db: D1Database, storeId?: string | null): Pro
     )
     .bind(today, storeId ?? null)
     .all<DealRow>();
-  return rows.results;
+  return rows.results.filter((d) => !isNonVegProduct(d.name) && !AD_MEAT.test(d.name));
 }
 
 /** GET /v1/deals?store=… */

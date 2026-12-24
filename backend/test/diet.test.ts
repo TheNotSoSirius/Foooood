@@ -1,5 +1,5 @@
 // Diet filter tests: real titles from the owner's channels (Dec 2026) plus tricky cases.
-import { isNonVegProduct, nonVegMatch } from "../src/diet";
+import { isNonVegProduct, nonVegMatch, recipeHasMeat } from "../src/diet";
 
 let failures = 0;
 const check = (title: string, expectNonVeg: boolean, description = "") => {
@@ -29,6 +29,13 @@ check("Biryani", true, "Ingredients:\n500 g mutton\n2 cups basmati rice");
 check("Classic Curry", true, "#chicken #curry");
 check("Thai Curry", true, "Add the prawns and simmer for 3 minutes.");
 
+// --- A vegetable beside a meat word is still meat (got through until 2026-12-24)
+for (const t of [
+  "Mushroom Chicken Gravy", "Paneer Chicken Recipe", "Tofu Beef Stir Fry", "Jackfruit Mutton Curry", "Veg Fish Fry", "Soy Chicken", "Soya Chicken Curry",
+  "Veg Mutton Biryani", "Veg Non-Veg Thali", "Vegetarian Non-Veg Combo", "Chicken Keema with Soya Keema", "पनीर चिकन", "नॉनवेज कीमा", "वेज मटन", "Baked Cod with Lemon",
+]) check(t, true);
+check("Baked Paneer Bites", false, "Masala box, COD available all over India");
+
 // --- Must be kept: vegetarian (real titles first)
 check("ठंड में खास ट्रिक से बनाएं गुब्बारे जैसी फूली मटर कचौड़ी, न बेले न फटे | MATAR KACHORI RECIPE", false);
 check("Gond Ladoo Recipe | Winter Special Healthy Ladoo with Dry Fruits", false);
@@ -49,7 +56,10 @@ check("Eggless Chocolate Cake", false);
 // --- Vegetarian dishes that borrow a meat word
 check("Soya Keema Matar", false);
 check("Veg Keema", false);
-check("Jackfruit Biryani | Veg Mutton Biryani", false);
+check("Jackfruit Biryani", false);
+check("Veg Seekh Kebab with Soya Keema", false);
+check("Oyster Mushroom Masala", false);
+check("Beetroot Salad with Goat Cheese", false);
 check("Kathal Ki Sabzi (Vegetarian Mutton)", false);
 check("Meat-free Monday Rajma", false);
 check("सोया कीमा", false);
@@ -77,9 +87,10 @@ const MEAT = [
   "Frozen Hamburgers 12 ct", "Philly Cheesesteak Sandwich", "Kirkwood Chicken Nuggets", "Angus Patties", "Stouffer's Meatloaf",
   "SPAM Classic", "Hormel Corned Hash", "Slim Jim Original", "Jack Link's Jerky", "Chicharrones", "Vienna Sausage", "Starkist Tuna", "King Oscar Sardines",
   "Gorton's Beer Battered Cod", "Wild Alaskan Pollock Fillets", "Crab Rangoon", "Herring in Wine Sauce", "Clamato Juice", "Kettle & Fire Bone Broth", "Chicken Broth 32 oz",
-  "Brookdale Chili with Beans", "Beef Ravioli", "New England Clam Chowder", "Pork Rinds", "Turkey Gravy", "Anchovy Paste", "Rotisserie Seasoned Deli", "Italian Charcuterie Tray", "Pollo Asado Burrito",
+  "Brookdale Chili with Beans", "Beef Ravioli", "New England Clam Chowder", "Pork Rinds", "Turkey Gravy", "Anchovy Paste", "Rotisserie Seasoned Deli", "Italian Charcuterie Tray", "Jet-Puffed Marshmallows", "Gummy Bears", "Jell-O Strawberry", "Worcestershire Sauce", "Caesar Salad Kit", "Paneer Chicken Bowl", "Fresh Atlantic Cod", "Pollo Asado Burrito",
 ];
 const VEG = [
+  "Dandies Vegan Marshmallows", "Oyster Mushrooms 8 oz", "Goat Cheese Log",
   "Brownberry Hot Dog Buns", "Hamburger Buns 8 ct", "Hamburger Dill Pickle Chips", "Hot Dog Relish", "Frank's RedHot Sauce", "Franks Red Hot Sauce", "Eggland's Best Eggs",
   "Amul Paneer 200 g", "Vegetable Broth 32 oz", "Black Bean Burgers", "Amy's Vegetarian Chili with Beans", "Mild Chili Beans", "Green Giant Frozen Peas", "Cheese Ravioli", "Margherita Pizza", "Kettle Cooked Potato Chips",
   "Champagne Mangoes", "Shampignon Mushrooms", "Graham Crackers", "Coconut Milk", "Toor Dal 4 lb", "Tomato Soup", "Vanilla Drumstick Cones", "Haldiram's Samosa", "Tender Coconut Water",
@@ -94,6 +105,15 @@ for (const n of VEG) {
   const hit = isNonVegProduct(n);
   console.log(`${hit ? "FAIL" : "PASS"}  veg product kept: ${n}`);
   if (hit) failures++;
+}
+
+// --- Claude's own ingredient list is checked again
+const list = (...names: string[]) => ({ title: "Hot and Sour Soup", ingredients: names.map((name) => ({ name, text: name })) });
+for (const [r, meat] of [[list("cabbage", "chicken stock"), true], [list("bacon"), true], [list("cabbage", "soy sauce", "kidney beans", "oyster mushroom", "egg"), false],
+  [{ title: "Aloo Paratha", ingredients: [{ name: "potato", text: "ham lenge 2 aloo" }] }, false]] as const) {
+  const hit = recipeHasMeat(r as any);
+  console.log(`${hit === meat ? "PASS" : "FAIL"}  recipe ${meat ? "refused" : "kept"}: ${r.ingredients.map((i) => i.name).join(", ")}`);
+  if (hit !== meat) failures++;
 }
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");

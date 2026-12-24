@@ -86,7 +86,7 @@ const main = async () => {
   ran = [];
   let r = await call("POST", "/v1/sync/push", { changes: [ch(2, Date.now() + 5), ch(3), ch(3, Date.now() + 9)] });
   ok(r.status === 200 && r.body.seq === 5 && one("SELECT records n FROM sync_spaces").n === 3 && one("SELECT COUNT(*) n FROM sync_records").n === 3, "records counted without recounting them all");
-  ok(ran.filter((s) => /sync_spaces/.test(s) && !/^\s*SELECT/.test(s)).length === 1, "one write to the space per push");
+  ok(ran.filter((s) => /(INTO|UPDATE) sync_spaces/.test(s)).length === 1, "one write to the space per push");
   await call("GET", "/v1/sync/pull?since=0");
   raw.exec("UPDATE sync_spaces SET last_seen = '2026-01-01T00:00:00.000Z'");
   await call("GET", "/v1/sync/pull?since=0");
