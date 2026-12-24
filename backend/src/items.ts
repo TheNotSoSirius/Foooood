@@ -6,6 +6,7 @@
 
 import { callTool, chicagoDay, FlyerError } from "./flyer";
 import { addQuota, quotaToday } from "./quota";
+import { priceListChanged } from "./pricelist";
 import { batchWithin, NAME_WRITES, writesToday } from "./writes";
 
 export const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -119,13 +120,49 @@ export interface ItemName {
   organic: boolean;
 }
 
-/** Names Claude gave. Stopgap rows aren't returned: catalog() works them out fresh with today's fallbackItem(). */
-export async function itemNames(db: D1Database): Promise<Map<string, ItemName>> {
-  const rows = await db
-    .prepare("SELECT name_norm, item, grp, organic FROM item_names WHERE source = 'claude' AND grp IS NOT NULL")
-    .all<{ name_norm: string; item: string; grp: string; organic: number }>();
-  return new Map(rows.results.map((r) => [r.name_norm, { item: r.item, group: r.grp, organic: r.organic === 1 }]));
+/** Finished with a name: named and checked for meat by Claude, or tried 3 times. */
+const FINISHED = "((source = 'claude' AND grp IS NOT NULL AND (meat_checked = 1 OR attempts >= 3)) OR (source = 'fallback' AND attempts >= 3))";
+const RETRY_HOURS = 6; // a name Claude skipped or answered badly
+
+/** Put a product's name in line for Claude, unless it's finished or already waiting. */
+export const queueName = (db: D1Database, name: string) =>
+  db
+    .prepare(
+      `INSERT OR IGNORE INTO name_queue (name_norm, name, again)
+       SELECT ?1, ?2, EXISTS (SELECT 1 FROM item_names WHERE name_norm = ?1 AND source = 'claude' AND grp IS NOT NULL)
+        WHERE ?1 != '' AND NOT EXISTS (SELECT 1 FROM item_names WHERE name_norm = ?1 AND ${FINISHED})`
+    )
+    .bind(normName(name), name);
+
+/**
+ * Once a day: queue any current product that slipped past (a save cut short, products from before the queue existed).
+ * Reads every product and name, which the 30-minute run used to do each time.
+ */
+export async function queueMissingNames(db: D1Database, now = new Date()) {
+  const known = new Set(
+    (
+      await db
+        .prepare(`SELECT name_norm FROM item_names WHERE ${FINISHED} UNION SELECT name_norm FROM name_queue`)
+        .all<{ name_norm: string }>()
+    ).results.map((r) => r.name_norm)
+  );
+  const names = (
+    await db
+      .prepare("SELECT name FROM products WHERE updated_at > ?1 UNION SELECT name FROM deals WHERE valid_to >= ?2")
+      .bind(new Date(now.getTime() - FRESH_DAYS * 86400000).toISOString(), chicagoDay(now))
+      .all<{ name: string }>()
+  ).results.map((r) => r.name);
+  const missing = new Map<string, string>(); // norm → one original name
+  for (const n of names) {
+    const k = normName(n);
+    if (k && !known.has(k) && !missing.has(k)) missing.set(k, n);
+  }
+  const left = await batchWithin(db, [...missing.values()].map((n) => queueName(db, n)), NAME_WRITES);
+  if (!left) await db.prepare("UPDATE price_list SET names_checked = ?1 WHERE id = 1").bind(utcDay(now)).run();
+  return missing.size - left;
 }
+
+const utcDay = (d: Date) => d.toISOString().slice(0, 10);
 
 const TOOL = {
   name: "name_items",
@@ -190,36 +227,25 @@ export const MEAT_GROUP = "non veg";
 const ITEM_RE = /^[a-z][a-z0-9 '&-]{1,39}$/;
 
 /**
- * Name products that have no item yet: names seen in the last 30 days (collected prices) and running deals.
- * At most CALLS_PER_RUN Claude calls (60 names each), within CATALOG_DAILY_CAP calls a day.
+ * Name the products waiting in name_queue: at most CALLS_PER_RUN Claude calls (60 names each), within CATALOG_DAILY_CAP
+ * calls a day. With nothing waiting, or the day's calls used up, it reads a handful of rows.
  */
 export async function nameItems(db: D1Database, cfg: { key: string; model?: string; dailyCap?: string | number }) {
   if (!cfg.key) return { named: 0, left: 0, reason: "no ANTHROPIC_API_KEY" };
-  // Done: named and checked for meat by Claude, or tried 3 times, or a stopgap tried in the last 6 hours.
-  const retryAfter = new Date(Date.now() - 6 * 3600000).toISOString();
-  const known = new Set(
-    (
-      await db
-        .prepare(
-          `SELECT name_norm FROM item_names
-            WHERE (source = 'claude' AND grp IS NOT NULL AND (meat_checked = 1 OR attempts >= 3)) OR (source = 'fallback' AND (attempts >= 3 OR decided_at > ?1))`
-        )
-        .bind(retryAfter)
-        .all<{ name_norm: string }>()
-    ).results.map((r) => r.name_norm)
-  );
-  const since = new Date(Date.now() - FRESH_DAYS * 86400000).toISOString();
-  const names = (
+  const capRaw = Number(cfg.dailyCap ?? DEFAULT_CAP);
+  const cap = Number.isFinite(capRaw) ? capRaw : DEFAULT_CAP;
+  const mayAsk = async () => (await quotaToday(db)).catalog < cap && (await writesToday(db)) + PER_CALL * 5 <= NAME_WRITES;
+  if (!(await mayAsk())) return { named: 0, left: null, calls: 0, reason: "today's share is used up" };
+  const checked = await db.prepare("SELECT names_checked FROM price_list WHERE id = 1").first<{ names_checked: string | null }>();
+  if (checked?.names_checked !== utcDay(new Date())) await queueMissingNames(db);
+  // Products never named first, then older names that only still need the meat check.
+  const pending = (
     await db
-      .prepare("SELECT name FROM products WHERE updated_at > ?1 UNION SELECT name FROM deals WHERE valid_to >= ?2")
-      .bind(since, chicagoDay())
-      .all<{ name: string }>()
-  ).results.map((r) => r.name);
-  const todo = new Map<string, string>(); // norm → one original name
-  for (const n of names) {
-    const k = normName(n);
-    if (k && !known.has(k) && !todo.has(k)) todo.set(k, n);
-  }
+      .prepare("SELECT name_norm, name, again FROM name_queue WHERE try_after <= ?1 ORDER BY again, name_norm LIMIT ?2")
+      .bind(new Date().toISOString(), PER_CALL * CALLS_PER_RUN)
+      .all<{ name_norm: string; name: string; again: number }>()
+  ).results;
+  if (!pending.length) return { named: 0, left: 0, calls: 0 };
   // The basic items already in use: Claude reuses them, so batches don't drift ("onion" vs "onions" vs "onion bulb").
   const existing = (
     await db
@@ -229,22 +255,17 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
   const system = existing.length
     ? `${SYSTEM}\nBasic items already in use — when one fits, use it exactly as written: ${existing.join(", ")}.`
     : SYSTEM;
-  const cap = Number(cfg.dailyCap ?? DEFAULT_CAP);
-  // Products never named first, then older names that only still need the meat check.
-  const named0 = new Set((await itemNames(db)).keys());
-  const pending = [...todo.entries()].sort((a, b) => Number(named0.has(a[0])) - Number(named0.has(b[0])));
   let named = 0;
   let calls = 0;
   while (pending.length && calls < CALLS_PER_RUN) {
-    if ((await quotaToday(db)).catalog >= (Number.isFinite(cap) ? cap : DEFAULT_CAP)) break;
-    if ((await writesToday(db)) + PER_CALL * 4 > NAME_WRITES) break; // leave the rest of the day's writes for the app
+    if (!(await mayAsk())) break; // leave the rest of the day's writes for the app
     const batch = pending.splice(0, PER_CALL);
     await addQuota(db, "catalog");
     calls++;
     let input: Record<string, unknown>;
     try {
       input = await callTool(cfg, system, TOOL, [
-        { type: "text", text: batch.map(([, n], i) => `${i}: ${n}`).join("\n") },
+        { type: "text", text: batch.map((b, i) => `${i}: ${b.name}`).join("\n") },
       ]);
     } catch (e) {
       if (e instanceof FlyerError) return { named, left: pending.length + batch.length, reason: e.message };
@@ -272,27 +293,40 @@ export async function nameItems(db: D1Database, cfg: { key: string; model?: stri
       // Check Claude's answer as given, then store it in the one spelling (so "BAD NAME!!" stays refused).
       if (entry && r.meat === true && !answered.has(i)) {
         answered.add(i);
-        stmts.push(save(entry[0], { item: MEAT_GROUP, group: MEAT_GROUP, organic: false }, "claude", true));
+        stmts.push(save(entry.name_norm, { item: MEAT_GROUP, group: MEAT_GROUP, organic: false }, "claude", true));
         continue;
       }
       if (!entry || !ITEM_RE.test(rawItem) || !ITEM_RE.test(rawGroup) || answered.has(i)) continue;
       const item = canonName(rawItem);
       const group = canonName(rawGroup) || item;
       answered.add(i);
-      stmts.push(save(entry[0], { item, group, organic: r.organic === true }, "claude", r.meat === false));
+      stmts.push(save(entry.name_norm, { item, group, organic: r.organic === true }, "claude", r.meat === false));
     }
     // Names Claude skipped or answered badly: marked as stopgaps (shown with today's fallback rules), tried again
     // after 6 hours, at most 3 times — not sent again every run, and never kept as if Claude had named them.
-    batch.forEach(([norm, name], i) => {
+    batch.forEach(({ name_norm: norm, name, again }, i) => {
       if (answered.has(i)) return;
-      if (named0.has(norm)) {
+      if (again) {
         // Claude named it before and only skipped the meat check now: keep the name, count the try.
         stmts.push(db.prepare("UPDATE item_names SET attempts = attempts + 1 WHERE name_norm = ?1").bind(norm));
         return;
       }
       stmts.push(save(norm, fallbackItem(name), "fallback"));
     });
-    await batchWithin(db, stmts, Infinity);
+    // Finished names leave the queue; the rest wait: a stopgap for 6 hours, a missing meat check for the next run.
+    const retryAt = new Date(Date.now() + RETRY_HOURS * 3600000).toISOString();
+    const queue = batch.flatMap(({ name_norm: norm }) => [
+      db
+        .prepare(
+          `UPDATE name_queue SET again = EXISTS (SELECT 1 FROM item_names WHERE name_norm = ?1 AND source = 'claude'),
+                  try_after = CASE WHEN EXISTS (SELECT 1 FROM item_names WHERE name_norm = ?1 AND source = 'claude') THEN '' ELSE ?2 END
+            WHERE name_norm = ?1 AND NOT EXISTS (SELECT 1 FROM item_names WHERE name_norm = ?1 AND ${FINISHED})`
+        )
+        .bind(norm, retryAt),
+      db.prepare(`DELETE FROM name_queue WHERE name_norm = ?1 AND EXISTS (SELECT 1 FROM item_names WHERE name_norm = ?1 AND ${FINISHED})`).bind(norm),
+    ]);
+    await batchWithin(db, stmts, Infinity, priceListChanged(db));
+    await batchWithin(db, queue, Infinity);
     named += stmts.length;
   }
   return { named, left: pending.length, calls };

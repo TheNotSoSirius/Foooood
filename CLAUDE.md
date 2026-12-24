@@ -1100,8 +1100,8 @@ Claude/API use beyond the owner's).
   (`deferred`); an Update Prices that runs out ends with "tap again after 6 PM", and a tap with < 5,000 left is refused.
   `tolerant` DB for GETs + match/plan/shelf-life: skips writes at the limit, but counters still fail, so no uncounted Claude call
   (recipes now count BEFORE calling Claude). Saves answer 503 write_limit with a plain message. Cheaper: unchanged prices are
-  rewritten after 7 days (was 3), product rows only when changed. PENDING: migration 0029 drops 2 price indexes (5 → 3 rows per
-  price); it's a write itself, so apply after 6 PM: `npx wrangler d1 migrations apply foooood --remote`.
+  rewritten after 7 days (was 3), product rows only when changed. Migration 0029 (applied 2026-12-23) drops 2 price indexes (5 → 3 rows per
+  price).
   LESSON: /health only tests reading; check with the real app or `wrangler tail`.
 - 2026-12-23 KITCHEN CARDS (owner's ask). List, At Home and Staples each have a Layout menu in the bar (KitchenCards.swift):
   plain list / by category / Category Cards (one card per store section: icon, count, first items, "N to use soon" or "N not at home").
@@ -1110,3 +1110,76 @@ Claude/API use beyond the owner's).
   staplesByCategory). GOTCHAS: several NavigationLinks inside one List row all open on one tap (use Buttons); after
   navigationDestination(item:), a NavigationLink(value:) page goes UNDERNEATH it (use NavigationLink { destination } there).
   Safe testing: a copy of the app with another bundle id, an in-memory store and a dead server URL never touches household data.
+- 2026-12-23 DISTRIBUTION DECISION: Apple Developer enrolled. TestFlight (internal for the owner, external public
+  link for invited households). NOT the App Store for now: store prices collected from Aldi/Woodman's/Jewel/Walmart
+  risk guideline 5.2 (third-party content needs permission). If the App Store is wanted later: unlisted
+  distribution with prices limited to the owner's household (never hide features only during review, 2.3.1).
+  Prep: Info.plist UIBackgroundModes now just "fetch" (no push entitlement; Foooood.entitlements isn't wired via
+  CODE_SIGN_ENTITLEMENTS, so iCloud/aps in it are unused). Bundle com.smitthakkar.foooood, one multiplatform
+  target (iOS+macOS), version 1.0, bump CURRENT_PROJECT_VERSION each upload. Beta App Review needs a household
+  invite code (7 days, made on the MacBook) in Review Notes; remove the reviewer's household afterwards.
+  After the public link is approved: set AppConfig.installURL (Config.swift).
+- 2026-12-23 SHOPPING CARDS (owner's ask). The Shopping tab's type menu ("Produce ▾") has Category Cards at the top (CatalogSection.cards,
+  "Cards ▾" on iPhone, "Categories ▾" on the Mac): one CategoryCard per ShopCategory (enum in CatalogView.swift: title, symbol, color),
+  opening that category's items with the store and sort menus. A search shows the items found, not cards. CategoryCard
+  (KitchenCards.swift) is shared with Kitchen. It sits in a ScrollView, so NavigationLink(value:) is fine there (unlike in a List row).
+  Real prices showed "Cheese, Ice Cream" under Vegetables: a row took the first section ANY of its products had. Fixed in shop.ts
+  rowSection (a section needs a fifth of the row's products); deployed 2026-12-23 6:57 PM (version 26203e21), checked in the app.
+- 2026-12-23 APP GUIDE for first-time users (owner's ask; GuideView.swift). A 10-step tour over the REAL app: each step switches to its
+  tab / Kitchen section, dims the rest, lights up one part and explains it (Back / Next / Skip; Return / Esc on the Mac). Starts by itself
+  once, when HouseholdStore.isSettingUp turns false (new household done with the welcome steps, or a device added); people already set up
+  don't get it. Replay: Tonight ⋯ › App Guide, and Help › App Guide on the Mac. UserDefaults guide.pending / guide.seen (per device, not
+  synced). To light up a view: .guideTarget(.x) (frozen headers: .frozenTop(guide: .x)); steps are the GuideStep.all list. If a target isn't
+  on screen the card shows alone. iPhone toolbar buttons don't report a frame, so that one spot is a fixed rectangle. When a screen changes,
+  update its step's text.
+- 2026-12-23 (6:58 PM) DATABASE READ LIMIT hit (D1 free plan: 5,000,000 rows READ a day, resets midnight UTC = 6 PM Chicago). Cause: ONE
+  diagnostic query Claude ran by hand on the live database (item_names JOIN products ON lower(name) = lower(name): no index, 146 million
+  rows). Every request then fails with a 500, reads included, until the reset; Workers Paid ($5/month: 25 billion rows read and 50 million
+  written a month) lifts it within minutes. RULE: never run ad-hoc joins or scans on the remote database. Fetch small tables and join on the
+  Mac, use a local copy, and check cost with `wrangler d1 insights foooood --sort-by reads`.
+  The app's own use: about 1.5 million rows in that hour; each price-list load reads about 90,000 rows and grows with the catalog.
+- 2026-12-23 (8:20 PM) Cloudflare upgraded to WORKERS PAID ($5/month) by the owner. The app's own daily saving limits (writes.ts) are still
+  the free-plan ones (owner: not now).
+- 2026-12-23 USING THE DATABASE LESS, round 1 BUILT (owner's ask; needs migration 0030, then deploy; not live yet). Measured that day,
+  without the 146-million-row mistake: 4.5 million rows read (price list 46%, product naming 30%) and 120,000 written (prices 82%).
+  * src/pricelist.ts: the finished price list (every product + deal with its item name, gzip) is kept in KV (binding PRICE_LIST, created by
+    the first deploy, which writes its id into wrangler.jsonc: commit that). Version = <deploy id>.<price_list.changes>.<Chicago day>.
+    RULE: anything that saves prices, deals or product names must add priceListChanged(db) to the SAME batch. The next load after a
+    change builds a new list, so nothing outdated is ever shown; KV down or empty = built from the database. The meat filter runs when
+    the list is built AND on every use. Used by /v1/catalog, /v1/match, /v1/plan.
+  * /v1/catalog sends an ETag; URLSession asks "still this version?" by itself (304, no download), so no app change was needed.
+  * name_queue: new or renamed products wait there for Claude, so the 30-minute run reads a few rows when there's nothing to do.
+    Once a day it still looks through every product for any that slipped past (queueMissingNames).
+  * Tests: test/pricelist.test.ts. Local try-out needs a wrapper entry (`export { default } from ".../src/index"`): local workerd refuses
+    index.ts's exported cron strings.
+  Four indexes were added to the live database by hand and are in no migration (owner: leave it): idx_products_updated_at,
+  idx_item_names_source_grp, idx_item_names_meat, idx_recipe_ing_recipe_pos.
+- 2026-12-23 USING THE DATABASE LESS, round 2 BUILT (needs migrations 0030 + 0031, then deploy; not live yet).
+  * src/prices.ts is the ONLY place that saves store prices (collector, Update Prices, receipts): a product's row carries its current price
+    (term, price, unit_price, source, price_at…); price_history gets a row only when the price itself changes. Nothing changed = nothing
+    written, except price_at every 15 days (RESEEN_DAYS; not 25 as first planned: prices show for 30 days, so a store that can't be read
+    for two weeks, or Jewel/Walmart without a tap, keeps its prices).
+  * currentPrices() looks up only the products being saved. batchWithin takes lists that are never split between batches.
+  * price_observations is no longer read or written. It stays until the live prices have been compared (old query in
+    test/prices.test.ts), then a migration 0032 can drop it. 0031 also drops three of the hand-made indexes; idx_recipe_ing_recipe_pos stays.
+  * Measured in Cloudflare's local database, round 1 → round 2, 6,000 products: 500 changed prices 2,017 → 1,017 rows written; new products
+    42,139 → 30,139 written; saving unchanged prices 180,006 → 18,012 read; building the price list 36,004 → 6,011 read.
+  * Tests that insert price_observations by hand call useNewestPrices(raw) (test/newest.ts) afterwards.
+- 2026-12-23 USING THE DATABASE LESS, round 3 BUILT (needs migrations 0030-0032, then deploy; not live yet).
+  * Sync: a push counts only its own records (it used to recount the whole space), and makes one write to sync_spaces instead of three.
+    A pull marks the space as used once a day.
+  * recipes.ingredients_json holds a recipe's ingredients (migration 0032). recipe_ingredients and ingredients get no new rows; a recipe
+    without a list still falls back to them. Drop both, with price_observations, in a later migration once live results are compared.
+  * View counts from the feeds are saved only after moving 5% or more (uploads.ts).
+  * src/reads.ts: every request and cron run goes through counted(env.DB). Usage shows "Database rows read" out of 5,000,000 a day (our own
+    alarm line, not Cloudflare's limit; warns at 80%, Usage screen and Tonight's bar). Counts are saved per ~5,000 rows, so the number is
+    slightly low. Queries run by hand with wrangler are NOT counted: use `wrangler d1 insights`.
+  * GUARD: test/reads.test.ts fails if an everyday request reads a big table whole. Add new everyday endpoints to its list.
+  * Measured in Cloudflare's local database, round 2 → round 3: Tonight with 150 recipes 5,043 → 1,524 rows read; syncing one change
+    in a 2,000-record household 2,006 → 5 read, 5 → 3 written.
+- 2026-12-23 (9:18 PM) ROUNDS 1-3 ARE LIVE: migrations 0030-0032 applied, version ed77ca03, KV id in wrangler.jsonc. Checked once on the live
+  database: all 21,894 current prices equal the old table's newest ones (0 different); Tonight and Shopping load in the app.
+  * Next: after a few days compare reads/writes with the day before (4.5 million read, 120,000 written; `wrangler d1 insights`), then a
+    migration that drops price_observations, recipe_ingredients and ingredients (and the fallback in recipes.ts, purge.ts).
+  * Woodman's first whole-store read: 30,181 prices read, 11,407 saved, 16,033 wait in unsent/ (over the app's own 70,000-row daily
+    limit; it resets at 6 PM, so Friday's 5 AM run sends more). 2,741 weren't accepted; reasons not checked yet.

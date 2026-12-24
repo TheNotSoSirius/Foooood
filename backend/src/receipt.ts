@@ -6,6 +6,9 @@
 
 import { callTool, FlyerError } from "./flyer";
 import { addQuota, quotaToday } from "./quota";
+import { queueName } from "./items";
+import { priceListChanged } from "./pricelist";
+import { currentPrices, savePrice } from "./prices";
 import { cleanKey } from "./shop";
 import { parseSize, unitPrice } from "./units";
 
@@ -111,30 +114,25 @@ export async function readReceipt(
     const observed = date && Date.parse(date) <= Date.now() ? `${date}T12:00:00.000Z` : new Date().toISOString();
     const now = new Date().toISOString();
     const stmts: D1PreparedStatement[] = [];
+    const pidOf = (it: ReceiptItem) => `receipt:${norm(it.name)}|${norm(it.size_text ?? "")}`.slice(0, 200);
+    const known = await currentPrices(db, store, items.filter((i) => i.food).map(pidOf));
     for (const it of items.filter((i) => i.food)) {
       const each = Math.round((it.price / it.quantity) * 100) / 100;
       if (each <= 0) continue;
       const size = parseSize(it.size_text) ?? parseSize(it.name);
       const up = unitPrice(each, size);
-      const pid = `receipt:${norm(it.name)}|${norm(it.size_text ?? "")}`.slice(0, 200);
+      const pid = pidOf(it);
       stmts.push(
-        db
-          .prepare(
-            `INSERT INTO products (store_id, store_product_id, name, brand, size_text, size_qty, size_unit, url, updated_at)
-             VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, NULL, ?7)
-             ON CONFLICT(store_id, store_product_id) DO UPDATE SET updated_at = excluded.updated_at`
-          )
-          .bind(store, pid, it.name, it.size_text, size?.qty ?? null, size?.unit ?? null, now),
-        db
-          .prepare(
-            `INSERT INTO price_observations (product_id, store_id, term, price, regular_price, unit_price, unit_basis, in_stock, source, run_id, observed_at)
-             VALUES ((SELECT id FROM products WHERE store_id = ?1 AND store_product_id = ?2), ?1, ?3, ?4, NULL, ?5, ?6, 1, 'receipt', NULL, ?7)`
-          )
-          .bind(store, pid, it.key, each, up?.unit_price ?? null, up?.unit_basis ?? null, observed)
+        ...savePrice(db, store, known.get(pid), {
+          pid, name: it.name, size_text: it.size_text, size, url: null, image_url: null, term: it.key, price: each, regular_price: null,
+          unit: up, in_stock: 1, source: "receipt", at: observed,
+        }, now)
       );
       saved++;
     }
-    for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+    const names = [...new Set(items.filter((i) => i.food).map((i) => i.name))];
+    for (let i = 0; i < stmts.length; i += 100) await db.batch([...stmts.slice(i, i + 100), priceListChanged(db)]);
+    if (saved) await db.batch(names.map((n) => queueName(db, n)));
   }
 
   return { store, store_name: text(input.store_name, 80) ?? store, date, total: money(input.total), items, saved };

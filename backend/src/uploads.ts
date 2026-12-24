@@ -27,11 +27,14 @@ export interface UploadsResult {
   warnings: string[];
 }
 
-/** Store view counts from feeds for videos we already have (free; the API copy stays the source for the rest). */
+/**
+ * Store view counts from feeds for videos we already have (free; the API copy stays the source for the rest). Only when they
+ * moved by 5% or more: ranking compares views by order of magnitude, so smaller steps change nothing.
+ */
 export async function applyFeedViews(db: D1Database, entries: FeedEntry[]): Promise<void> {
   const withViews = entries.filter((e) => e.views != null);
   if (!withViews.length) return;
-  await db.batch(withViews.map((e) => db.prepare("UPDATE videos SET view_count = ?2 WHERE id = ?1").bind(e.videoId, e.views)));
+  await db.batch(withViews.map((e) => db.prepare("UPDATE videos SET view_count = ?2 WHERE id = ?1 AND (view_count IS NULL OR ABS(?2 - view_count) * 20 >= MAX(view_count, 1))").bind(e.videoId, e.views)));
 }
 
 export async function readUploads(

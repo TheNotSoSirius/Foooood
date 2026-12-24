@@ -144,41 +144,52 @@ export async function storeExtraction(db: D1Database, videoId: string, x: Extrac
   }
 
   const watchOnly = !x.has_recipe_text || (x.ingredients.length === 0 && x.steps.length === 0);
-  const recipeId = "(SELECT id FROM recipes WHERE video_id = ?1)";
   const stmts: D1PreparedStatement[] = [
-    ...[...new Set(x.ingredients.map((i) => i.name))].map((name) => {
-      const category = x.ingredients.find((i) => i.name === name)!.category;
-      return db.prepare("INSERT OR IGNORE INTO ingredients (normalized_name, category) VALUES (?1, ?2)").bind(name, category);
-    }),
     db
       .prepare(
         `INSERT INTO recipes (video_id, title, cuisine, region, diet, total_minutes, servings, steps_json,
-                              watch_only, confidence, summary, model, created_at, course)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                              watch_only, confidence, summary, model, created_at, course, ingredients_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT(video_id) DO UPDATE SET
            title = excluded.title, cuisine = excluded.cuisine, region = excluded.region, diet = excluded.diet,
            total_minutes = excluded.total_minutes, servings = excluded.servings, steps_json = excluded.steps_json,
            watch_only = excluded.watch_only, confidence = excluded.confidence, summary = excluded.summary,
-           model = excluded.model, created_at = excluded.created_at, course = excluded.course`
+           model = excluded.model, created_at = excluded.created_at, course = excluded.course,
+           ingredients_json = excluded.ingredients_json`
       )
       .bind(
         videoId, x.title_en || "Recipe", x.cuisine, x.region, x.diet, x.total_minutes, x.servings,
         // "unknown" (not NULL) when Claude gave no course, so the back-fill never re-reads the same recipe twice.
-        JSON.stringify(x.steps), watchOnly ? 1 : 0, x.confidence, x.summary || null, model, now, x.course ?? "unknown"
+        JSON.stringify(x.steps), watchOnly ? 1 : 0, x.confidence, x.summary || null, model, now, x.course ?? "unknown",
+        JSON.stringify(x.ingredients.map((i) => ({ name: i.name, text: i.text, quantity: i.quantity, unit: i.unit, optional: i.optional ? 1 : 0, category: i.category })))
       ),
-    db.prepare(`DELETE FROM recipe_ingredients WHERE recipe_id = ${recipeId}`).bind(videoId),
-    ...x.ingredients.map((ing, i) =>
-      db
-        .prepare(
-          `INSERT INTO recipe_ingredients (recipe_id, position, ingredient_id, raw_text, quantity, unit, optional)
-           VALUES (${recipeId}, ?2, (SELECT id FROM ingredients WHERE normalized_name = ?3), ?4, ?5, ?6, ?7)`
-        )
-        .bind(videoId, i + 1, ing.name, ing.text, ing.quantity, ing.unit, ing.optional ? 1 : 0)
-    ),
     setStatus,
   ];
   await db.batch(stmts);
   return status;
+}
+
+/** One ingredient as kept in recipes.ingredients_json. */
+interface StoredIngredient {
+  name: string;
+  text: string;
+  quantity: number | null;
+  unit: string | null;
+  optional: number;
+}
+
+/** Ingredients of recipes saved without a list of their own (before migration 0032): a row each, in the old table. */
+async function oldIngredients(db: D1Database, ids: number[]) {
+  if (!ids.length) return [];
+  const rows = await db
+    .prepare(
+      `SELECT ri.recipe_id, COALESCE(i.normalized_name, ri.raw_text) AS name, ri.raw_text AS text, ri.quantity, ri.unit, ri.optional
+         FROM recipe_ingredients ri LEFT JOIN ingredients i ON i.id = ri.ingredient_id
+        WHERE ri.recipe_id IN (${ids.map((_, j) => `?${j + 1}`).join(",")}) ORDER BY ri.recipe_id, ri.position`
+    )
+    .bind(...ids)
+    .all<StoredIngredient & { recipe_id: number }>();
+  return rows.results;
 }
 
 /** Recipes for these videos, keyed by video ID. */
@@ -193,18 +204,10 @@ export async function loadRecipes(db: D1Database, videoIds: string[]): Promise<M
       .all<{
         id: number; video_id: string; title: string; summary: string | null; cuisine: string; region: string | null; course: string | null;
         diet: ApiRecipe["diet"]; total_minutes: number | null; servings: number | null; steps_json: string | null; watch_only: number;
+        ingredients_json: string | null;
       }>();
     if (!recipes.results.length) continue;
-    const ids = recipes.results.map((r) => r.id);
-    const ingMarks = ids.map((_, j) => `?${j + 1}`).join(",");
-    const ings = await db
-      .prepare(
-        `SELECT ri.recipe_id, ri.raw_text, ri.quantity, ri.unit, ri.optional, i.normalized_name
-           FROM recipe_ingredients ri LEFT JOIN ingredients i ON i.id = ri.ingredient_id
-          WHERE ri.recipe_id IN (${ingMarks}) ORDER BY ri.recipe_id, ri.position`
-      )
-      .bind(...ids)
-      .all<{ recipe_id: number; raw_text: string; quantity: number | null; unit: string | null; optional: number; normalized_name: string | null }>();
+    const older = await oldIngredients(db, recipes.results.filter((r) => r.ingredients_json == null).map((r) => r.id));
     for (const r of recipes.results) {
       out.set(r.video_id, {
         title: r.title,
@@ -216,13 +219,11 @@ export async function loadRecipes(db: D1Database, videoIds: string[]): Promise<M
         total_minutes: r.total_minutes,
         servings: r.servings,
         watch_only: r.watch_only === 1,
-        ingredients: ings.results
-          .filter((x) => x.recipe_id === r.id)
-          .map((x) => ({
-            // Recipes read before 2026-12-22 can hold "URAD DAL | उड़द दाल 1/2 CUP": tidied on the way out.
-            ...cleanIngredient({ name: x.normalized_name ?? x.raw_text, text: x.raw_text, quantity: x.quantity, unit: x.unit }),
-            optional: x.optional === 1,
-          })),
+        ingredients: (r.ingredients_json ? (JSON.parse(r.ingredients_json) as StoredIngredient[]) : older.filter((x) => x.recipe_id === r.id)).map((x) => ({
+          // Recipes read before 2026-12-22 can hold "URAD DAL | उड़द दाल 1/2 CUP": tidied on the way out.
+          ...cleanIngredient({ name: x.name, text: x.text, quantity: x.quantity, unit: x.unit }),
+          optional: x.optional === 1,
+        })),
         steps: r.steps_json ? (JSON.parse(r.steps_json) as string[]) : [],
       });
     }

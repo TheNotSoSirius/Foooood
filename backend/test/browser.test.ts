@@ -11,7 +11,7 @@ const ok = (cond: unknown, msg: string) => {
   if (!cond) failures++;
 };
 const raw = new Database(":memory:");
-for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql"]) {
+for (const m of ["0001_init.sql", "0002_channels_m1.sql", "0003_live_feed_m2.sql", "0004_recipes_m3.sql", "0005_course_m4.sql", "0006_prices_p1.sql", "0007_flyers_p3.sql", "0008_deal_notes.sql", "0009_matching_s2.sql", "0010_shelf_life.sql", "0011_store_section.sql", "0012_sync.sql", "0013_price_refresh.sql", "0014_woodmans.sql", "0015_catalog_index.sql", "0016_item_names.sql", "0017_item_groups.sql", "0018_item_names_reset.sql", "0019_product_images.sql", "0020_channel_logos.sql", "0021_suggested_channels.sql", "0022_channel_searches.sql", "0023_households.sql", "0024_household_channels.sql", "0025_push.sql", "0026_primary_device.sql", "0027_claude_usage.sql", "0028_meat_checked.sql", "0029_fewer_price_indexes.sql", "0030_price_list.sql", "0031_current_price.sql", "0032_recipe_ingredients_json.sql"]) {
   raw.exec(readFileSync(`${ROOT}/migrations/${m}`, "utf8"));
 }
 const args = (sql: string, p: unknown[]) => (/\?\d/.test(sql) ? [Object.fromEntries(p.map((v, i) => [i + 1, v]))] : p);
@@ -78,22 +78,22 @@ const main = async () => {
     ],
   });
   ok(r.status === 200 && r.body.status === "ok" && r.body.accepted === 5 && r.body.skipped === 4, `5 saved; duplicate, meat (chicken, ham croissant) and no-price skipped (${JSON.stringify(r.body)})`);
-  const termOf = (pid: string) => (raw.prepare("SELECT o.term FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id=?").get(pid) as any)?.term;
+  const termOf = (pid: string) => (raw.prepare("SELECT term FROM products WHERE store_product_id=?").get(pid) as any)?.term;
   ok(termOf("4") === "dairy & eggs" && termOf("5") === "bakery" && termOf("7") === "ice cream", "dairy, bakery and ice cream filed under their own sections");
-  const onion = raw.prepare("SELECT o.unit_price, o.unit_basis, o.term, o.regular_price FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id='184660258'").get() as any;
+  const onion = raw.prepare("SELECT unit_price, unit_basis, term, regular_price FROM products WHERE store_product_id='184660258'").get() as any;
   ok(onion && onion.unit_basis === "kg" && Math.abs(onion.unit_price - 2.2) < 0.01 && onion.term === "fresh vegetables", "onion priced per kg ($2.20/kg)");
   ok((raw.prepare("SELECT image_url FROM products WHERE store_product_id='184660258'").get() as any).image_url === "https://images.albertsons-media.com/is/image/ABS/184660258", "product photo saved");
   ok((raw.prepare("SELECT image_url FROM products WHERE store_product_id='1'").get() as any).image_url === null, "no photo → none");
-  const banana = raw.prepare("SELECT regular_price, term FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id='1'").get() as any;
+  const banana = raw.prepare("SELECT regular_price, term FROM products WHERE store_product_id='1'").get() as any;
   ok(banana.regular_price === null && banana.term === "fresh fruits", "a 'regular' price below the price is dropped");
   ok((await call("POST", "/admin/browser/result", "tok", { id: job.id, status: "ok", items: [] })).status === 409, "a finished refresh can't be answered again");
 
   // the other store is blocked → nothing saved, reason kept
   r = await call("GET", "/admin/browser/next", "tok");
   const job2 = r.body.job;
-  const before = (raw.prepare("SELECT COUNT(*) n FROM price_observations").get() as any).n;
+  const before = (raw.prepare("SELECT COUNT(*) n FROM price_history").get() as any).n;
   r = await call("POST", "/admin/browser/result", "tok", { id: job2.id, status: "blocked", error: "Robot or human check", items: [{ store_product_id: "9", name: "Kale", price: 1 }] });
-  ok(r.body.status === "blocked" && (raw.prepare("SELECT COUNT(*) n FROM price_observations").get() as any).n === before, "blocked → nothing saved");
+  ok(r.body.status === "blocked" && (raw.prepare("SELECT COUNT(*) n FROM price_history").get() as any).n === before, "blocked → nothing saved");
   ok((await call("GET", "/admin/browser/next", "tok")).body.job === null, "queue empty");
 
   // status for the app
@@ -138,7 +138,7 @@ const main = async () => {
   await call("POST", "/v1/price-refresh", null, { stores: ["jewel"] });
   const again = (await call("GET", "/admin/browser/next", "tok")).body.job;
   await call("POST", "/admin/browser/result", "tok", { id: again.id, status: "partial", items: [soup] });
-  const obs = () => (raw.prepare("SELECT COUNT(*) n FROM price_observations o JOIN products p ON p.id=o.product_id WHERE p.store_product_id='s1'").get() as any).n;
+  const obs = () => (raw.prepare("SELECT COUNT(*) n FROM price_history o JOIN products p ON p.id=o.product_id WHERE p.store_product_id='s1'").get() as any).n;
   ok(obs() === 1, "same price again → not written twice");
   r = await call("POST", "/admin/browser/result", "tok", { id: again.id, status: "ok", items: [{ ...soup, price: 1.79 }] });
   ok(obs() === 2 && r.body.status === "ok" && r.body.accepted === 2, "a changed price is written");

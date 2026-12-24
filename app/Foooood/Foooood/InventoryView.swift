@@ -93,7 +93,7 @@ struct InventoryView: View {
             }
             .themedList()
             // Frozen top: the counts and the add field stay put while the list scrolls.
-            .frozenTop {
+            .frozenTop(guide: .atHome) {
                 #if os(iOS)
                 KitchenPicker()
                 #endif

@@ -63,6 +63,10 @@ struct FooooodApp: App {
             #if os(macOS)
             // Foooood ▸ Household…, right below Settings… (owner, 2026-12-23).
             CommandGroup(after: .appSettings) { HouseholdCommand() }
+            CommandGroup(replacing: .help) {
+                Button("App Guide") { AppGuide.shared.start() }
+                    .disabled(HouseholdStore.shared.needsWelcome)
+            }
             #endif
             CommandMenu("Go") {
                 Button("Tonight") { router.tab = .tonight }.keyboardShortcut("1")

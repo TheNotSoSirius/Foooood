@@ -115,6 +115,8 @@ struct TonightView: View {
                             Button("Favorites", systemImage: "star") { showingFavorites = true }
                             Button("Preferences", systemImage: "slider.horizontal.3") { showingPreferences = true }
                             Button("Household", systemImage: "house.and.flag") { showingHousehold = true }
+                            Divider()
+                            Button("App Guide", systemImage: "questionmark.circle") { AppGuide.shared.start() }
                         }
                     }
                 } }
@@ -415,6 +417,7 @@ struct TonightView: View {
                             ForEach(group.items) { item in
                                 NavigationLink(value: item.video) {
                                     FeedCard(item: item, have: stock.status(of: item.video.recipe))
+                                        .guideTarget(group.id == shown.first?.id && item.id == group.items.first?.id ? .firstDish : nil)
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu { cardMenu(item.video) }
@@ -481,6 +484,7 @@ struct TonightView: View {
                 // The Channels button sits left of "All" (owner's ask): the side list on the Mac, a sheet on iPhone.
                 FilterChips(filters: available, selection: $filter, margin: sideMargin,
                             channelsActive: channelsButtonActive, onChannels: toggleChannels)
+                    .guideTarget(.chips)
             }
             .padding(.horizontal, sideMargin)
             .padding(.vertical, 10)

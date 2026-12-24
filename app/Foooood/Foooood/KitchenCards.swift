@@ -79,18 +79,9 @@ struct CategoryCardGrid<Item>: View {
     var noteColor: Color = Theme.chili
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var columns: [GridItem] {
-        #if os(macOS)
-        [GridItem(.adaptive(minimum: 200, maximum: 320), spacing: 14)]
-        #else
-        // One card per row at the largest text sizes.
-        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 150), spacing: 12)]
-        #endif
-    }
-
     var body: some View {
         Section {
-            LazyVGrid(columns: columns, spacing: 12) {
+            LazyVGrid(columns: CategoryCard.columns(typeSize), spacing: 12) {
                 ForEach(groups) { group in
                     Button { open = OpenCategory(id: group.id) } label: { card(group) }
                         .buttonStyle(.plain)
@@ -103,36 +94,61 @@ struct CategoryCardGrid<Item>: View {
     }
 
     private func card(_ group: StoreSections.Group<Item>) -> some View {
-        let color = group.section?.color ?? .secondary
-        let names = group.items.map { name($0).capitalized(with: .current) }
-        return VStack(alignment: .leading, spacing: 6) {
+        CategoryCard(title: group.title, symbol: group.symbol, color: group.section?.color ?? .secondary,
+                     count: group.items.count, names: group.items.map(name),
+                     note: note.map { $0(group.items) ?? "" }, noteColor: noteColor)
+    }
+}
+
+/// One category: icon, how many items, its name and a few of its items. Kitchen and Shopping use the same card.
+struct CategoryCard: View {
+    let title: String
+    let symbol: String
+    let color: Color
+    let count: Int
+    let names: [String]
+    /// Nil: no line for it. Empty: the line stays, blank, so every card in the grid is the same height.
+    var note: String?
+    var noteColor: Color = Theme.chili
+
+    /// The grid the cards sit in.
+    static func columns(_ typeSize: DynamicTypeSize) -> [GridItem] {
+        #if os(macOS)
+        [GridItem(.adaptive(minimum: 200, maximum: 320), spacing: 14)]
+        #else
+        // One card per row at the largest text sizes.
+        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 150), spacing: 12)]
+        #endif
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
-                Image(systemName: group.symbol)
+                Image(systemName: symbol)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(color)
                     .frame(width: 42, height: 42)
                     .background(color.opacity(0.14), in: .rect(cornerRadius: 12, style: .continuous))
                     .accessibilityHidden(true)
                 Spacer(minLength: 4)
-                Text("\(group.items.count)")
+                Text(count.formatted())
                     .font(.title2.weight(.bold).monospacedDigit())
                     .fontDesign(.serif)
                     .foregroundStyle(color)
             }
-            Text(group.title)
+            Text(title)
                 .dishTitle(.headline)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .padding(.top, 2)
-            Text(names.joined(separator: ", "))
+            Text(names.map { $0.capitalized(with: .current) }.joined(separator: ", "))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.leading)
             if let note {
-                // Takes its line even when empty, so every card is the same height.
-                Text(note(group.items) ?? " ")
+                Text(note.isEmpty ? " " : note)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(noteColor)
                     .lineLimit(1)
@@ -144,9 +160,8 @@ struct CategoryCardGrid<Item>: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.primary.opacity(0.06)))
         .contentShape(.rect(cornerRadius: 18))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(["\(group.title), \(group.items.count) item\(group.items.count == 1 ? "" : "s")", note?(group.items)]
-            .compactMap(\.self).joined(separator: ", "))
-        .accessibilityHint("Shows the items in \(group.title)")
+        .accessibilityLabel("\(title), \(count) item\(count == 1 ? "" : "s")" + (note.map { $0.isEmpty ? "" : ", \($0)" } ?? ""))
+        .accessibilityHint("Shows the items in \(title)")
     }
 }
 

@@ -11,7 +11,8 @@ import { isNonVegProduct } from "./diet";
 import { matchesQuery, queryMatcher } from "./match";
 import { addQuota, quotaToday } from "./quota";
 import { isWriteLimit } from "./writes";
-import { canonName, fallbackItem, itemNames, MEAT_GROUP, normName } from "./items";
+import { canonName, fallbackItem, MEAT_GROUP, normName, type ItemName } from "./items";
+import { priceList, type PriceListStore } from "./pricelist";
 
 const MAX_ITEMS = 80;
 const MAX_CANDIDATES = 30; // per item, before judging (products already judged "yes" are always kept)
@@ -111,6 +112,19 @@ const SECTION_RANK: Record<string, number> = { vegetables: 0, fruits: 1, herbs: 
 const costIn = (c: Candidate, basis: string | null) =>
   basis && c.unit_basis === basis && c.unit_price !== null ? c.unit_price : c.unit_price ?? c.price / Math.max(c.quantity, 1);
 
+/**
+ * A row's section: the first in shelf order that holds at least a fifth of its products. (Any single product used to
+ * be enough, so one Breyers bar listed among a store's vegetables put all ice cream under Vegetables.)
+ */
+export function rowSection(options: Pick<Candidate, "section">[]): string {
+  const count = new Map<string, number>();
+  for (const o of options) count.set(o.section ?? "other", (count.get(o.section ?? "other") ?? 0) + 1);
+  const rank = (s: string) => SECTION_RANK[s] ?? 99;
+  const sections = [...count.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+  const most = Math.max(0, ...count.values());
+  return (sections.find(([, n]) => n >= options.length / 5) ?? sections.find(([, n]) => n === most))?.[0] ?? "other";
+}
+
 /** Group options into one row: the row's section, the comparison unit, each store's best option. */
 export function groupItem(item: string, options: Candidate[]): CatalogItem {
   const basisCount = new Map<string, number>();
@@ -125,7 +139,7 @@ export function groupItem(item: string, options: Candidate[]): CatalogItem {
   const sorted = [...options].sort(better);
   const byStore = new Map<string, Candidate>();
   for (const o of sorted) if (!byStore.has(o.store_id)) byStore.set(o.store_id, o);
-  const section = [...options].map((o) => o.section ?? "other").sort((a, b) => (SECTION_RANK[a] ?? 99) - (SECTION_RANK[b] ?? 99))[0] ?? "other";
+  const section = rowSection(options);
   return {
     item,
     section,
@@ -139,14 +153,13 @@ export function groupItem(item: string, options: Candidate[]): CatalogItem {
  * GET /v1/catalog: the Shopping tab. One row per item ("yellow onion") with every store's best price for it, and
  * every product behind it. Products: newest price per product (30 days collected, 120 receipts) + running deals.
  */
-export async function catalog(db: D1Database) {
-  const [all, names] = await Promise.all([allCandidates(db), itemNames(db)]);
+export async function catalog(db: D1Database, list?: PriceListStore) {
+  const all = await currentProducts(db, list);
   // basic item ("onion") → variety ("yellow onion") → products
   const groups = new Map<string, Map<string, Candidate[]>>();
   let unnamed = 0;
-  for (const c of all) {
+  for (const { c, named } of all) {
     const raw = c.raw_name ?? c.name;
-    const named = names.get(normName(raw));
     if (!named) unnamed++;
     const picked = named ?? fallbackItem(raw);
     // One form per name, so names saved in different spellings still land in one row and one kind.
@@ -173,7 +186,7 @@ export async function catalog(db: D1Database) {
     })
     .sort((a, b) => a.item.localeCompare(b.item));
   const counts = new Map<string, { store_id: string; name: string; items: number }>();
-  for (const c of all) {
+  for (const { c } of all) {
     const e = counts.get(c.store_id) ?? { store_id: c.store_id, name: c.store_name, items: 0 };
     e.items++;
     counts.set(c.store_id, e);
@@ -181,27 +194,39 @@ export async function catalog(db: D1Database) {
   return { items, stores: [...counts.values()].sort((a, b) => a.name.localeCompare(b.name)), products: all.length, unnamed };
 }
 
-/** Everything that could be bought right now: newest collected price per product, plus running deals. */
+/** A product or deal, with the item name Claude gave it (null: not named yet). */
+interface Product {
+  c: Candidate;
+  named: ItemName | null;
+}
+
+/**
+ * Everything that could be bought right now, from the kept price list when nothing has changed since it was built.
+ * No meat, ever: names are checked when the list is built and once more here, before anything is shown.
+ */
+async function currentProducts(db: D1Database, list?: PriceListStore): Promise<Product[]> {
+  const products = await priceList(db, list, () => allProducts(db));
+  return products.filter(({ c }) => !isNonVegProduct(c.name));
+}
+
 /** Sections whose products don't hide meat; everywhere else a product waits for Claude's check. */
 const PLAIN_SECTIONS = new Set(["vegetables", "fruits", "herbs", "produce", "dairy", "bakery", "icecream"]);
 
-async function allCandidates(db: D1Database): Promise<Candidate[]> {
+/** Reads every product: newest collected price per product, plus running deals. Use currentProducts(). */
+async function allProducts(db: D1Database): Promise<Product[]> {
   const since = new Date(Date.now() - PRICE_FRESH_DAYS * 86400000).toISOString();
+  // One row per product: its current price is on it (prices.ts). Store names are added here, not joined for every row.
+  const stores = new Map((await db.prepare("SELECT id, name FROM stores").all<{ id: string; name: string }>()).results.map((r) => [r.id, r.name]));
   const prices = await db
     .prepare(
-      `SELECT o.store_id, s.name AS store_name, p.name, p.size_text, p.url, p.image_url, o.term, o.price, o.regular_price, o.unit_price, o.unit_basis,
-              o.source, o.observed_at
-         FROM products p
-         JOIN price_observations o
-           ON o.id = (SELECT o2.id FROM price_observations o2 WHERE o2.product_id = p.id ORDER BY o2.observed_at DESC, o2.id DESC LIMIT 1)
-         JOIN stores s ON s.id = o.store_id
-        WHERE o.observed_at > CASE WHEN o.source = 'receipt' THEN ?2 ELSE ?1 END`
+      `SELECT store_id, name, size_text, url, image_url, term, price, regular_price, unit_price, unit_basis, source, price_at AS observed_at
+         FROM products
+        WHERE price_at > CASE WHEN source = 'receipt' THEN ?2 ELSE ?1 END`
     )
     // What the owner paid stays useful longer (Costco runs are monthly): 120 days for receipts.
     .bind(since, new Date(Date.now() - RECEIPT_FRESH_DAYS * 86400000).toISOString())
     .all<{
-      store_id: string; store_name: string; name: string; size_text: string | null; url: string | null; image_url: string | null;
-      term: string; price: number;
+      store_id: string; name: string; size_text: string | null; url: string | null; image_url: string | null; term: string; price: number;
       regular_price: number | null; unit_price: number | null; unit_basis: string | null; source: string; observed_at: string;
     }>();
   const deals = await db
@@ -221,7 +246,7 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
   const out = new Map<string, Candidate>();
   for (const r of prices.results) {
     const c: Candidate = {
-      cand_key: candKey(r.store_id, r.name, r.size_text), store_id: r.store_id, store_name: r.store_name, name: r.name,
+      cand_key: candKey(r.store_id, r.name, r.size_text), store_id: r.store_id, store_name: stores.get(r.store_id) ?? r.store_id, name: r.name,
       size_text: r.size_text, price: r.price, unit_price: r.unit_price, unit_basis: r.unit_basis,
       source: r.source === "receipt" ? "receipt" : "shelf", quantity: 1, per: null, note: null, valid_to: null, observed_at: r.observed_at,
       section: sectionOf(r.term), regular_price: r.regular_price, url: r.url, image_url: r.image_url, raw_name: r.name,
@@ -247,13 +272,22 @@ async function allCandidates(db: D1Database): Promise<Candidate[]> {
   // Packaged food (pizza, soup, snacks…) can hide meat, so it isn't shown until Claude has checked it (every 30 minutes).
   const meat = new Set<string>();
   const checked = new Set<string>();
-  const rows = await db.prepare("SELECT name_norm, grp FROM item_names WHERE meat_checked = 1").all<{ name_norm: string; grp: string | null }>();
-  for (const r of rows.results) (r.grp === MEAT_GROUP ? meat : checked).add(r.name_norm);
-  return [...out.values()].filter((c) => {
-    if (isNonVegProduct(c.name)) return false;
+  const names = new Map<string, ItemName>(); // Claude's; products without one are grouped by catalog() with fallbackItem()
+  const rows = await db
+    .prepare("SELECT name_norm, item, grp, organic, source, meat_checked FROM item_names")
+    .all<{ name_norm: string; item: string; grp: string | null; organic: number; source: string; meat_checked: number }>();
+  for (const r of rows.results) {
+    if (r.meat_checked === 1) (r.grp === MEAT_GROUP ? meat : checked).add(r.name_norm);
+    if (r.source === "claude" && r.grp !== null) names.set(r.name_norm, { item: r.item, group: r.grp, organic: r.organic === 1 });
+  }
+  const products: Product[] = [];
+  for (const c of out.values()) {
+    if (isNonVegProduct(c.name)) continue;
     const norm = normName(c.raw_name ?? c.name);
-    return !meat.has(norm) && (PLAIN_SECTIONS.has(c.section ?? "") || checked.has(norm));
-  });
+    if (meat.has(norm) || !(PLAIN_SECTIONS.has(c.section ?? "") || checked.has(norm))) continue;
+    products.push({ c, named: names.get(norm) ?? null });
+  }
+  return products;
 }
 
 const JUDGE_TOOL = {
@@ -291,7 +325,7 @@ export async function matchItems(
   db: D1Database,
   body: { items?: unknown },
   /** allow: asked right before each Claude call (the household's daily cap); false = answer with what's known. */
-  cfg: { key: string; model?: string; dailyCap?: string | number; allow?: () => Promise<boolean> }
+  cfg: { key: string; model?: string; dailyCap?: string | number; allow?: () => Promise<boolean>; list?: PriceListStore }
 ): Promise<{ items: ItemMatches[]; judged: number; capped: boolean }> {
   if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > MAX_ITEMS) {
     throw new FlyerError(400, `items must be 1-${MAX_ITEMS} entries`);
@@ -301,7 +335,7 @@ export async function matchItems(
 
   await addWatchTerms(db, keys);
 
-  const all = await allCandidates(db);
+  const all = (await currentProducts(db, cfg.list)).map((p) => p.c);
   // Verdicts already decided.
   const verdicts = new Map<string, "yes" | "no">();
   for (const part of chunk(keys, 50)) {

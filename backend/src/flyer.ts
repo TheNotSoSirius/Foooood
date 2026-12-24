@@ -355,6 +355,7 @@ export interface FlyerIn {
 export function dealStatements(db: D1Database, storeId: string, runId: string | null, flyers: FlyerIn[], deals: DealIn[], now: string) {
   const stmts: D1PreparedStatement[] = [];
   const rejected: string[] = [];
+  const names: string[] = [];
   let accepted = 0;
   const today = chicagoDay(new Date(now));
   for (const f of flyers) {
@@ -396,8 +397,9 @@ export function dealStatements(db: D1Database, storeId: string, runId: string | 
         )
     );
     accepted++;
+    names.push(item.name);
   }
-  return { stmts, accepted, rejected };
+  return { stmts, accepted, rejected, names };
 }
 
 /** Flyers this store already read recently: the collector skips them (no need to pay Claude twice). */

@@ -42,6 +42,8 @@ import { FlyerError, listDeals, readFlyerPiece, readFlyerTiles } from "./flyer";
 import { catalog, matchItems, saveFeedback } from "./shop";
 import { nameItems } from "./items";
 import { makePlan } from "./plan";
+import { counted, saveReads } from "./reads";
+import { priceListState, type PriceListStore } from "./pricelist";
 import { shelfLife } from "./shelf";
 import { readReceipt } from "./receipt";
 import { pull, push, spaceOf } from "./sync";
@@ -67,7 +69,13 @@ export interface Env {
   PUSH_SECRET?: string;
   /** This Worker's address, for the hub's callback (default: the workers.dev address). */
   PUBLIC_URL?: string;
+  /** Keeps the finished price list (pricelist.ts). Unset: it's built from the database on every load. */
+  PRICE_LIST?: KVNamespace;
+  /** This deploy's id: a new deploy builds a new price list. */
+  VERSION?: WorkerVersionMetadata;
 }
+
+const priceStore = (env: Env): PriceListStore => ({ kv: env.PRICE_LIST, deploy: env.VERSION?.id });
 
 const claudeConfig = (env: Env): ClaudeConfig => ({
   key: env.ANTHROPIC_API_KEY,
@@ -201,19 +209,24 @@ export default {
     // Reading keeps working when the day's database writes are used up; saving says so plainly (src/writes.ts).
     const path = new URL(request.url).pathname;
     const reads = path.startsWith("/v1/") && (request.method === "GET" || ["/v1/match", "/v1/plan", "/v1/shelf-life"].includes(path));
+    const db = counted(env.DB); // rows read, for the Usage screen
     try {
-      return await route(request, reads ? { ...env, DB: tolerant(env.DB) } : env);
+      return await route(request, { ...env, DB: reads ? tolerant(db) : db });
     } catch (e) {
       if (!isWriteLimit(e)) throw e;
       console.error("database write limit reached", request.method, path);
       return json({ error: "write_limit", message: WRITE_LIMIT_MESSAGE() }, 503);
+    } finally {
+      await saveReads(env.DB);
     }
   },
 
-  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, outer: Env, ctx: ExecutionContext): Promise<void> {
+    const env = { ...outer, DB: counted(outer.DB) };
+    const count = () => saveReads(outer.DB);
     // "*/30 * * * *": read the recipe backlog. Daily "0 11 * * *": 30-day purge + channel refresh.
     if (controller.cron === PUSH_CRON) {
-      ctx.waitUntil(pushMaintenance(env).then((r) => console.log("push maintenance", JSON.stringify(r))));
+      ctx.waitUntil(pushMaintenance(env).then((r) => console.log("push maintenance", JSON.stringify(r))).finally(count));
     } else if (controller.cron === EXTRACT_CRON) {
       // Read the recipe backlog; and for the Shopping tab, name new products ("Fresh Yellow Onions, 3 lb Bag" →
       // "yellow onion"), a few hundred per run. One promise, so the run lasts until both are done.
@@ -221,13 +234,13 @@ export default {
         Promise.all([
           extractBacklog(env.DB, claudeConfig(env)).then((r) => console.log("extract", JSON.stringify(r))),
           nameItems(env.DB, { ...claudeConfig(env), dailyCap: env.CATALOG_DAILY_CAP }).then((r) => console.log("name items", JSON.stringify(r))),
-        ])
+        ]).finally(count)
       );
     } else {
       ctx.waitUntil(
         Promise.all([purge(env.DB, env.YOUTUBE_API_KEY), purgePrices(env.DB)]).then(([youtube, prices]) =>
           console.log("purge", JSON.stringify({ youtube, prices }))
-        )
+        ).finally(count)
       );
     }
   },
@@ -341,10 +354,10 @@ async function route(request: Request, env: Env): Promise<Response> {
       }
       try {
         if (url.pathname === "/v1/match/feedback") return json(await saveFeedback(env.DB, body));
-        if (url.pathname === "/v1/plan") return json(await makePlan(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match") }));
+        if (url.pathname === "/v1/plan") return json(await makePlan(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match"), list: priceStore(env) }));
         if (url.pathname === "/v1/shelf-life") return json(await shelfLife(env.DB, body, { ...claudeConfig(env), dailyCap: env.SHELF_DAILY_CAP, allow: askClaudeFor(env.DB, device, "shelf") }));
         if (url.pathname === "/v1/receipt") return json(await readReceipt(env.DB, body, { ...claudeConfig(env), dailyCap: env.RECEIPT_DAILY_CAP }));
-        return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match") }));
+        return json(await matchItems(env.DB, body, { ...claudeConfig(env), dailyCap: env.MATCH_DAILY_CAP, allow: askClaudeFor(env.DB, device, "match"), list: priceStore(env) }));
       } catch (e) {
         if (e instanceof FlyerError) return json({ error: "bad_request", message: e.message }, e.status);
         throw e;
@@ -391,9 +404,15 @@ async function route(request: Request, env: Env): Promise<Response> {
       switch (url.pathname) {
         case "/v1/stores":
           return json(await storesStatus(env.DB));
-        case "/v1/catalog":
+        case "/v1/catalog": {
           // The Shopping tab: every current price at every store. Compact JSON (it's a few thousand rows).
-          return new Response(JSON.stringify(await catalog(env.DB)), { headers: { "content-type": "application/json; charset=utf-8" } });
+          // The app keeps its copy and asks "still this version?" (If-None-Match, done by URLSession): then 304, no download.
+          const etag = `"${(await priceListState(env.DB, priceStore(env))).version}"`;
+          const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-cache", etag };
+          const has = (request.headers.get("if-none-match") ?? "").split(",").map((t) => t.trim().replace(/^W\//, ""));
+          if (has.includes(etag)) return new Response(null, { status: 304, headers });
+          return new Response(JSON.stringify(await catalog(env.DB, priceStore(env))), { headers });
+        }
         case "/v1/deals":
           return json(await listDeals(env.DB, url.searchParams.get("store")));
         case "/v1/prices":

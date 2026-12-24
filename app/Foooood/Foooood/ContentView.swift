@@ -81,6 +81,12 @@ struct ContentView: View {
     var body: some View {
         mainOrWelcome
         .fontDesign(.rounded)
+        // Just joined or set up a household: the guide walks through the app once (GuideView.swift).
+        .onChange(of: HouseholdStore.shared.isSettingUp, initial: false) { was, now in
+            guard was, !now else { return }
+            AppGuide.shared.setUpFinished()
+            if !HouseholdStore.shared.needsWelcome { AppGuide.shared.startIfPending() }
+        }
         .onOpenURL { router.open($0) }
         .sheet(isPresented: Binding(get: { router.pendingSyncKey != nil }, set: { if !$0 { router.pendingSyncKey = nil } })) {
             NavigationStack {
@@ -135,7 +141,7 @@ extension ContentView {
         if HouseholdStore.shared.needsWelcome {
             WelcomeFlow()
         } else {
-            root
+            root.appGuide()
         }
     }
 
