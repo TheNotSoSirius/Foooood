@@ -96,7 +96,7 @@ struct ShoppingListView: View {
             }
             .themedList()
             // Frozen top: the counts, the add field and Where to Buy stay put while the list scrolls.
-            .frozenTop {
+            .frozenTop(guide: .list) {
                 #if os(iOS)
                 KitchenPicker()
                 #endif

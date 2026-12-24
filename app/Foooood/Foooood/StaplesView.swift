@@ -171,7 +171,7 @@ struct StaplesView: View {
             }
             .themedList()
             // Frozen top: the counts, the add field and Add Missing stay put while the list scrolls.
-            .frozenTop {
+            .frozenTop(guide: .staples) {
                 #if os(iOS)
                 KitchenPicker()
                 #endif

@@ -1100,8 +1100,8 @@ Claude/API use beyond the owner's).
   (`deferred`); an Update Prices that runs out ends with "tap again after 6 PM", and a tap with < 5,000 left is refused.
   `tolerant` DB for GETs + match/plan/shelf-life: skips writes at the limit, but counters still fail, so no uncounted Claude call
   (recipes now count BEFORE calling Claude). Saves answer 503 write_limit with a plain message. Cheaper: unchanged prices are
-  rewritten after 7 days (was 3), product rows only when changed. PENDING: migration 0029 drops 2 price indexes (5 → 3 rows per
-  price); it's a write itself, so apply after 6 PM: `npx wrangler d1 migrations apply foooood --remote`.
+  rewritten after 7 days (was 3), product rows only when changed. Migration 0029 (applied 2026-12-23) drops 2 price indexes (5 → 3 rows per
+  price).
   LESSON: /health only tests reading; check with the real app or `wrangler tail`.
 - 2026-12-23 KITCHEN CARDS (owner's ask). List, At Home and Staples each have a Layout menu in the bar (KitchenCards.swift):
   plain list / by category / Category Cards (one card per store section: icon, count, first items, "N to use soon" or "N not at home").
@@ -1119,6 +1119,25 @@ Claude/API use beyond the owner's).
   target (iOS+macOS), version 1.0, bump CURRENT_PROJECT_VERSION each upload. Beta App Review needs a household
   invite code (7 days, made on the MacBook) in Review Notes; remove the reviewer's household afterwards.
   After the public link is approved: set AppConfig.installURL (Config.swift).
+- 2026-12-23 SHOPPING CARDS (owner's ask). The Shopping tab's type menu ("Produce ▾") has Category Cards at the top (CatalogSection.cards,
+  "Cards ▾" on iPhone, "Categories ▾" on the Mac): one CategoryCard per ShopCategory (enum in CatalogView.swift: title, symbol, color),
+  opening that category's items with the store and sort menus. A search shows the items found, not cards. CategoryCard
+  (KitchenCards.swift) is shared with Kitchen. It sits in a ScrollView, so NavigationLink(value:) is fine there (unlike in a List row).
+  Real prices showed "Cheese, Ice Cream" under Vegetables: a row took the first section ANY of its products had. Fixed in shop.ts
+  rowSection (a section needs a fifth of the row's products); deployed 2026-12-23 6:57 PM (version 26203e21), checked in the app.
+- 2026-12-23 APP GUIDE for first-time users (owner's ask; GuideView.swift). A 10-step tour over the REAL app: each step switches to its
+  tab / Kitchen section, dims the rest, lights up one part and explains it (Back / Next / Skip; Return / Esc on the Mac). Starts by itself
+  once, when HouseholdStore.isSettingUp turns false (new household done with the welcome steps, or a device added); people already set up
+  don't get it. Replay: Tonight ⋯ › App Guide, and Help › App Guide on the Mac. UserDefaults guide.pending / guide.seen (per device, not
+  synced). To light up a view: .guideTarget(.x) (frozen headers: .frozenTop(guide: .x)); steps are the GuideStep.all list. If a target isn't
+  on screen the card shows alone. iPhone toolbar buttons don't report a frame, so that one spot is a fixed rectangle. When a screen changes,
+  update its step's text.
+- 2026-12-23 (6:58 PM) DATABASE READ LIMIT hit (D1 free plan: 5,000,000 rows READ a day, resets midnight UTC = 6 PM Chicago). Cause: ONE
+  diagnostic query Claude ran by hand on the live database (item_names JOIN products ON lower(name) = lower(name): no index, 146 million
+  rows). Every request then fails with a 500, reads included, until the reset; Workers Paid ($5/month: 25 billion rows read and 50 million
+  written a month) lifts it within minutes. RULE: never run ad-hoc joins or scans on the remote database. Fetch small tables and join on the
+  Mac, use a local copy, and check cost with `wrangler d1 insights foooood --sort-by reads`.
+  The app's own use: about 1.5 million rows in that hour; each price-list load reads about 90,000 rows and grows with the catalog.
 - 2026-12-23 (8:20 PM) Cloudflare upgraded to WORKERS PAID ($5/month) by the owner. The app's own daily saving limits (writes.ts) are still
   the free-plan ones (owner: not now).
 - 2026-12-23 USING THE DATABASE LESS, round 1 BUILT (owner's ask; needs migration 0030, then deploy; not live yet). Measured that day,

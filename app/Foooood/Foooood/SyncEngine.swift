@@ -593,7 +593,8 @@ final class HouseholdStore {
     /// The server said this household is paused (by the person who invited it).
     var paused = false
     /// The welcome screen shows instead of the app: not in a household, still setting up, or paused.
-    var needsWelcome: Bool { household == nil || onboarding || paused }
+    var needsWelcome: Bool { isSettingUp || paused }
+    var isSettingUp: Bool { household == nil || onboarding }
 
     func finishWelcome() {
         onboarding = false

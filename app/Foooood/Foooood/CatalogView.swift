@@ -57,6 +57,8 @@ enum CatalogSection: String, CaseIterable, Identifiable {
     case dairy = "Dairy & Eggs", bakery = "Bakery", iceCream = "Ice Cream"
     case pantry = "Pantry", breakfast = "Breakfast", deli = "Deli", frozen = "Frozen", snacks = "Snacks", drinks = "Drinks"
     case all = "Everything"
+    /// One card per category instead of the items themselves (owner's ask, 2026-12-23).
+    case cards = "Category Cards"
     var id: String { rawValue }
 
     func contains(_ section: String) -> Bool {
@@ -74,7 +76,62 @@ enum CatalogSection: String, CaseIterable, Identifiable {
         case .frozen: return section == "frozen"
         case .snacks: return section == "snacks"
         case .drinks: return section == "drinks"
-        case .all: return true
+        case .all, .cards: return true
+        }
+    }
+}
+
+/// The categories the server sorts products into, in the order they're shown.
+enum ShopCategory: String, CaseIterable, Identifiable, Hashable {
+    case vegetables, fruits, herbs, dairy, bakery, icecream, produce, pantry, breakfast, deli, frozen, snacks, drinks, other
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .vegetables: "Vegetables"
+        case .fruits: "Fruits"
+        case .herbs: "Herbs"
+        case .dairy: "Dairy & Eggs"
+        case .bakery: "Bakery"
+        case .icecream: "Ice Cream"
+        case .produce: "Produce Deals"
+        case .pantry: "Pantry"
+        case .breakfast: "Breakfast"
+        case .deli: "Deli"
+        case .frozen: "Frozen"
+        case .snacks: "Snacks & Candy"
+        case .drinks: "Drinks"
+        case .other: "More"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .vegetables: "carrot"
+        case .fruits: "basket"
+        case .herbs: "leaf"
+        case .dairy: "cup.and.saucer"
+        case .bakery: "birthday.cake"
+        case .icecream: "snowflake.circle"
+        case .produce: "tag"
+        case .pantry: "cabinet"
+        case .breakfast: "sun.horizon"
+        case .deli: "fork.knife"
+        case .frozen: "snowflake"
+        case .snacks: "popcorn"
+        case .drinks: "waterbottle"
+        case .other: "ellipsis.circle"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .vegetables, .herbs: Theme.herb
+        case .fruits, .produce: Theme.chili
+        case .dairy, .frozen, .drinks: .blue
+        case .bakery, .breakfast: Theme.gold
+        case .icecream: .pink
+        case .pantry, .deli, .snacks, .other: Theme.saffron
         }
     }
 }
@@ -150,6 +207,7 @@ struct CatalogView: View {
     @AppStorage("catalogSort") private var sort: CatalogSort = .name
     @State private var storeFilter: String?
     @State private var added = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var onList: Set<String> { Set(listItems.map(\.key)) }
 
@@ -214,6 +272,7 @@ struct CatalogView: View {
                 .navigationDestination(for: CatalogItem.self) { item in
                     CatalogItemView(item: item, api: api)
                 }
+                .navigationDestination(for: ShopCategory.self) { categoryPage($0) }
                 .refreshable { await load() }
                 .sensoryFeedback(.success, trigger: added)
         }
@@ -243,12 +302,13 @@ struct CatalogView: View {
     /// The section's name in the top bar: short on iPhone, so the store menu keeps its place beside it.
     private var barTitle: String {
         #if os(macOS)
-        section.rawValue
+        section == .cards ? "Categories" : section.rawValue
         #else
         switch section {
         case .vegetables: "Veggies"
         case .dairy: "Dairy"
         case .all: "All"
+        case .cards: "Cards"
         default: section.rawValue
         }
         #endif
@@ -258,7 +318,9 @@ struct CatalogView: View {
     private var typeMenu: some View {
         Menu {
             Picker("Show", selection: $section) {
-                ForEach(CatalogSection.allCases) { Text($0.rawValue).tag($0) }
+                Label(CatalogSection.cards.rawValue, systemImage: "square.grid.2x2").tag(CatalogSection.cards)
+                Divider()
+                ForEach(CatalogSection.allCases.filter { $0 != .cards }) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.inline)
         } label: {
@@ -274,11 +336,11 @@ struct CatalogView: View {
     }
 
     /// A search without results, or a section whose prices haven't arrived (nobody searched, so don't say so).
-    @ViewBuilder private var emptyMessage: some View {
+    @ViewBuilder private func emptyMessage(_ category: String?) -> some View {
         if !query.isEmpty {
             ContentUnavailableView.search(text: query)
         } else {
-            let what = section == .all ? "Prices" : "\(section.rawValue) Prices"
+            let what = category.map { "\($0) Prices" } ?? "Prices"
             ContentUnavailableView {
                 Label(storeName.map { "No \(what) at \($0) Yet" } ?? "No \(what) Yet", systemImage: "cart")
             } description: {
@@ -387,29 +449,20 @@ struct CatalogView: View {
                         }
                         if shown.isEmpty {
                             // Nothing matches: say so, and keep the filters above usable.
-                            emptyMessage
+                            emptyMessage(section == .all || section == .cards ? nil : section.rawValue)
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
                         }
                         let groups = sections(shown)
                         // Folding only helps between categories: a search, or one category picked in the menu, is always open.
                         let canFold = query.isEmpty && groups.count > 1
-                        ForEach(groups) { group in
+                        // A search shows the items it found, not the categories they're in.
+                        if section == .cards && query.isEmpty {
+                            categoryCards(groups).guideTarget(.shopping)
+                        } else { ForEach(groups) { group in
                             let isOpen = !canFold || !collapsed.contains(group.foldID)
                             Section {
-                                if isOpen { LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                                    ForEach(group.items) { item in
-                                        NavigationLink(value: item) {
-                                            ItemCard(item: item, listed: onList.contains(ShoppingKey.make(item.item))) { add(item) }
-                                        }
-                                        .buttonStyle(.plain)
-                                        .contextMenu {
-                                            Button("Add to List", systemImage: "cart.badge.plus") { add(item) }
-                                                .disabled(onList.contains(ShoppingKey.make(item.item)))
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, horizontalPadding) }
+                                if isOpen { itemGrid(group.items).guideTarget(group.id == groups.first?.id ? .shopping : nil) }
                             } header: {
                                 if canFold {
                                     Button {
@@ -433,12 +486,83 @@ struct CatalogView: View {
                                     sectionHeader(group.title, count: group.items.count)
                                 }
                             }
-                        }
+                        } }
                     }
                     .padding(.bottom, 24)
                 } }
             }
         }
+    }
+
+    private func itemGrid(_ items: [CatalogItem]) -> some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+            ForEach(items) { item in
+                NavigationLink(value: item) {
+                    ItemCard(item: item, listed: onList.contains(ShoppingKey.make(item.item))) { add(item) }
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Add to List", systemImage: "cart.badge.plus") { add(item) }
+                        .disabled(onList.contains(ShoppingKey.make(item.item)))
+                }
+            }
+        }
+        .padding(.horizontal, horizontalPadding)
+    }
+
+    // MARK: Category cards
+
+    private func categoryCards(_ groups: [CardGroup]) -> some View {
+        LazyVGrid(columns: CategoryCard.columns(typeSize), spacing: 12) {
+            ForEach(groups) { group in
+                NavigationLink(value: group.category) {
+                    CategoryCard(title: group.title, symbol: group.category.symbol, color: group.category.color,
+                                 count: group.items.count, names: wellKnown(group.items))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, horizontalPadding)
+        .padding(.top, 14)
+    }
+
+    /// The items with the most products behind them ("Onion, Tomato, Potato"): they say more than the first few by name.
+    private func wellKnown(_ items: [CatalogItem]) -> [String] {
+        items.map { ($0.item, $0.productCount) }.sorted { $0.1 > $1.1 }.prefix(4).map(\.0)
+    }
+
+    /// An opened card: that category's items, with the store and sort menus still at hand.
+    private func categoryPage(_ category: ShopCategory) -> some View {
+        var items: [CatalogItem] = []
+        if case .loaded(let response) = phase { items = visible(response.items.filter { $0.section == category.rawValue }) }
+        return ScrollView {
+            if items.isEmpty {
+                emptyMessage(category.title)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+            } else {
+                itemGrid(items)
+                    .padding(.vertical, 14)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.page)
+        #if os(macOS)
+        .frozenTop {
+            SectionHeading(title: category.title, count: items.count, color: category.color, symbol: category.symbol)
+        }
+        #else
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .sectionTitle(category.title)
+        .toolbar { if sectionActive {
+            #if os(macOS)
+            ToolbarSpacer(.flexible)
+            #endif
+            ToolbarItem(placement: .trailingActions) { storeMenu }
+            ToolbarItem(placement: .trailingActions) { sortMenu }
+        } }
+        .refreshable { await load() }
     }
 
     private func sortingNote(_ unnamed: Int) -> some View {
@@ -475,22 +599,18 @@ struct CatalogView: View {
     }
 
     private struct CardGroup: Identifiable {
-        let title: String
+        let category: ShopCategory
         let items: [CatalogItem]
+        var title: String { category.title }
         var id: String { title }
         /// Its key in the closed sections kept on this device (shared with Kitchen's).
         var foldID: String { "shop.\(title)" }
     }
 
     private func sections(_ items: [CatalogItem]) -> [CardGroup] {
-        let order: [(String, String)] = [("vegetables", "Vegetables"), ("fruits", "Fruits"), ("herbs", "Herbs"),
-                                         ("dairy", "Dairy & Eggs"), ("bakery", "Bakery"), ("icecream", "Ice Cream"),
-                                         ("produce", "Produce Deals"), ("pantry", "Pantry"),
-                                         ("breakfast", "Breakfast"), ("deli", "Deli"), ("frozen", "Frozen"),
-                                         ("snacks", "Snacks & Candy"), ("drinks", "Drinks"), ("other", "More")]
-        return order.compactMap { key, title in
-            let part = items.filter { $0.section == key }
-            return part.isEmpty ? nil : CardGroup(title: title, items: part)
+        let bySection = Dictionary(grouping: items, by: \.section)
+        return ShopCategory.allCases.compactMap { category in
+            bySection[category.rawValue].map { CardGroup(category: category, items: $0) }
         }
     }
 

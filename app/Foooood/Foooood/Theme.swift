@@ -250,9 +250,10 @@ struct FrozenHeader<Content: View>: View {
 extension View {
     /// A FrozenHeader above this screen's list. A plain stack, not .safeAreaInset: on the Mac a List under an
     /// inset showed a blank gap the header's height on first load (2026-12-22).
-    func frozenTop<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
+    func frozenTop<Header: View>(guide: GuideTarget? = nil, @ViewBuilder _ header: () -> Header) -> some View {
         VStack(spacing: 0) {
             FrozenHeader { header() }
+                .guideTarget(guide)
             self
         }
     }
