@@ -1209,3 +1209,9 @@ Claude/API use beyond the owner's).
   * Still open from the review: privacy texts, "Not This"/receipts/Update Prices/watch list shared between households, 4-digit check number,
     REQUIRE_DEVICE isn't in wrangler.jsonc, re-sent prices stamped as new, spending log size limit (~1,970 entries stops sync).
   * Testing app code outside the app: stub every SecItem call first, or macOS asks for the real sync key.
+- 2026-12-25 AT HOME DOUBLES FIXED (app only; every device needs the new build): one row per item and purchase day. addToInventory reuses that day's
+  row; ModelContext.mergeSameDayInventory() (once per launch, and after a sync brings At Home rows) merges old doubles, keeping the row added
+  first so every device keeps the same one. They came from ticking an item off AND scanning its receipt before the 2026-12-24 fix. Two
+  names for one thing (owner: atta = wheat flour, curd = yogurt) are in IngredientMatch.otherNames; shared(key) gives the name both share.
+  Compare items with same() or shared(), never key == key. "Bean curd" and "refined wheat flour" stay separate. Keys and store price lookups
+  keep the name as typed.

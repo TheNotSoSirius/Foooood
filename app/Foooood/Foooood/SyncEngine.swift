@@ -110,6 +110,7 @@ final class SyncEngine {
 
         // 2. Fetch what the other device sent. A local change that's newer wins over it.
         var appliedSettings = false
+        var appliedInventory = false
         var more = true
         while more {
             let page = try await api.syncPull(token: keys.token, since: state.cursor)
@@ -126,6 +127,7 @@ final class SyncEngine {
                 guard let payload = remote.payload, let json = keys.open(payload),
                       let localID = try Self.apply(kind: remote.kind, json: json, context) else { continue }
                 if remote.kind == "setting" { appliedSettings = true }
+                if remote.kind == "inventory" { appliedInventory = true }
                 state.synced[remote.id] = .init(kind: remote.kind, localID: localID, hash: SyncKeys.hash(json))
                 state.settle(remote.id)
             }
@@ -133,6 +135,7 @@ final class SyncEngine {
             more = page.more
         }
         Self.mergeDuplicateListItems(context)
+        if appliedInventory { context.mergeSameDayInventory() }
         do {
             if context.hasChanges { try context.save() }
         } catch {
@@ -348,7 +351,7 @@ final class SyncEngine {
     /// Two devices that both had "onion" on the list before syncing: one row, with both amounts and recipes.
     private static func mergeDuplicateListItems(_ context: ModelContext) {
         let open = ((try? context.fetch(FetchDescriptor<ShoppingItem>(sortBy: [SortDescriptor(\.addedAt)]))) ?? []).filter { !$0.bought }
-        for (_, rows) in Dictionary(grouping: open, by: \.key) where rows.count > 1 {
+        for (_, rows) in Dictionary(grouping: open, by: { IngredientMatch.shared($0.key) }) where rows.count > 1 {
             let keep = rows[0]
             for extra in rows.dropFirst() {
                 for amount in extra.amounts where !keep.amounts.contains(amount) { keep.amounts.append(amount) }

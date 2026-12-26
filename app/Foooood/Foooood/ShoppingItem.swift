@@ -102,16 +102,15 @@ enum PantryMemory {
 }
 
 extension ModelContext {
-    /// Add one ingredient (or typed item) to the list, merging with a row that has the same key.
+    /// Add one ingredient (or typed item) to the list, merging with a row for the same item.
     @discardableResult
     func addToShoppingList(name: String, quantity: Double? = nil, unit: String? = nil, recipe: String? = nil, haveIt: Bool? = nil) -> ShoppingItem? {
         let key = ShoppingKey.make(name)
         guard !key.isEmpty else { return nil }
         let amount = ShoppingAmount.normalized(quantity: quantity, unit: unit)
-        var descriptor = FetchDescriptor<ShoppingItem>(predicate: #Predicate { $0.key == key && !$0.bought })
-        descriptor.fetchLimit = 1
+        let open = (try? fetch(FetchDescriptor<ShoppingItem>(predicate: #Predicate { !$0.bought }))) ?? []
         let item: ShoppingItem
-        if let existing = try? fetch(descriptor).first {
+        if let existing = open.first(where: { IngredientMatch.shared($0.key) == IngredientMatch.shared(key) }) {
             item = existing
         } else {
             item = ShoppingItem(key: key, name: name.trimmingCharacters(in: .whitespacesAndNewlines),

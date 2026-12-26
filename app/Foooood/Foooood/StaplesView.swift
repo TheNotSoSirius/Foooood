@@ -40,8 +40,8 @@ final class StapleStore {
     }
 
     func contains(_ name: String) -> Bool {
-        let key = ShoppingKey.make(name)
-        return names.contains { ShoppingKey.make($0) == key }
+        let key = IngredientMatch.shared(ShoppingKey.make(name))
+        return names.contains { IngredientMatch.shared(ShoppingKey.make($0)) == key }
     }
 
     func add(_ raw: String) {

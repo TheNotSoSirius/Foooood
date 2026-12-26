@@ -22,6 +22,8 @@ struct ShoppingListView: View {
     @State private var prices: [String: ItemMatches] = ListPrices.byKey
     @State private var pricesError: String?
     @State private var showPlan = false
+    /// Items that were already in At Home from today when they were ticked off here.
+    @State private var homeBeforeTick: Set<String> = []
     /// Plain, by aisle ("shopping now"), or a card per category.
     @AppStorage("listLayout") private var layout = KitchenLayout.initial("listByAisle")
     @State private var openCategory: OpenCategory?
@@ -283,11 +285,13 @@ struct ShoppingListView: View {
         withAnimation { item.bought.toggle() }
         if item.bought {
             SpendLog.recordEstimate(key: item.key, name: item.name, matches: prices[item.key])
+            // Already added today (typed in, or from a receipt): unchecking must leave that row alone.
+            if context.inventory(key: item.key, boughtOn: .now).isEmpty { homeBeforeTick.remove(item.key) } else { homeBeforeTick.insert(item.key) }
             context.addToInventory(name: item.name, key: item.key)
             Task { await UseByReminders.requestPermissionIfNeeded() }
         } else {
             SpendLog.removeEstimate(key: item.key)
-            context.removeInventoryBoughtToday(key: item.key)
+            if homeBeforeTick.remove(item.key) == nil { context.removeInventoryBoughtToday(key: item.key) }
         }
     }
 

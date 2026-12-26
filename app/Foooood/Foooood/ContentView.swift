@@ -101,6 +101,7 @@ struct ContentView: View {
             .frame(minWidth: 460, minHeight: 520)
             #endif
         }
+        .task { context.mergeSameDayInventory() } // once per launch, also without sync
         // Sync between devices: on open, every 45 s while open, and a few seconds after changes here.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }

@@ -69,22 +69,57 @@ enum ShelfLifeMemory {
 }
 
 extension ModelContext {
-    /// Something just bought. Each purchase is its own row (two bags bought a week apart go bad on different days).
+    /// Something just bought. Bags bought on different days are separate rows (they go bad on different days); the same
+    /// item twice in one day is one row, full again.
     @discardableResult
     func addToInventory(name: String, key: String? = nil, boughtAt: Date = .now) -> InventoryItem? {
         let key = key ?? ShoppingKey.make(name)
         guard !key.isEmpty else { return nil }
+        if let same = inventory(key: key, boughtOn: boughtAt).first {
+            same.remaining = 1
+            return same
+        }
         let item = InventoryItem(key: key, name: name.trimmingCharacters(in: .whitespacesAndNewlines), boughtAt: boughtAt,
                                  useWithinDays: ShelfLifeMemory.days(for: key))
         insert(item)
         return item
     }
 
-    /// Whether anything with this key is already at home.
+    /// Rows for this item (atta = wheat flour) bought on that day.
+    func inventory(key: String, boughtOn date: Date) -> [InventoryItem] {
+        let rows = (try? fetch(FetchDescriptor<InventoryItem>())) ?? []
+        return rows.filter { IngredientMatch.shared($0.key) == IngredientMatch.shared(key) && Calendar.current.isDate($0.boughtAt, inSameDayAs: date) }
+    }
+
+    /// One row per item and day: until 2026-12-25 ticking an item off and scanning its receipt gave two, and two devices
+    /// can still each add one. The row added first stays, the same one on every device; nothing else is lost, since rows
+    /// from one day have the same use-by date.
+    func mergeSameDayInventory() {
+        let rows = ((try? fetch(FetchDescriptor<InventoryItem>())) ?? []).sorted { ($0.addedAt, $0.syncID) < ($1.addedAt, $1.syncID) }
+        var kept: [InventoryItem] = []
+        for extra in rows {
+            guard let keep = kept.first(where: { Self.onePurchase($0, extra) }) else { kept.append(extra); continue }
+            keep.remaining = max(keep.remaining, extra.remaining)
+            keep.useWithinDays = keep.useWithinDays ?? extra.useWithinDays
+            keep.storage = keep.storage ?? extra.storage
+            keep.tip = keep.tip ?? extra.tip
+            delete(extra)
+        }
+    }
+
+    /// Rows added before this moment under two names ("atta" Dec 21, "wheat flour" Dec 22) are one purchase when they're
+    /// up to 3 days apart; from then on both names go to the same row by themselves.
+    private static let namesJoined = Date(timeIntervalSince1970: 1_798_264_800) // Dec 26, 2026, midnight in Chicago
+
+    private static func onePurchase(_ a: InventoryItem, _ b: InventoryItem) -> Bool {
+        guard IngredientMatch.shared(a.key) == IngredientMatch.shared(b.key) else { return false }
+        if Calendar.current.isDate(a.boughtAt, inSameDayAs: b.boughtAt) { return true }
+        return a.key != b.key && max(a.addedAt, b.addedAt) < namesJoined && abs(a.boughtAt.timeIntervalSince(b.boughtAt)) < 3 * 86_400
+    }
+
+    /// Whether this item is already at home.
     func hasInventory(key: String) -> Bool {
-        var descriptor = FetchDescriptor<InventoryItem>(predicate: #Predicate { $0.key == key })
-        descriptor.fetchLimit = 1
-        return ((try? fetchCount(descriptor)) ?? 0) > 0
+        ((try? fetch(FetchDescriptor<InventoryItem>())) ?? []).contains { IngredientMatch.shared($0.key) == IngredientMatch.shared(key) }
     }
 
     /// Whether this was already added from the same shopping trip (bought within 3 days, however it's named).
