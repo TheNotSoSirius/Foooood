@@ -194,6 +194,18 @@ const main = async () => {
   ok((await call("POST", "/v1/household/invited/remove", { device: NEWBIE, body: { household_id: owner } })).status === 403, "only the owner removes households");
 
   const phoneId = (await call("GET", "/v1/household", { device: MAC })).body.devices.find((d: any) => d.name === "iPhone").id;
+  // ---- renaming: yourself from any device, everyone from the main one
+  const names = async () => (await call("GET", "/v1/household", { device: MAC })).body.devices.map((d: any) => d.name).join(", ");
+  const rename = (device: string | undefined, device_id: string, name: unknown) => call("POST", "/v1/household/devices/rename", { device, body: { device_id, name } });
+  const macId = (await call("GET", "/v1/household", { device: MAC })).body.devices.find((d: any) => d.this_device).id;
+  ok((await rename(PHONE, phoneId, "  Kitchen\n iPhone ")).status === 200 && (await names()) === "Mac, Kitchen iPhone", "the iPhone renames itself (spaces tidied)");
+  ok((await rename(PHONE, macId, "Hacked")).status === 403, "…but not another device");
+  ok((await rename(MAC, phoneId, "Ravi’s phone 📱")).status === 200 && (await names()) === "Mac, Ravi’s phone 📱", "the main device renames any device");
+  ok((await rename(MAC, macId, "Office")).status === 200 && (await call("GET", "/v1/household", { device: PHONE })).body.primary_device === "Office", "the main device's new name shows on the others");
+  ok((await rename(MAC, phoneId, "   ")).status === 400 && (await rename(MAC, phoneId, 7)).status === 400, "an empty name is refused");
+  ok((await rename(MAC, phoneId, "x".repeat(99))).body.name.length === 60, "long names are cut at 60");
+  ok((await rename(NEWBIE, phoneId, "Theirs")).status === 404, "another household's device can't be renamed");
+  ok((await rename(undefined, phoneId, "x")).status === 401, "renaming needs a device");
   r = await call("POST", "/v1/household/devices/remove", { device: MAC, body: { device_id: phoneId } });
   ok(r.status === 200 && (await call("GET", "/v1/household", { device: PHONE })).status === 401, "a removed device loses access right away");
 

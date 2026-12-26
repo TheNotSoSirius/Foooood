@@ -769,6 +769,10 @@ final class HouseholdStore {
 
     func deny(_ request: HouseholdInfo.Pending) async throws { try await api.householdPost("v1/household/deny", ["request_id": request.id]) }
     func remove(deviceID: String) async throws { try await api.householdPost("v1/household/devices/remove", ["device_id": deviceID]) }
+    /// Any device renames itself; the main device renames them all.
+    func rename(deviceID: String, to name: String) async throws {
+        try await api.householdPost("v1/household/devices/rename", ["device_id": deviceID, "name": name])
+    }
     func pause(householdID: String, paused: Bool) async throws {
         try await api.householdPost("v1/household/invited/pause", PauseBody(householdId: householdID, paused: paused))
     }

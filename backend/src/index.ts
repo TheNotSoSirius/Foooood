@@ -30,7 +30,7 @@ import { ownerUsage } from "./usage";
 import {
   adminInvite, approveDevice, askClaudeFor, capKindOf, deleteHousehold, denyDevice, deviceCode, DeviceAuth, deviceOf, deviceRequest,
   deviceRequestStatus, householdInfo, HouseholdError, inviteHousehold, joinHousehold, leaveHousehold, needsDevice,
-  pauseInvited, removeDevice, removeInvited, useHouseholdCap,
+  pauseInvited, removeDevice, renameDevice, removeInvited, useHouseholdCap,
 } from "./household";
 import { purge } from "./purge";
 import { ClaudeConfig, extractBacklog, getRecipe } from "./recipes";
@@ -308,6 +308,8 @@ async function route(request: Request, env: Env): Promise<Response> {
             return json(await denyDevice(env.DB, device, body));
           case "/v1/household/devices/remove":
             return json(await removeDevice(env.DB, device, body));
+          case "/v1/household/devices/rename":
+            return json(await renameDevice(env.DB, device, body));
           case "/v1/household/leave":
             return json(await leaveHousehold(env.DB, device));
           case "/v1/household/delete":

@@ -201,6 +201,8 @@ struct HouseholdView: View {
     @State private var confirmLeave = false
     @State private var confirmDelete = false
     @State private var removing: HouseholdInfo.Invited?
+    @State private var renaming: HouseholdInfo.Device?
+    @State private var newDeviceName = ""
     @State private var busy = false
 
     var body: some View {
@@ -216,6 +218,17 @@ struct HouseholdView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Household")
+        .alert("Rename Device", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { device in
+            TextField("Name", text: $newDeviceName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                let name = newDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty, name != device.name else { return }
+                act { try await store.rename(deviceID: device.id, to: name) }
+            }
+        } message: { _ in
+            Text("Everyone in your household sees this name.")
+        }
         .task(id: store.isMember) { await reload() }
         // While a device code is showing, look for the new device's request every few seconds.
         .task(id: deviceCode?.code) {
@@ -255,6 +268,19 @@ struct HouseholdView: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    /// A Mac or an iPhone, going by the name; this device knows what it is, whatever it's called.
+    private static func symbol(_ device: HouseholdInfo.Device) -> String {
+        if device.thisDevice {
+            #if os(macOS)
+            return "laptopcomputer"
+            #else
+            return "iphone"
+            #endif
+        }
+        if device.name.localizedCaseInsensitiveContains("mac") { return "laptopcomputer" }
+        return device.name.localizedCaseInsensitiveContains("phone") ? "iphone" : "laptopcomputer.and.iphone"
     }
 
     @ViewBuilder
@@ -298,7 +324,7 @@ struct HouseholdView: View {
         Section {
             ForEach(info?.devices ?? []) { device in
                 HStack {
-                    Label(device.name, systemImage: device.name.localizedCaseInsensitiveContains("mac") ? "laptopcomputer" : "iphone")
+                    Label(device.name, systemImage: Self.symbol(device))
                     if device.isPrimary == true {
                         Text("Main")
                             .font(.caption2.weight(.semibold))
@@ -310,10 +336,20 @@ struct HouseholdView: View {
                     Spacer()
                     if device.thisDevice {
                         Text("This device").font(.caption).foregroundStyle(.secondary)
-                    } else if canAddDevices {
-                        Button("Remove", role: .destructive) { act { try await store.remove(deviceID: device.id) } }
-                            .buttonStyle(.borderless)
-                            .disabled(busy)
+                    }
+                    if device.thisDevice || canAddDevices {
+                        Menu("Manage \(device.name)", systemImage: "ellipsis.circle") {
+                            Button("Rename…", systemImage: "pencil") {
+                                newDeviceName = device.name
+                                renaming = device
+                            }
+                            if !device.thisDevice {
+                                Button("Remove", systemImage: "trash", role: .destructive) { act { try await store.remove(deviceID: device.id) } }
+                            }
+                        }
+                        .labelStyle(.iconOnly)
+                        .menuIndicator(.hidden)
+                        .disabled(busy)
                     }
                 }
             }
@@ -332,7 +368,7 @@ struct HouseholdView: View {
                     ShareLink(item: HouseholdStore.deviceInviteMessage(
                                 code: deviceCode.code,
                                 household: store.household?.name ?? "our household",
-                                approver: HouseholdStore.defaultDeviceName),
+                                approver: info?.devices.first(where: \.thisDevice)?.name ?? HouseholdStore.defaultDeviceName),
                               subject: Text("Join our household on Foooood")) {
                         Label("Send", systemImage: "square.and.arrow.up")
                     }
@@ -348,7 +384,7 @@ struct HouseholdView: View {
             Text("Devices")
         } footer: {
             if !canAddDevices, info != nil {
-                Text("Only \(info?.primaryDevice ?? "your household's main device") can add or remove devices.")
+                Text("Only \(info?.primaryDevice ?? "your household's main device") can add or remove devices, or rename the others.")
             }
         }
 

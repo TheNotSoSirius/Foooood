@@ -1219,3 +1219,6 @@ Claude/API use beyond the owner's).
   Public link https://testflight.apple.com/join/sAeP8Xhs is now AppConfig.installURL (invite messages start with
   it). Expires ~2027-03-21 (90 days from 12-23): upload a new build before then. Mac build not uploaded yet.
   App Store Connect app id 6851401980. Invitees need iOS 26.
+- 2026-12-25 RENAME DEVICES BUILT (owner's ask; needs a server deploy, no migration): Household › Devices › ⋯ › Rename. POST /v1/household/devices/rename
+  {device_id, name}: a device renames itself, the main device renames any. Remove moved into the same ⋯ menu. The picture beside another device is
+  guessed from its name (mac / phone, else both), since the server doesn't know what kind it is.

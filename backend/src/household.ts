@@ -10,6 +10,7 @@
 //   POST /v1/household/approve               (device) {request_id, sealed_key, ephemeral_key}
 //   POST /v1/household/deny                  (device) {request_id}
 //   POST /v1/household/devices/remove        (device) {device_id}
+//   POST /v1/household/devices/rename        (device) {device_id, name}: its own name, or any device's from the main one
 //   POST /v1/household/leave                 (device) this device leaves (the last one deletes the household)
 //   POST /v1/household/delete                (device) the household, its devices and its synced data
 //   POST /v1/household/invited/pause         (device, admin) {household_id, paused}
@@ -441,6 +442,23 @@ export async function removeDevice(db: D1Database, auth: DeviceAuth | null, body
     .run();
   if (!r.meta.changes) throw new HouseholdError(404, "no such device in your household");
   return { ok: true };
+}
+
+/** Every device can rename itself; the main device can rename them all. */
+export async function renameDevice(db: D1Database, auth: DeviceAuth | null, body: Record<string, unknown>) {
+  const me = need(auth);
+  const id = String(body.device_id ?? "");
+  if (id !== me.device_id && !me.is_primary) {
+    throw new HouseholdError(403, "only your household's main device can rename other devices", "not_primary");
+  }
+  const name = [...(typeof body.name === "string" ? body.name : "").replace(/[\p{Cc}\s]+/gu, " ").trim()].slice(0, 60).join("").trim();
+  if (!name) throw new HouseholdError(400, "give the device a name");
+  const r = await db
+    .prepare("UPDATE devices SET name = ?3 WHERE id = ?1 AND household_id = ?2 AND revoked_at IS NULL")
+    .bind(id, me.household_id, name)
+    .run();
+  if (!r.meta.changes) throw new HouseholdError(404, "no such device in your household");
+  return { ok: true, name };
 }
 
 async function deleteHouseholdData(db: D1Database, householdId: string) {
