@@ -1215,3 +1215,7 @@ Claude/API use beyond the owner's).
   names for one thing (owner: atta = wheat flour, curd = yogurt) are in IngredientMatch.otherNames; shared(key) gives the name both share.
   Compare items with same() or shared(), never key == key. "Bean curd" and "refined wheat flour" stay separate. Keys and store price lookups
   keep the name as typed.
+- 2026-12-25 TESTFLIGHT LIVE: build 1.0 (1) iOS approved by Beta App Review (external group "TestGroup1").
+  Public link https://testflight.apple.com/join/sAeP8Xhs is now AppConfig.installURL (invite messages start with
+  it). Expires ~2027-03-21 (90 days from 12-23): upload a new build before then. Mac build not uploaded yet.
+  App Store Connect app id 6851401980. Invitees need iOS 26.
